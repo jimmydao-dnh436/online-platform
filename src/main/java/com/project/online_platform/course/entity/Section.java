@@ -6,8 +6,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 
 @Entity 
-public class LessonEnity {
-    @Id 
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+public class Section {
+    @Id
+    @GeneratedValue (strategy = GenerationType.IDENTITY)
     private Long id;
 }
