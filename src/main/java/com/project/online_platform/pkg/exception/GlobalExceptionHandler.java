@@ -21,6 +21,10 @@ public class GlobalExceptionHandler {
 
     private static final String VALIDATION_ERROR = "VALIDATION_ERROR";
 
+    /**
+     * Any business error thrown by a service (see AuthErrors). Status and code come from the exception:
+     * 409 EMAIL_ALREADY_EXISTS, 409 USERNAME_ALREADY_EXISTS, 401 INVALID_CREDENTIALS, 403 ACCOUNT_LOCKED.
+     */
     @ExceptionHandler(ApiException.class)
     ProblemDetail handleApiException(ApiException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
@@ -28,7 +32,7 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    /** Bean Validation failed on a {@code @Valid} request body; reports one message per field. */
+    /** 400 VALIDATION_ERROR (with {@code errors}): Bean Validation failed on a {@code @Valid} request body; reports one message per field. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         // A field can break several rules at once (blank and wrong pattern); the first message is enough.
@@ -42,7 +46,7 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    /** The body is missing or is not valid JSON, so it never reached validation. */
+    /** 400 VALIDATION_ERROR (no {@code errors}): the body is missing or is not valid JSON, so it never reached validation. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
         // The exception message can quote parts of the parser internals, so it is not echoed to the client.

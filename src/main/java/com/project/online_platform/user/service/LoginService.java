@@ -41,6 +41,7 @@ public class LoginService {
      */
     @Transactional
     public AuthResponse login(LoginRequest request) {
+        // ERROR 401 INVALID_CREDENTIALS: password longer than BCrypt's 72 bytes, so it cannot be correct.
         if (!fitsBcryptLimit(request.password())) {
             throw AuthErrors.invalidCredentials();
         }
@@ -50,10 +51,13 @@ public class LoginService {
             authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.identifier(), request.password()));
         } catch (BadCredentialsException e) {
+            // ERROR 401 INVALID_CREDENTIALS: unknown identifier OR wrong password. Spring reports both as
+            // BadCredentialsException (it turns UsernameNotFoundException into it), so they look the same.
             throw AuthErrors.invalidCredentials();
         }
 
         AuthUserDetails user = (AuthUserDetails) authentication.getPrincipal();
+        // ERROR 403 ACCOUNT_LOCKED: reached only when the password was correct.
         // Checked after the password on purpose, so only someone who knows the correct password
         // learns that an account is locked.
         if (user.locked()) {

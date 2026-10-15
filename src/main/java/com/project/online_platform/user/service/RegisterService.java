@@ -39,9 +39,11 @@ public class RegisterService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         // Cheap checks first, so the common duplicate case fails before any password hashing.
+        // ERROR 409 EMAIL_ALREADY_EXISTS
         if (users.existsByEmail(request.email())) {
             throw AuthErrors.emailAlreadyExists();
         }
+        // ERROR 409 USERNAME_ALREADY_EXISTS
         if (users.existsByUsernameCaseInsensitive(request.username())) {
             throw AuthErrors.usernameAlreadyExists();
         }
@@ -57,6 +59,8 @@ public class RegisterService {
             // Flush now, not at commit, so a violation surfaces here where it can be translated.
             users.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
+            // ERROR 409 EMAIL_ALREADY_EXISTS / USERNAME_ALREADY_EXISTS (lost a race, see toDomainError);
+            // any other violation is rethrown as is and ends as 500.
             throw toDomainError(e);
         }
         return tokenIssuer.issueFor(user.getId(), user.getEmail());
@@ -70,12 +74,12 @@ public class RegisterService {
         if (e.getCause() instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
             String constraint = violation.getConstraintName();
             if (constraint.contains(EMAIL_INDEX)) {
-                return AuthErrors.emailAlreadyExists();
+                return AuthErrors.emailAlreadyExists();      // 409 EMAIL_ALREADY_EXISTS
             }
             if (constraint.contains(USERNAME_INDEX)) {
-                return AuthErrors.usernameAlreadyExists();
+                return AuthErrors.usernameAlreadyExists();   // 409 USERNAME_ALREADY_EXISTS
             }
         }
-        return e;
+        return e;                                            // unknown violation: not an ApiException, so 500
     }
 }

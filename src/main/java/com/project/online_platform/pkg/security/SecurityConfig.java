@@ -48,6 +48,9 @@ public class SecurityConfig {
                         // Spring forwards unhandled errors to /error; blocking it would hide the real status.
                         .requestMatchers("/error").permitAll()
                         // Every other endpoint needs a valid token; finer rules use @PreAuthorize on the endpoint.
+                        // ERROR 401 (empty body, from Spring Security, not GlobalExceptionHandler): no token,
+                        // or an invalid/expired one. The same 401 is returned for a bad token even on the
+                        // public endpoints above, because BearerTokenAuthenticationFilter checks it first.
                         .anyRequest().authenticated())
                 // Activates BearerTokenAuthenticationFilter, which uses the JwtDecoder bean to verify tokens.
                 // Tokens carry no role, so the default authorities mapping is enough.
