@@ -1,3 +1,18 @@
 spring:
   application:
     name: online-platform
+  datasource:
+      url: ${DB_URL}
+      username: ${DB_USERNAME}
+      password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: online-platform
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
