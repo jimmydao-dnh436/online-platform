@@ -1,8 +1,6 @@
 package com.project.online_platform.course.entity;
 
-import jakarta.annotation.Generated;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.Getter;

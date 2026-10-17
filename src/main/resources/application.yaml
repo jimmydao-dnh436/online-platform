@@ -6,7 +6,7 @@ spring:
     
     url: jdbc:postgresql://localhost:5432/online_course_platform
     username: postgres
-    password: 123456
+    password: minhkg2006
   
   jpa:
     hibernate:

@@ -2,9 +2,7 @@ package com.project.online_platform.course.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 
-import jakarta.annotation.Generated;
 import jakarta.persistence.*;
 
 import jakarta.validation.constraints.DecimalMin;
@@ -49,6 +47,8 @@ public class Course {
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private LocalDateTime publishedAt;
+    private LocalDateTime rejectedAt;
 
     @Column(nullable = false, unique = true, length = 200)
     private String slug;
