@@ -6,5 +6,6 @@ import com.project.online_platform.course.entity.Course;
 
 public interface CourseRepository extends JpaRepository<Course, Long> {
 
-    
+    public boolean existsBySlug (String slug);
 }
+    
