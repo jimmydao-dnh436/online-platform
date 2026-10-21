@@ -15,7 +15,7 @@ Quy ước: `[x]` đã có, `[ ]` chưa có.
 - [x] `application.yaml`: datasource và `app.jwt.*` (đọc từ biến môi trường)
 - [x] SQL bảng `users`, `refresh_tokens` (xem cảnh báo bên dưới)
 - [x] `JwtProperties`, `JwtConfig`, `JwtUtils` (`generateAccessToken(userId, email)`), `ClockConfig`
-- [x] `SecurityConfig`: `POST /api/v1/auth/register` là public, stateless, tắt CSRF
+- [x] `LegacySecurityConfig`: `POST /api/v1/auth/register` là public, stateless, tắt CSRF
 - [x] `PasswordConfig` (BCrypt), đặt ở `pkg/config`
 - [x] `UserEntity` (id UUIDv7, `@SQLRestriction` xóa mềm), `PlatformRole`, `AccountStatus`
 
