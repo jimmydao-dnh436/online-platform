@@ -58,6 +58,8 @@ public class Course {
 
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+    private LocalDateTime publishedAt;
+    private LocalDateTime rejectedAt;
 
     @PrePersist
     void onCreate() {
