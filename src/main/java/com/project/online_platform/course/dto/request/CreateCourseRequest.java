@@ -19,7 +19,7 @@ public record CreateCourseRequest(
     String thumbnailUrl,
 
     @NotNull(message = "Category is required!!")
-    Long CategoryId,
+    Long categoryId,
 
     @DecimalMin(value = "0.00", message = "Price must not be negative")
     @Digits(integer = 10, fraction = 2, message = "Invalid price format")
