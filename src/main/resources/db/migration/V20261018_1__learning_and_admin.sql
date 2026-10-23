@@ -53,7 +53,7 @@ CREATE TABLE audit_entries (
     id          UUID        PRIMARY KEY,
     actor_id    UUID,
     action      VARCHAR(64) NOT NULL,
-    target_type VARCHAR(32) NOT NULL,
+    target_type VARCHAR(32) NOT NULL, --There should be an entity named "target", in that case, this attribute can be dropped.
     target_id   VARCHAR(64) NOT NULL,
     reason      VARCHAR(500),
     occurred_at TIMESTAMPTZ NOT NULL
