@@ -1,19 +1,13 @@
 package com.project.online_platform.course.entity;
 
 import jakarta.persistence.*;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
-import lombok.Getter;
 
-@Entity 
-@Table (name = "Categories")
-@Getter
-@Setter 
-@NoArgsConstructor
-
+@Entity
+@Table(name = "categories")
 public class Category {
-    @Id 
-    @GeneratedValue (strategy = GenerationType.IDENTITY)
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(nullable = false, length = 200)
@@ -23,8 +17,49 @@ public class Category {
     private String description;
 
     @Enumerated(EnumType.STRING)
+    @Column(length = 20)
     private CategoryStatus status;
 
-    @Column (nullable = false, unique = true, length = 200)
+    @Column(nullable = false, unique = true, length = 200)
     private String slug;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public CategoryStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(CategoryStatus status) {
+        this.status = status;
+    }
+
+    public String getSlug() {
+        return slug;
+    }
+
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
 }

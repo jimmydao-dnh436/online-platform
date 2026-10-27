@@ -2,10 +2,12 @@ package com.project.online_platform.course.dto.response;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import com.project.online_platform.course.entity.CourseStatus;
+
 public record CourseResponse(
-        Long id,
+        UUID id,
         String title,
         String slug,
         String description,
@@ -15,7 +17,9 @@ public record CourseResponse(
         CourseStatus status,
         Long categoryId,
         String categoryTitle,
-        Long instructorId,
+        UUID instructorId,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
-) {}
+        LocalDateTime updatedAt,
+        LocalDateTime publishedAt
+) {
+}

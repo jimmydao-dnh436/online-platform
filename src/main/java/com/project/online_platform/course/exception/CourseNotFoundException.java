@@ -1,12 +1,12 @@
 package com.project.online_platform.course.exception;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.ResponseStatus;
 
-@ResponseStatus (value = HttpStatus.NOT_FOUND)
-public class CourseNotFoundException extends RuntimeException {
-    public CourseNotFoundException(String message)
-    {
-        super(message);
+import com.project.online_platform.shared.error.ApiException;
+
+public class CourseNotFoundException extends ApiException {
+
+    public CourseNotFoundException(String message) {
+        super(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", message);
     }
 }

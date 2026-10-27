@@ -1,14 +1,12 @@
 package com.project.online_platform.course.exception;
 
-
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.http.HttpStatus;
 
-@ResponseStatus(HttpStatus.NOT_FOUND)
-public class CategoryNotFoundException extends RuntimeException {
-    
+import com.project.online_platform.shared.error.ApiException;
+
+public class CategoryNotFoundException extends ApiException {
+
     public CategoryNotFoundException(Long id) {
-        super("Category not found: " + id);
+        super(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND", "Category not found: " + id);
     }
-    
 }
