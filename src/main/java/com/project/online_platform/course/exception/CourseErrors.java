@@ -30,11 +30,6 @@ public final class CourseErrors {
                 "Only the course team can change this course");
     }
 
-    public static ApiException notEditable() {
-        return new ApiException(HttpStatus.CONFLICT, "COURSE_NOT_EDITABLE",
-                "The course cannot be edited while it is waiting for approval");
-    }
-
     public static ApiException invalidVisibility(String from, String to) {
         return new ApiException(HttpStatus.CONFLICT, "INVALID_VISIBILITY_CHANGE",
                 "A " + from + " course cannot be changed to " + to);

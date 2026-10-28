@@ -45,7 +45,7 @@ public class CatalogService {
     public PageResponse<CourseSummary> search(CourseFilter filter, CourseSort sort, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0),
                 size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE),
-                sort.toSort().and(Sort.by(Sort.Direction.ASC, "id")));
+                sort.toSort().and(Sort.by(Sort.Direction.ASC, Course::getId)));
         return PageResponse.of(courseRepository
                 .findAll(CourseSpecification.byFilter(filter, CourseStatus.PUBLISHED), pageable)
                 .map(CourseMapper::toSummary));

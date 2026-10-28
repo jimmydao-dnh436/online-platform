@@ -165,8 +165,6 @@ class CourseApiAdapterTest {
         assertEquals("PUBLISHED", result.getContent().get(0).visibility());
         assertCode("VALIDATION_ERROR",
                 () -> adapter.searchCourses(null, "SECRET", PageRequest.of(0, 10)));
-        assertCode("VALIDATION_ERROR",
-                () -> adapter.searchCourses(null, "PENDING_APPROVAL", PageRequest.of(0, 10)));
     }
 
     @Test
@@ -201,11 +199,6 @@ class CourseApiAdapterTest {
         when(courses.findById(draft.getId())).thenReturn(Optional.of(draft));
         assertCode("INVALID_VISIBILITY_CHANGE",
                 () -> adapter.changeVisibilityByAdmin(draft.getId(), "PUBLISHED"));
-
-        Course archived = course(CourseStatus.ARCHIVED);
-        when(courses.findById(archived.getId())).thenReturn(Optional.of(archived));
-        assertCode("INVALID_VISIBILITY_CHANGE",
-                () -> adapter.changeVisibilityByAdmin(archived.getId(), "HIDDEN"));
 
         Course published = course(CourseStatus.PUBLISHED);
         when(courses.findById(published.getId())).thenReturn(Optional.of(published));

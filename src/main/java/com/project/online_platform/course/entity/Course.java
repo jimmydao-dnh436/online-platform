@@ -54,7 +54,6 @@ public class Course {
     @Column(nullable = false)
     private LocalDateTime updatedAt;
     private LocalDateTime publishedAt;
-    private LocalDateTime rejectedAt;
 
     @PrePersist
     void onCreate() {
@@ -170,13 +169,5 @@ public class Course {
 
     public void setPublishedAt(LocalDateTime publishedAt) {
         this.publishedAt = publishedAt;
-    }
-
-    public LocalDateTime getRejectedAt() {
-        return rejectedAt;
-    }
-
-    public void setRejectedAt(LocalDateTime rejectedAt) {
-        this.rejectedAt = rejectedAt;
     }
 }

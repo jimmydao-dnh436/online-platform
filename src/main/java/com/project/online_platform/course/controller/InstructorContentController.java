@@ -30,7 +30,7 @@ import jakarta.validation.Valid;
 
 /** UC-CRS-04 Organise chapters and lessons, UC-CRS-05 Manage lesson materials. */
 @RestController
-@RequestMapping("/api/v1/instructor/courses/{courseId}")
+@RequestMapping("/api/v1/instructor/courses/{courseId}/sections")
 public class InstructorContentController {
 
     private final CourseContentService contentService;
@@ -41,12 +41,12 @@ public class InstructorContentController {
         this.currentUser = currentUser;
     }
 
-    @GetMapping("/sections")
+    @GetMapping()
     public List<SectionResponse> list(@PathVariable UUID courseId, HttpServletRequest request) {
         return contentService.listSections(currentUser.requireUserId(request), courseId);
     }
 
-    @PostMapping("/sections")
+    @PostMapping()
     public ResponseEntity<SectionResponse> createSection(@PathVariable UUID courseId,
             @Valid @RequestBody CreateSectionRequest body, HttpServletRequest request) {
         SectionResponse created = contentService.createSection(currentUser.requireUserId(request), courseId, body);
@@ -57,26 +57,26 @@ public class InstructorContentController {
         return ResponseEntity.created(location).body(created);
     }
 
-    @PatchMapping("/sections/{sectionId}")
+    @PatchMapping("/{sectionId}")
     public SectionResponse updateSection(@PathVariable UUID courseId, @PathVariable UUID sectionId,
             @Valid @RequestBody UpdateSectionRequest body, HttpServletRequest request) {
         return contentService.updateSection(currentUser.requireUserId(request), courseId, sectionId, body);
     }
 
-    @DeleteMapping("/sections/{sectionId}")
+    @DeleteMapping("/{sectionId}")
     public ResponseEntity<Void> deleteSection(@PathVariable UUID courseId, @PathVariable UUID sectionId,
             HttpServletRequest request) {
         contentService.deleteSection(currentUser.requireUserId(request), courseId, sectionId);
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/sections/order")
+    @PutMapping("/order")
     public List<SectionResponse> reorderSections(@PathVariable UUID courseId,
             @Valid @RequestBody ReorderRequest body, HttpServletRequest request) {
         return contentService.reorderSections(currentUser.requireUserId(request), courseId, body);
     }
 
-    @PostMapping("/sections/{sectionId}/lessons")
+    @PostMapping("/{sectionId}/lessons")
     public ResponseEntity<SectionResponse.LessonResponse> createLesson(@PathVariable UUID courseId,
             @PathVariable UUID sectionId, @Valid @RequestBody CreateLessonRequest body,
             HttpServletRequest request) {
@@ -89,7 +89,7 @@ public class InstructorContentController {
         return ResponseEntity.created(location).body(created);
     }
 
-    @PatchMapping("/sections/{sectionId}/lessons/{lessonId}")
+    @PatchMapping("/{sectionId}/lessons/{lessonId}")
     public SectionResponse.LessonResponse updateLesson(@PathVariable UUID courseId, @PathVariable UUID sectionId,
             @PathVariable UUID lessonId, @Valid @RequestBody UpdateLessonRequest body,
             HttpServletRequest request) {
@@ -97,14 +97,14 @@ public class InstructorContentController {
                 body);
     }
 
-    @DeleteMapping("/sections/{sectionId}/lessons/{lessonId}")
+    @DeleteMapping("/{sectionId}/lessons/{lessonId}")
     public ResponseEntity<Void> deleteLesson(@PathVariable UUID courseId, @PathVariable UUID sectionId,
             @PathVariable UUID lessonId, HttpServletRequest request) {
         contentService.deleteLesson(currentUser.requireUserId(request), courseId, sectionId, lessonId);
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/sections/{sectionId}/lessons/order")
+    @PutMapping("/{sectionId}/lessons/order")
     public List<SectionResponse.LessonResponse> reorderLessons(@PathVariable UUID courseId,
             @PathVariable UUID sectionId, @Valid @RequestBody ReorderRequest body, HttpServletRequest request) {
         return contentService.reorderLessons(currentUser.requireUserId(request), courseId, sectionId, body);

@@ -50,7 +50,6 @@ class CourseContentServiceTest {
         course.setId(courseId);
         course.setInstructorId(owner);
         course.setStatus(CourseStatus.DRAFT);
-        when(access.requireEditable(courseId, owner)).thenReturn(course);
         when(access.requireOwned(courseId, owner)).thenReturn(course);
     }
 

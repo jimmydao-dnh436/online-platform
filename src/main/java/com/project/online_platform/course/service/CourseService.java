@@ -20,7 +20,6 @@ import com.project.online_platform.course.entity.Category;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
-import com.project.online_platform.course.exception.CategoryNotFoundException;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.exception.InvalidCourseException;
 import com.project.online_platform.course.mapper.CourseMapper;
@@ -77,7 +76,7 @@ public class CourseService {
     /** FR-CRS-06: only the owner may edit; the slug stays stable to keep public links working. */
     @Transactional
     public CourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
-        Course course = courseAccess.requireEditable(courseId, instructorId);
+        Course course = courseAccess.requireOwned(courseId, instructorId);
 
         if (request.title() != null) {
             String title = request.title().trim();
@@ -115,7 +114,7 @@ public class CourseService {
     public PageResponse<InstructorCourseItem> listCourses(UUID instructorId, String keyword, CourseStatus status,
             int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size),
-                Sort.by(Sort.Direction.DESC, "updatedAt").and(Sort.by(Sort.Direction.DESC, "id")));
+                Sort.by(Sort.Direction.DESC, Course::getUpdatedAt).and(Sort.by(Sort.Direction.DESC, Course::getId)));
         Page<InstructorCourseItem> courses = courseRepository
                 .findAll(CourseSpecification.byInstructor(instructorId, keyword, status), pageable)
                 .map(CourseMapper::toInstructorItem);
@@ -147,8 +146,7 @@ public class CourseService {
             }
             course.setStatus(CourseStatus.HIDDEN);
         } else {
-            if (current != CourseStatus.DRAFT && current != CourseStatus.REJECTED
-                    && current != CourseStatus.HIDDEN) {
+            if (current != CourseStatus.DRAFT && current != CourseStatus.HIDDEN) {
                 throw CourseErrors.invalidVisibility(current.name(), target.name());
             }
             if (!hasPublishableContent(courseId)) {
@@ -158,7 +156,6 @@ public class CourseService {
             if (course.getPublishedAt() == null) {
                 course.setPublishedAt(LocalDateTime.now());
             }
-            course.setRejectedAt(null);
         }
 
         return courseMapper.toResponse(courseRepository.save(course));
@@ -174,7 +171,7 @@ public class CourseService {
             throw CourseErrors.invalidField("categoryId", "is required");
         }
         Category category = categoryRepository.findById(categoryId)
-                .orElseThrow(() -> new CategoryNotFoundException(categoryId));
+                .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
         if (category.getStatus() != CategoryStatus.PUBLIC) {
             throw new InvalidCourseException("Category is not available");
         }

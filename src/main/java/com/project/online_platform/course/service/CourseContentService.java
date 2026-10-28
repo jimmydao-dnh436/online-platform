@@ -22,7 +22,6 @@ import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.entity.Section;
 import com.project.online_platform.course.exception.CourseErrors;
-import com.project.online_platform.course.exception.InvalidCourseException;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
@@ -51,7 +50,7 @@ public class CourseContentService {
 
     @Transactional
     public SectionResponse createSection(UUID userId, UUID courseId, CreateSectionRequest request) {
-        Course course = courseAccess.requireEditable(courseId, userId);
+        Course course = courseAccess.requireOwned(courseId, userId);
 
         Section section = new Section();
         section.setCourse(course);
@@ -64,13 +63,13 @@ public class CourseContentService {
 
     @Transactional
     public SectionResponse updateSection(UUID userId, UUID courseId, UUID sectionId, UpdateSectionRequest request) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         Section section = requireSection(courseId, sectionId);
 
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw new InvalidCourseException("Title is required");
+                throw CourseErrors.invalidField(title, "title is required");
             }
             section.setTitle(title);
         }
@@ -84,7 +83,7 @@ public class CourseContentService {
 
     @Transactional
     public void deleteSection(UUID userId, UUID courseId, UUID sectionId) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         Section section = requireSection(courseId, sectionId);
         if (lessons.countBySectionId(sectionId) > 0) {
             throw CourseErrors.sectionNotEmpty();
@@ -95,7 +94,7 @@ public class CourseContentService {
     /** FR-CRS-07: rewrite every position in one transaction; the offset avoids unique-key clashes. */
     @Transactional
     public List<SectionResponse> reorderSections(UUID userId, UUID courseId, ReorderRequest request) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         List<Section> current = sections.findByCourseIdOrderByPositionAsc(courseId);
         requireExactOrder(current.stream().map(Section::getId).toList(), request.ids(), "sectionIds");
         Map<UUID, Section> byId = current.stream()
@@ -117,7 +116,7 @@ public class CourseContentService {
     @Transactional
     public SectionResponse.LessonResponse createLesson(UUID userId, UUID courseId, UUID sectionId,
             CreateLessonRequest request) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         Section section = requireSection(courseId, sectionId);
 
         Lesson lesson = new Lesson();
@@ -138,14 +137,14 @@ public class CourseContentService {
     @Transactional
     public SectionResponse.LessonResponse updateLesson(UUID userId, UUID courseId, UUID sectionId, UUID lessonId,
             UpdateLessonRequest request) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         requireSection(courseId, sectionId);
         Lesson lesson = requireLesson(sectionId, lessonId);
 
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw new InvalidCourseException("Title is required");
+                throw CourseErrors.invalidField(title, "title is required");
             }
             lesson.setTitle(title);
         }
@@ -171,7 +170,7 @@ public class CourseContentService {
 
     @Transactional
     public void deleteLesson(UUID userId, UUID courseId, UUID sectionId, UUID lessonId) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         requireSection(courseId, sectionId);
         lessons.delete(requireLesson(sectionId, lessonId));
     }
@@ -179,7 +178,7 @@ public class CourseContentService {
     @Transactional
     public List<SectionResponse.LessonResponse> reorderLessons(UUID userId, UUID courseId, UUID sectionId,
             ReorderRequest request) {
-        courseAccess.requireEditable(courseId, userId);
+        courseAccess.requireOwned(courseId, userId);
         requireSection(courseId, sectionId);
 
         List<Lesson> current = lessons.findBySectionIdOrderByPositionAsc(sectionId);
