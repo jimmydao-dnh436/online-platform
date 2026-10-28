@@ -11,10 +11,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,15 +139,6 @@ class CourseServiceTest {
     }
 
     @Test
-    void pendingCourseCannotBeEdited() {
-        Course course = course(CourseStatus.PENDING_APPROVAL);
-        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
-
-        assertCode("COURSE_NOT_EDITABLE", () -> service.updateCourse(owner, course.getId(),
-                new UpdateCourseRequest("New title", null, null, null, null, null)));
-    }
-
-    @Test
     void publishRequiresChapterAndLessonWithMaterial() {
         Course course = course(CourseStatus.DRAFT);
         when(courses.findById(course.getId())).thenReturn(Optional.of(course));
@@ -165,7 +156,6 @@ class CourseServiceTest {
     @Test
     void publishHideAndRestoreKeepTheFirstPublishedDate() {
         Course course = course(CourseStatus.DRAFT);
-        course.setRejectedAt(LocalDateTime.now());
         when(courses.findById(course.getId())).thenReturn(Optional.of(course));
         when(sections.countByCourseId(course.getId())).thenReturn(1L);
         when(lessons.countWithMaterialByCourseId(course.getId())).thenReturn(1L);
@@ -173,7 +163,6 @@ class CourseServiceTest {
         CourseResponse published = service.changeVisibility(owner, course.getId(), CourseStatus.PUBLISHED);
         assertEquals(CourseStatus.PUBLISHED, published.status());
         assertNotNull(published.publishedAt());
-        assertNull(course.getRejectedAt());
         LocalDateTime firstPublishedAt = published.publishedAt();
 
         CourseResponse hidden = service.changeVisibility(owner, course.getId(), CourseStatus.HIDDEN);

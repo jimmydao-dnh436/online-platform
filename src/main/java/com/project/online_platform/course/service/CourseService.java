@@ -76,7 +76,7 @@ public class CourseService {
     /** FR-CRS-06: only the owner may edit; the slug stays stable to keep public links working. */
     @Transactional
     public CourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
-        Course course = courseAccess.requireEditable(courseId, instructorId);
+        Course course = courseAccess.requireOwned(courseId, instructorId);
 
         if (request.title() != null) {
             String title = request.title().trim();
@@ -146,8 +146,7 @@ public class CourseService {
             }
             course.setStatus(CourseStatus.HIDDEN);
         } else {
-            if (current != CourseStatus.DRAFT && current != CourseStatus.REJECTED
-                    && current != CourseStatus.HIDDEN) {
+            if (current != CourseStatus.DRAFT && current != CourseStatus.HIDDEN) {
                 throw CourseErrors.invalidVisibility(current.name(), target.name());
             }
             if (!hasPublishableContent(courseId)) {
@@ -157,7 +156,6 @@ public class CourseService {
             if (course.getPublishedAt() == null) {
                 course.setPublishedAt(LocalDateTime.now());
             }
-            course.setRejectedAt(null);
         }
 
         return courseMapper.toResponse(courseRepository.save(course));

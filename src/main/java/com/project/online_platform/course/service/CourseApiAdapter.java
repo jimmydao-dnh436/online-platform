@@ -117,14 +117,9 @@ public class CourseApiAdapter implements CourseApi {
             return null;
         }
         try {
-            CourseStatus status = CourseStatus.valueOf(visibility.trim().toUpperCase(Locale.ROOT));
-            // PENDING_APPROVAL and REJECTED are internal states and are not part of the Administration contract.
-            if (status == CourseStatus.PENDING_APPROVAL || status == CourseStatus.REJECTED) {
-                throw new IllegalArgumentException("not an administration visibility");
-            }
-            return status;
+            return CourseStatus.valueOf(visibility.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            throw CourseErrors.invalidField("visibility", "must be DRAFT, PUBLISHED, HIDDEN or ARCHIVED");
+            throw CourseErrors.invalidField("visibility", "must be DRAFT, PUBLISHED or HIDDEN");
         }
     }
 
