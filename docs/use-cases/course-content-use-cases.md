@@ -760,8 +760,6 @@ sequenceDiagram
 | Preconditions | The user is logged in (UC-ACC-02), owns the course, and the chapter exists (UC-CRS-04). |
 | Trigger | The instructor opens a lesson and selects **Manage materials** |
 
-> In the current code, material is stored on the lesson (`contentType`, `contentUrl`, `content`, `durationSeconds`). There are no separate material records or file-upload endpoints. Captions and transcripts (FR-CRS-10) are not implemented yet.
-
 **Main flow**
 
 1. The instructor opens a lesson in the curriculum editor.
@@ -903,6 +901,178 @@ sequenceDiagram
         end
     end
     P-->>I: show the updated lesson material
+```
+
+---
+## UC-CRS-06: Change course visibility
+
+| Field | Value |
+|---|---|
+| ID | UC-CRS-06 |
+| Name | Change Course Visibility |
+| Primary actor | Instructor (authenticated user who owns the course) |
+| Goal | Publish, hide or restore a course so that the public catalogue reflects its visibility |
+| Related FR | FR-CRS-11 |
+| Related US | US-07 |
+| Preconditions | The user is logged in (UC-ACC-02), the course exists and belongs to this instructor (UC-CRS-01). |
+| Trigger | The instructor selects **Publish**, **Hide** or **Show again** on one of their courses |
+
+**Main flow**
+
+1. The instructor selects **Publish**, **Hide** or **Show again** on one of their courses.
+2. The client sends `PATCH /api/v1/instructor/courses/{courseId}/visibility` with `{"visibility": "PUBLISHED"}` or `{"visibility": "HIDDEN"}`.
+3. The system authenticates the caller and checks that the caller owns the course (UC-CRS-01).
+4. The system validates that `visibility` is present and is `PUBLISHED` or `HIDDEN`.
+5. If the requested status is the current status (`PUBLISHED` or `HIDDEN`), the system returns **200** with the unchanged course (no-op).
+6. If the requested status is **HIDDEN**, the system checks that the current status is **PUBLISHED**, then sets the status to **HIDDEN**.
+7. If the requested status is **PUBLISHED**, the system checks that the current status is **DRAFT** or **HIDDEN** and that the course has at least one chapter and one lesson with material. It then sets the status to **PUBLISHED** and, on the first publication, sets `publishedAt`.
+8. The system saves the course in one transaction and returns **200** with the updated course.
+9. The page shows the new status. The public catalogue (UC-CRS-01) and detail page (UC-CRS-02) include the course only while its status is **PUBLISHED**.
+
+**Visibility transitions**
+
+| Current status | Requested status | Result | Condition |
+|---|---|---|---|
+| **DRAFT** | **PUBLISHED** | **200** | At least one chapter and one lesson with material |
+| **PUBLISHED** | **HIDDEN** | **200** | — |
+| **HIDDEN** | **PUBLISHED** | **200** | At least one chapter and one lesson with material |
+| **PUBLISHED** | **PUBLISHED** | **200** (no-op) | — |
+| **HIDDEN** | **HIDDEN** | **200** (no-op) | — |
+| **DRAFT** | **HIDDEN** | **409 INVALID_VISIBILITY_CHANGE** | A draft course must be published first |
+| any | **DRAFT** | **409 INVALID_VISIBILITY_CHANGE** | This endpoint accepts only `PUBLISHED` and `HIDDEN` |
+
+> Sending `DRAFT` is rejected even when the course is already **DRAFT**, because the target status is checked before the no-op check.
+
+**Alternate and exception flows**
+
+- 3a. The user is not logged in: **401 UNAUTHENTICATED**.
+- 3b. The course does not exist: **404 COURSE_NOT_FOUND**.
+- 3c. The course belongs to another instructor: **403 COURSE_FORBIDDEN**.
+- 4a. `visibility` is missing: **400 VALIDATION_ERROR** with `errors.visibility` = "Visibility is required".
+- 4b. `visibility` has an unknown value or the wrong JSON type: **400 VALIDATION_ERROR** (malformed request body).
+- 4c. `visibility` is `DRAFT`: **409 INVALID_VISIBILITY_CHANGE**.
+- 5a. The requested status equals the current status: **200** with the unchanged course.
+- 6a. The instructor tries to hide a **DRAFT** course: **409 INVALID_VISIBILITY_CHANGE**.
+- 7a. The course has no chapter or no lesson with material: **409 COURSE_NOT_READY_TO_PUBLISH**; the instructor adds the missing content (UC-CRS-04, UC-CRS-05) and tries again.
+- 8a. The database save fails: the transaction is rolled back, the status is unchanged, **500 Internal Server Error**.
+- **Note.** The endpoint checks authentication and ownership only; the course module has no separate Instructor role check.
+
+**Postconditions**
+
+- **Success:** the course has the requested status. On the first publication, `publishedAt` is set; hiding the course keeps the original `publishedAt`.
+- **No-op:** the course status and data are unchanged.
+- **Failure:** the course keeps its previous status and data.
+- **Catalogue:** a **PUBLISHED** course appears in UC-CRS-01 and UC-CRS-02; a **HIDDEN** course does not appear there, but enrolled learners keep access through the Learning module.
+
+**Activity diagram**
+
+```mermaid
+flowchart TD
+    A(["Instructor selects Publish, Hide or Show again"]) --> B{"Caller authenticated?"}
+    B -- no --> X1["401 UNAUTHENTICATED"]
+    B -- yes --> C{"Course exists?"}
+    C -- no --> X2["404 COURSE_NOT_FOUND"]
+    C -- yes --> D{"Caller owns the course?"}
+    D -- no --> X3["403 COURSE_FORBIDDEN"]
+    D -- yes --> E{"visibility present and valid?"}
+    E -- no --> X4["400 VALIDATION_ERROR"]
+    E -- yes --> F{"Target is PUBLISHED or HIDDEN?"}
+    F -- no --> X5["409 INVALID_VISIBILITY_CHANGE"]
+    F -- yes --> G{"Current status equals target?"}
+    G -- yes --> H(["Return 200 with the unchanged course"])
+    G -- no --> I{"Target is HIDDEN?"}
+    I -- yes --> J{"Current status is PUBLISHED?"}
+    J -- no --> X6["409 INVALID_VISIBILITY_CHANGE"]
+    J -- yes --> K["Set status HIDDEN"]
+    K --> L["Save the course"]
+    I -- no --> M{"Current status is DRAFT or HIDDEN?"}
+    M -- no --> X7["409 INVALID_VISIBILITY_CHANGE"]
+    M -- yes --> N{"At least one chapter and one lesson with material?"}
+    N -- no --> X8["409 COURSE_NOT_READY_TO_PUBLISH"]
+    N -- yes --> O["Set status PUBLISHED and publishedAt if null"]
+    O --> L
+    L --> P{"Save succeeded?"}
+    P -- no --> X9["Rollback, 500 Internal Server Error"]
+    P -- yes --> Q(["Return 200 with the updated course"])
+```
+
+**Sequence diagram**
+
+```mermaid
+sequenceDiagram
+    actor I as Instructor
+    participant P as PWA (React)
+    participant C as InstructorCourseController
+    participant U as CurrentUserProvider
+    participant S as CourseService
+    participant A as CourseAccess
+    participant SR as SectionRepository
+    participant LR as LessonRepository
+    participant DB as PostgreSQL
+
+    I->>P: select Publish, Hide or Show again
+    P->>C: PATCH /api/v1/instructor/courses/{courseId}/visibility<br/>{visibility: "PUBLISHED" | "HIDDEN"}
+    C->>C: @Valid ChangeCourseVisibilityRequest
+    alt visibility is missing or malformed
+        C-->>P: 400 VALIDATION_ERROR
+    end
+    C->>U: requireUserId(request)
+    alt not logged in
+        U-->>P: 401 UNAUTHENTICATED
+    else authenticated
+        U-->>C: userId
+    end
+    C->>S: changeVisibility(userId, courseId, target)
+    S->>A: requireOwned(courseId, userId)
+    A->>DB: findById(courseId)
+    alt course missing
+        A-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        A-->>P: 403 COURSE_FORBIDDEN
+    end
+    A-->>S: Course (current status)
+    alt target is null
+        S-->>P: 400 VALIDATION_ERROR
+    else target is not PUBLISHED or HIDDEN
+        S-->>P: 409 INVALID_VISIBILITY_CHANGE
+    else current status equals target
+        S-->>P: 200 course (no-op)
+    else target is HIDDEN
+        alt current status is not PUBLISHED
+            S-->>P: 409 INVALID_VISIBILITY_CHANGE
+        else current status is PUBLISHED
+            S->>S: set status HIDDEN
+            S->>DB: save(course)
+            alt save fails
+                S-->>P: rollback, 500 Internal Server Error
+            else saved
+                DB-->>S: Course
+                S-->>P: 200 course
+            end
+        end
+    else target is PUBLISHED
+        alt current status is neither DRAFT nor HIDDEN
+            S-->>P: 409 INVALID_VISIBILITY_CHANGE
+        else current status is DRAFT or HIDDEN
+            S->>SR: countByCourseId(courseId)
+            SR-->>S: chapter count
+            S->>LR: countWithMaterialByCourseId(courseId)
+            LR-->>S: lesson count with material
+            alt no chapter or no lesson with material
+                S-->>P: 409 COURSE_NOT_READY_TO_PUBLISH
+            else content is ready
+                S->>S: set status PUBLISHED, publishedAt if null
+                S->>DB: save(course)
+                alt save fails
+                    S-->>P: rollback, 500 Internal Server Error
+                else saved
+                    DB-->>S: Course
+                    S-->>P: 200 course
+                end
+            end
+        end
+    end
+    P-->>I: show the new status and refresh the catalogue
 ```
 
 ---
