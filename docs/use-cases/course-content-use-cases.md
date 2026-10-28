@@ -2,7 +2,7 @@
 
 
  Every use case has a sequence diagram and an activity diagram.
-Endpoints are specified in [docs/api/]
+Endpoints are specified in [docs/api/course-api.md]
 
 | UC | Name | Priority of its FRs | Status |
 |---|---|---|---|
@@ -193,7 +193,7 @@ sequenceDiagram
 5. The system validates the input with the same rules as UC-CRS-03A (BR-CRS-04).
 6. If the category was changed, the system checks that the new category exists and has status **PUBLIC**.
 7. The system checks that only editable fields were changed.
-8. The system updates the course and sets the update time. The slug is not changed, even if the title changes. If the course was **REJECTED**, its status becomes **DRAFT**.
+8. The system updates the course and sets the update time. The slug is not changed, even if the title changes. 
 9. The system saves the course in one transaction.
 10. The system returns **200** with the updated course and the page shows it.
 
@@ -219,9 +219,9 @@ sequenceDiagram
 - **Success:**
   - The course contains the new information and its update time is changed.
   - The slug is unchanged, even if the title was changed.
-  - A course that was **REJECTED** is now **DRAFT**.
   - A course that was **DRAFT**, **PUBLIC** or **HIDDEN** keeps its status. A **PUBLIC** course stays visible in the catalogue and needs **not** to be sent for approval again.
   - If nothing was changed (8a), the course and its update time are unchanged.
+
 - **Failure:** no change is saved; the course keeps its previous information and status.
 
 **Activity diagram**
@@ -255,20 +255,12 @@ flowchart TD
     P -- yes --> X8["409 FIELD_LOCKED with field names"]
     P -- no --> Q{"Any field changed?"}
     Q -- no --> R(["Return 200 with the unchanged course"])
-    Q -- yes --> S["Apply changes; keep slug; REJECTED becomes DRAFT; set update time"]
+    Q -- yes --> S["Apply changes; keep slug; set update time"]
     S --> T{"Save succeeded?"}
     T -- version conflict --> X9["409 COURSE_MODIFIED_CONCURRENTLY"]
     T -- other failure --> X10["Rollback, 500 COURSE_UPDATE_FAILED"]
     T -- yes --> U(["Return 200 with the updated course"])
 ```
-
-
-
-
-
-
-
-
 
 
 **Sequence diagram**
@@ -332,7 +324,7 @@ sequenceDiagram
     alt no field changed
         S-->>P: 200 course (unchanged)
     end
-    S->>S: apply changes (slug unchanged, REJECTED becomes DRAFT, set update time)
+    S->>S: apply changes (slug unchanged, set update time)
     S->>R: save(course)
     R->>DB: UPDATE courses (check version)
     alt version conflict
@@ -369,8 +361,9 @@ sequenceDiagram
 **Precondition**
 
 - The user is logged in (UC-ACC-02) and has the Instructor role.
+
 - The course exists and was created by this instructor (UC-CRS-01).
-- To change anything, the course status is not **PENDING_APPROVAL**. A course in this status can still be opened, but only for reading.
+
 
 **Normal flow**
 
@@ -382,7 +375,7 @@ sequenceDiagram
 6. The system validates the request: the input fields, or the complete order list for a reorder (BR-CRS-0E, BR-CRS-0F).
 7. The system checks that the target chapter or lesson exists and belongs to this course (and to the given chapter for a lesson).
 8. For a delete, the system checks that a **PUBLIC** course would still keep at least one lesson (BR-CRS-0G).
-9. The system applies the change in one transaction. A new chapter or lesson is added at the end. After a delete or a reorder, positions are renumbered without gaps. Deleting a chapter also deletes its lessons and their materials (UC-CRS-05). If the course was **REJECTED**, its status becomes **DRAFT** (BR-CRS-0H).
+9. The system applies the change in one transaction. A new chapter or lesson is added at the end. After a delete or a reorder, positions are renumbered without gaps. Deleting a chapter also deletes its lessons and their materials (UC-CRS-05). 
 10. The system returns the result (201 for add, 200 for edit and reorder, 204 for delete) and the page shows the updated curriculum.
 11. The instructor can go back to step 4 to do another action.
 
@@ -418,7 +411,7 @@ sequenceDiagram
 - **Success:**
   - The curriculum reflects the change. Chapters of a course have positions 1 to n and lessons of a chapter have positions 1 to m, with no gaps and no duplicates.
   - A deleted chapter no longer exists, and neither do its lessons and materials.
-  - A course that was **REJECTED** is now **DRAFT**. A course that was DRAFT, PUBLIC or HIDDEN keeps its status. A PUBLIC course is **not** sent for approval again.
+  - A course that was DRAFT, PUBLIC or HIDDEN keeps its status. 
   - If nothing changed (9a), the curriculum is unchanged.
 - **Failure:** no change is saved; the curriculum and the course status stay as before.
 
@@ -426,6 +419,7 @@ sequenceDiagram
 **Activity diagram**
 
 ```mermaid
+
 flowchart TD
     A(["Instructor selects Edit curriculum"]) --> B{"Caller is a logged-in INSTRUCTOR?"}
     B -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
@@ -453,11 +447,12 @@ flowchart TD
     M -- yes --> X8["409 COURSE_MUST_KEEP_LESSON"]
     M -- no --> N{"Anything changed?"}
     N -- no --> R(["Return 200 with the unchanged curriculum"])
-    N -- yes --> O["Apply change; new item goes last; renumber positions; REJECTED becomes DRAFT"]
+    N -- yes --> O["Apply change; new item goes last; renumber positions"]
     O --> P{"Save succeeded?"}
     P -- version conflict --> X9["409 CURRICULUM_MODIFIED_CONCURRENTLY"]
     P -- other failure --> X10["Rollback, 500 CURRICULUM_UPDATE_FAILED"]
     P -- yes --> U(["Return 201, 200 or 204 and show the updated curriculum"])
+
 ```
 
 **Sequence diagram**
@@ -539,7 +534,7 @@ sequenceDiagram
     alt nothing changed
         CS-->>P: 200 curriculum (unchanged)
     end
-    CS->>CS: apply change (new item last, renumber positions, REJECTED becomes DRAFT)
+    CS->>CS: apply change (new item last, renumber positions)
     CS->>RP: save changes (a deleted chapter removes its lessons and materials)
     RP->>DB: INSERT, UPDATE or DELETE (check version)
     alt version conflict
@@ -573,14 +568,12 @@ sequenceDiagram
 | Related US | US-XX *(placeholder)* |
 | Trigger | The instructor selects **Manage materials** on a lesson |
 
-> The four endpoints below are **placeholders**. They are not in the team's API list yet.
 
 **Precondition**
 
 - The user is logged in (UC-ACC-02) and has the Instructor role.
 - The course exists and was created by this instructor (UC-CRS-01).
 - The lesson exists in a chapter of this course (UC-CRS-04).
-- To change anything, the course status is not **PENDING_APPROVAL**.
 
 **Normal flow**
 
@@ -588,10 +581,14 @@ sequenceDiagram
 2. The system loads the materials of the lesson (`GET /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials`) and checks that the caller owns the course and that the lesson exists.
 3. The system displays the list of materials (title, type, size).
 4. The instructor chooses **Add material**, selects a file, optionally enters a title and submits (`POST` on the same path, `multipart/form-data` with `file` and `title`).
-5. The system repeats the common checks: login and role, the course exists, the caller owns it, its status is not PENDING_APPROVAL, and the lesson belongs to the given chapter and course (BR-CRS-0H).
+5. The system repeats the common checks: login and role, the course exists, the caller owns it, its status is not PENDING_APPROVAL, and the lesson belongs to the given chapter and course.
+
 6. The system validates the file: it is present, its type is allowed (MP4 video, PDF, PPT or PPTX slides), and its size is within the limit (video at most 500 MB, other files at most 50 MB) (BR-CRS-0I). The title is optional, at most 200 characters, and defaults to the file name.
+
 7. The system uploads the file to Object Storage and receives its storage key.
-8. The system creates the material record (lesson, title, type, size, storage key, position at the end) and saves it. If the course was **REJECTED**, its status becomes **DRAFT**.
+
+8. The system creates the material record (lesson, title, type, size, storage key, position at the end) and saves it. 
+
 9. The system returns **201** with the new material and the page shows the updated list.
 10. The instructor can add another material or choose another action.
 
@@ -632,7 +629,7 @@ sequenceDiagram
   - Add: a material record exists for the lesson and its file is stored in Object Storage.
   - Rename: the material has the new title; the file is unchanged.
   - Delete: the material record and its file no longer exist (or the file is marked for cleanup).
-  - A course that was **REJECTED** is now **DRAFT**. A course that was DRAFT, PUBLIC or HIDDEN keeps its status. A PUBLIC course is **not** sent for approval again.
+  - A course that was DRAFT, PUBLIC or HIDDEN keeps its status. 
 - **Failure:** no material record is created, changed or deleted, and no uploaded file is left in Object Storage.
 
 
@@ -641,6 +638,7 @@ sequenceDiagram
 **Activity diagram**
 
 ```mermaid
+
 flowchart TD
     A(["Instructor selects Manage materials on a lesson"]) --> B{"Caller is a logged-in INSTRUCTOR?"}
     B -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
@@ -656,6 +654,7 @@ flowchart TD
     G -- yes --> H{"Status is PENDING_APPROVAL?"}
     H -- yes --> X5["409 COURSE_LOCKED_PENDING"]
     H -- no --> I{"Which action?"}
+
     I -- add --> J{"File present?"}
     J -- no --> X6["400 FILE_REQUIRED"]
     J -- yes --> K{"File type allowed?"}
@@ -667,26 +666,29 @@ flowchart TD
     M -- yes --> N["Upload the file to Object Storage"]
     N --> O{"Upload succeeded?"}
     O -- no --> X10["503 STORAGE_UNAVAILABLE"]
-    O -- yes --> Q["Create the material record; REJECTED becomes DRAFT"]
+    O -- yes --> Q["Create the material record"]
     Q --> S{"Record saved?"}
     S -- no --> T["Delete the uploaded file"]
     T --> X11["500 MATERIAL_SAVE_FAILED"]
     S -- yes --> U(["Return 201 with the new material"])
+
     I -- rename --> V{"Material exists in this lesson?"}
     V -- no --> X12["404 MATERIAL_NOT_FOUND"]
     V -- yes --> W{"New title valid?"}
     W -- no --> X9
-    W -- yes --> Y["Update the title; REJECTED becomes DRAFT"]
+    W -- yes --> Y["Update the title"]
     Y --> Y2(["Return 200 with the updated material"])
+
     I -- delete --> AA{"Instructor confirms?"}
     AA -- no --> Z2(["Nothing deleted"])
     AA -- yes --> AB{"Material exists in this lesson?"}
     AB -- no --> X12
-    AB -- yes --> AC["Delete the record; REJECTED becomes DRAFT"]
+    AB -- yes --> AC["Delete the material record"]
     AC --> AD{"Delete succeeded?"}
-    AD -- no --> X13["Rollback, 500 MATERIAL_DELETE_FAILED"]
+    AD -- no --> X13["500 MATERIAL_DELETE_FAILED"]
     AD -- yes --> AE["Remove the file from Object Storage; if it fails, mark it for cleanup"]
     AE --> AF(["Return 204"])
+
 ```
 
 **Sequence diagram**
@@ -740,7 +742,10 @@ sequenceDiagram
         MS-->>P: 404 COURSE_NOT_FOUND
     else course owned by another instructor
         MS-->>P: 403 COURSE_NOT_OWNED
-    else course is PENDING_APPROVAL
+    else course is PUBLISHED
+
+
+    
         MS-->>P: 409 COURSE_LOCKED_PENDING
     else lesson missing
         MS-->>P: 404 LESSON_NOT_FOUND
