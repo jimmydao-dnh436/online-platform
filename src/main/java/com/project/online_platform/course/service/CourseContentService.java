@@ -69,7 +69,7 @@ public class CourseContentService {
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw CourseErrors.invalidField(title, "title is required");
+                throw CourseErrors.invalidField("title", "Title is required");
             }
             section.setTitle(title);
         }
@@ -96,7 +96,7 @@ public class CourseContentService {
     public List<SectionResponse> reorderSections(UUID userId, UUID courseId, ReorderRequest request) {
         courseAccess.requireOwned(courseId, userId);
         List<Section> current = sections.findByCourseIdOrderByPositionAsc(courseId);
-        requireExactOrder(current.stream().map(Section::getId).toList(), request.ids(), "sectionIds");
+        requireExactOrder(current.stream().map(Section::getId).toList(), request.ids(), "ids");
         Map<UUID, Section> byId = current.stream()
                 .collect(Collectors.toMap(Section::getId, section -> section));
 
@@ -144,7 +144,7 @@ public class CourseContentService {
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw CourseErrors.invalidField(title, "title is required");
+                throw CourseErrors.invalidField("title", "Title is required");
             }
             lesson.setTitle(title);
         }
@@ -182,7 +182,7 @@ public class CourseContentService {
         requireSection(courseId, sectionId);
 
         List<Lesson> current = lessons.findBySectionIdOrderByPositionAsc(sectionId);
-        requireExactOrder(current.stream().map(Lesson::getId).toList(), request.ids(), "lessonIds");
+        requireExactOrder(current.stream().map(Lesson::getId).toList(), request.ids(), "ids");
         Map<UUID, Lesson> byId = current.stream()
                 .collect(Collectors.toMap(Lesson::getId, lesson -> lesson));
 

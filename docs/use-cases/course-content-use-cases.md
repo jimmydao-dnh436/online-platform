@@ -17,14 +17,216 @@ Endpoints are specified in [docs/api/course-api.md]
 
 ## UC-CRS-01: Browse and search catalogue
 
+| Field | Value |
+|---|---|
+| ID | UC-CRS-01 |
+| Name | Browse and Search Catalogue |
+| Primary actor | Visitor or Learner (no login required) |
+| Goal | Find published courses by keyword, category and price type, sort the results and move through pages |
+| Related FR | FR-CRS-01, FR-CRS-02, FR-CRS-03 (Could) |
+| Related US | US-04 |
+| Preconditions | None. The catalogue is public and contains only courses with status **PUBLISHED**. |
+| Trigger | The user opens the catalogue, or changes a keyword, filter, sort option or page |
 
+**Main flow**
 
+1. The user opens the catalogue, or changes the keyword, filter, sort option or page.
+2. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `priceType`, `sort`, `page` and `size`.
+3. The system applies the defaults and limits: `sort=NEWEST`, `page=0`, `size=20`; a negative page becomes 0, a size below 1 becomes 20 and a size above 50 is capped at 50.
+4. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively, `categoryId` and `priceType` filter the result and `sort` defines the order.
+5. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and price) and builds the page metadata (size, page number, total elements and total pages).
+6. The system returns **200** with the course page.
+7. The client renders the course cards and pagination controls. Selecting a card starts UC-CRS-02.
+8. The user can change the keyword, filter, sort option or page and repeat from step 2.
+
+**Query parameters**
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `keyword` | string | — | Search in title and description, case-insensitive. |
+| `categoryId` | long | — | Only courses in this category. |
+| `priceType` | enum | — | `FREE` (price = 0) or `PAID` (price > 0). |
+| `sort` | enum | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC` or `PRICE_DESC`. |
+| `page` | int | `0` | Page number, 0-based. |
+| `size` | int | `20` | Page size, from 1 to 50. |
+
+**Alternate and exception flows**
+
+- 3a. A parameter is omitted: its default is used and no error is returned.
+- 3b. `page` is negative: the system uses page 0. `size` is below 1 or above 50: the system uses 20 or 50 respectively.
+- 4a. No course matches: the system returns **200** with an empty `content` list and `totalElements = 0`; the page shows an empty state.
+- 4b. `categoryId` does not exist: the filter returns no course; this is not an error.
+- 4c. A query value is malformed (for example a non-numeric `categoryId`, `page` or `size`, or an unknown `priceType` or `sort`): **400 VALIDATION_ERROR**.
+- **Any step.** No authentication is required. A missing or expired token does not block access to the catalogue.
+
+**Postconditions**
+
+- **Success:** the requested page of published courses is displayed with the active filters and pagination; no data is changed.
+- **Empty result:** the page shows an empty state and a way to clear the filters.
+- **Failure:** no data is changed; the page shows the error and keeps the previous result when possible.
+
+**Activity diagram**
+
+```mermaid
+flowchart TD
+    A(["User opens the catalogue or changes a search condition"]) --> B["Build the query: keyword, categoryId, priceType, sort, page, size"]
+    B --> C{"Query values valid?"}
+    C -- no --> X1["400 VALIDATION_ERROR"]
+    C -- yes --> D["Apply defaults and limits: sort NEWEST, page 0 or greater, size 1 to 50"]
+    D --> E["Query courses with status PUBLISHED"]
+    E --> F{"Any matching course?"}
+    F -- no --> G(["Return 200 with empty content"])
+    F -- yes --> H["Map courses to CourseSummary and build page metadata"]
+    H --> I(["Return 200 with content and page"])
+    G --> J["Show the empty state"]
+    I --> K["Render course cards and pagination"]
+    K --> L{"User selects a course?"}
+    L -- yes --> M(["Start UC-CRS-02 View course detail"])
+    L -- no --> N(["Change the search condition and search again"])
+```
+
+**Sequence diagram**
+
+```mermaid
+sequenceDiagram
+    actor U as Visitor / Learner
+    participant P as PWA (React)
+    participant C as CatalogController
+    participant S as CatalogService
+    participant DB as PostgreSQL
+
+    U->>P: open the catalogue, or enter a keyword / filter
+    P->>C: GET /api/v1/courses?keyword=&categoryId=&priceType=&sort=&page=&size=
+    alt malformed query parameter
+        C-->>P: 400 VALIDATION_ERROR
+    else valid query
+        C->>S: search(filter, sort, page, size)
+        S->>S: apply defaults and limits<br/>page >= 0, size between 1 and 50
+        S->>DB: findAll(byFilter(filter, PUBLISHED), pageable)
+        Note over S,DB: Only PUBLISHED courses<br/>sort order then id ASC
+        DB-->>S: Page[Course]
+        S->>S: map Course to CourseSummary
+        S-->>C: PageResponse[CourseSummary]
+        C-->>P: 200 OK (content + page)
+        P-->>U: render course cards and pagination
+        opt no matching course
+            P-->>U: show the empty state
+        end
+    end
+    opt user selects a course
+        U->>P: select a course card
+        P-->>U: start UC-CRS-02 View course detail
+    end
+```
 
 ---
 ## UC-CRS-02: View course detail
 
+| Field | Value |
+|---|---|
+| ID | UC-CRS-02 |
+| Name | View Course Detail |
+| Primary actor | Visitor or Learner (no login required) |
+| Goal | View the public information and curriculum of a published course before enrolling or studying |
+| Related FR | FR-CRS-04 |
+| Related US | US-04 |
+| Preconditions | The course exists with status **PUBLISHED**. The catalogue is public. |
+| Trigger | The user selects a course card in the catalogue or opens a course URL with its slug |
 
+**Main flow**
 
+1. The user selects a course card or opens the course URL.
+2. The client sends `GET /api/v1/courses/{slug}`.
+3. The system looks up the course by slug and status **PUBLISHED**.
+4. If the course does not exist or is not published, the system returns **404 COURSE_NOT_FOUND** and the page shows a not-found state.
+5. The system loads the course chapters ordered by position and the lessons ordered by chapter position, then by lesson position.
+6. The system groups the lessons under their chapters and builds a `CourseDetail` with the course overview, category, price, status, instructor, publication time, update time and the ordered syllabus.
+7. The system omits `contentUrl` and `content` from every lesson, so the public response never exposes learning material.
+8. The system returns **200** with the course detail.
+9. The page renders the course overview and syllabus. The user can enrol (UC-LRN-01) or return to the catalogue (UC-CRS-01).
+
+**Response fields**
+
+| Group | Fields |
+|---|---|
+| Course | `id`, `slug`, `title`, `thumbnailUrl`, `description`, `requirements`, `categorySlug`, `categoryName`, `price`, `status`, `instructorId`, `publishedAt`, `updatedAt` |
+| Chapter | `id`, `title`, `description`, `position` |
+| Lesson (public) | `id`, `title`, `description`, `contentType`, `durationSeconds`, `position` |
+
+**Alternate and exception flows**
+
+- 3a. No course has this slug, or its status is `DRAFT` or `HIDDEN`: **404 COURSE_NOT_FOUND**. A hidden course remains reachable for enrolled learners through the Learning module, not through this public endpoint.
+- 3b. The course was published when the catalogue was loaded but is hidden before the detail request: the request returns **404 COURSE_NOT_FOUND**.
+- 5a. The course has no chapter: the system returns **200** with an empty `sections` list.
+- 5b. A chapter has no lesson: the chapter is returned with an empty `lessons` list.
+- 7a. A lesson has material: the material fields are still omitted from the public response.
+- 9a. The user selects **Enrol** while not logged in: the user is redirected to login (UC-ACC-02) and then continues with UC-LRN-01.
+- **Any step.** No authentication is required. A missing or expired token does not block access to the public detail.
+
+**Postconditions**
+
+- **Success:** the course overview and ordered syllabus are displayed; no data is changed.
+- **Failure:** no data is changed; the page shows the not-found or error state and no material is exposed.
+- **Next step:** an eligible learner can start UC-LRN-01, or the user can return to UC-CRS-01.
+
+**Activity diagram**
+
+```mermaid
+flowchart TD
+    A(["User selects a course or opens a course URL"]) --> B["Read slug from the path"]
+    B --> C["Find the course by slug with status PUBLISHED"]
+    C --> D{"Course exists and is PUBLISHED?"}
+    D -- no --> X1["404 COURSE_NOT_FOUND"]
+    D -- yes --> E["Load chapters ordered by position"]
+    E --> F["Load lessons ordered by chapter position, then lesson position"]
+    F --> G["Build CourseDetail and group lessons under chapters"]
+    G --> H["Omit contentUrl and content from lessons"]
+    H --> I{"Any chapter or lesson?"}
+    I -- no --> J(["Return 200 with empty sections"])
+    I -- yes --> K(["Return 200 with course detail and syllabus"])
+    J --> L["Show the overview and an empty syllabus"]
+    K --> M["Show the overview and syllabus"]
+    M --> N{"User selects Enrol?"}
+    N -- yes --> O(["Start UC-LRN-01 Enrol in a course"])
+    N -- no --> P(["Return to the catalogue UC-CRS-01"])
+```
+
+**Sequence diagram**
+
+```mermaid
+sequenceDiagram
+    actor U as Visitor / Learner
+    participant P as PWA (React)
+    participant C as CatalogController
+    participant S as CatalogService
+    participant DB as PostgreSQL
+
+    U->>P: select a course card or open a course URL
+    P->>C: GET /api/v1/courses/{slug}
+    C->>S: getPublicBySlug(slug)
+    S->>DB: findBySlugAndStatus(slug, PUBLISHED)
+    DB-->>S: Optional[Course]
+    alt course does not exist or is not PUBLISHED
+        S-->>P: 404 COURSE_NOT_FOUND
+        P-->>U: show the not-found state
+    else published
+        S->>DB: findByCourseIdOrderByPositionAsc(course.id)
+        DB-->>S: List[Section]
+        S->>DB: findForCourse(course.id)
+        DB-->>S: List[Lesson] (section.position, lesson.position)
+        S->>S: build CourseDetail, group lessons by chapter<br/>omit contentUrl and content
+        S-->>C: CourseDetail
+        C-->>P: 200 OK
+        P-->>U: render the course overview and syllabus
+        opt no chapter or no lesson
+            P-->>U: show an empty syllabus
+        end
+    end
+    opt user selects Enrol
+        U->>P: select Enrol
+        P-->>U: start UC-LRN-01 Enrol in a course
+    end
+```
 
 ---
 ## UC-CRS-03: Create and edit course
@@ -36,11 +238,11 @@ Endpoints are specified in [docs/api/course-api.md]
 |---|---|
 |ID	|UC-CRS-03A|
 |Name	|Create Course|
-|Primary actor	|Instructor |(logged-in user with the Instructor role)|
-|Goal|	Create a new course |
-|Related FR	|None|
-|Related US|	US-05 (placeholder)|
-|Preconditions|	The user is logged in (UC-ACC-02) and has the Instructor role. At least one category has status PUBLIC|
+|Primary actor |Instructor (authenticated user)|
+|Goal |Create a new course |
+|Related FR |FR-CRS-05|
+|Related US |US-05|
+|Preconditions |The user is logged in (UC-ACC-02). At least one category has status **PUBLIC**. |
 |Trigger|The instructor selects **Create new course** |
 
 **Main flow**
@@ -53,30 +255,28 @@ Endpoints are specified in [docs/api/course-api.md]
     - Description at most 10,000 characters;
     - Requirements at most 5,000 characters;
     - Thumbnail URL at most 500 characters;
-        category is required;
-    - rice is not negative, at most 10 integer digits and 2 decimal digits.
+    - Category is required;
+    - Price is not negative, at most 10 integer digits and 2 decimal digits.
 5. The system checks that the selected category exists and has status **PUBLIC**.
-6. The system builds the course from the input and sets the category, the instructor ID (taken from the logged-in account), the status Draft and the price.
+6. The system builds the course from the input and sets the category, the instructor ID (taken from the logged-in account), the status **DRAFT** and the price.
 7. The system generates a unique slug from the title (BR-CRS-02).
 8. The system saves the course in one transaction.
-9. The system returns **201** with the new course (status **Draft**) and the page shows the course.
+9. The system returns **201** with the new course (status **DRAFT**) and the page shows the course.
 
 **Alternate and exception flows**
 
 - 3a. The instructor cancels: nothing is saved and the system returns to the previous screen.
-- 4a. The input is invalid (missing title or category, value too long, negative or malformed  price): **400 VALIDATION_FAILED** with the list of invalid fields; the instructor corrects the  form and resubmits.
+- 4a. The input is invalid (missing title or category, value too long, negative or malformed price): **400 VALIDATION_ERROR** with an `errors` map of invalid fields; the instructor corrects the form and resubmits.
 - 4b. The price is empty: the system sets the price to 0 (free) and continues at step 5.
 - 5a. The category does not exist: **404 CATEGORY_NOT_FOUND**.
-- 5b. The category exists but is not PUBLIC: **409 CATEGORY_NOT_AVAILABLE.**
-- 7a. The slug already exists: the system appends a number suffix (-2, -3, …) until it is **unique**, then continues at step 8.
-- 7b. Two courses get the same slug at the same time and the unique constraint rejects one: the system generates a new suffix and retries once.
-- 8a. The database save fails: the transaction is rolled back, no course is created, **500 - COURSE_CREATE_FAILED**; the instructor can retry later.
-
-- **Note:** Any step. The user is not logged in: **401. The user is not an Instructor/ 403 - INSTRUCTOR_ONLY**.
+- 5b. The category exists but is not **PUBLIC**: **400 VALIDATION_ERROR** with `errors.categoryId` = "Category is not available".
+- 7a. The slug already exists: the system appends a number suffix (-2, -3, …) until it is unique, then continues at step 8.
+- 8a. The database save fails: the transaction is rolled back, no course is created, **500 Internal Server Error**; the instructor can retry later.
+- **Any step.** The user is not logged in: **401 UNAUTHENTICATED**.
 
 **Postconditions**
 
-**Success**: a course exists with status Draft, linked to the instructor and the category, with a unique slug and price (0 if not entered). It does not appear in the public catalogue until it is approved (UC-CRS-03, UC-CRS-04).
+**Success**: a course exists with status **DRAFT**, linked to the instructor and the category, with a unique slug and price (0 if not entered). It does not appear in the public catalogue until it is published (UC-CRS-06).
 
 **Failure**: no course is created and no data changes.
 
@@ -89,14 +289,14 @@ flowchart TD
     B --> C["Instructor fills in and submits the form"]
     C --> D{"Instructor cancels?"}
     D -- yes --> Z(["Return to previous screen, nothing saved"])
-    D -- no --> E{"Caller is a logged-in INSTRUCTOR?"}
-    E -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
+    D -- no --> E{"Caller authenticated?"}
+    E -- no --> X1["401 UNAUTHENTICATED"]
     E -- yes --> F{"Input valid?"}
-    F -- no --> X2["400 VALIDATION_FAILED"]
+    F -- no --> X2["400 VALIDATION_ERROR"]
     F -- yes --> G{"Category exists?"}
     G -- no --> X3["404 CATEGORY_NOT_FOUND"]
     G -- yes --> H{"Category is PUBLIC?"}
-    H -- no --> X4["409 CATEGORY_NOT_AVAILABLE"]
+    H -- no --> X4["400 VALIDATION_ERROR (errors.categoryId)"]
     H -- yes --> I{"Price entered?"}
     I -- no --> J["Set price to 0"]
     I -- yes --> K["Use entered price"]
@@ -108,10 +308,7 @@ flowchart TD
     M -- no --> O["Save course in one transaction"]
     O --> P{"Save succeeded?"}
     P -- yes --> Q(["Return 201 with the new course, status DRAFT"])
-    P -- no --> R{"Unique slug conflict?"}
-    R -- yes --> S["Generate new suffix and retry save once"]
-    S --> O
-    R -- no --> X5["Rollback, 500 COURSE_CREATE_FAILED"]
+    P -- no --> X5["Rollback, 500 Internal Server Error"]
 ```
 
 **Sequence diagram**
@@ -133,21 +330,21 @@ sequenceDiagram
     P-->>I: show course form
     I->>P: fill in and submit form
     P->>C: POST /api/v1/instructor/courses
-    C->>U: getCurrentInstructorId()
-    alt not logged in or not an INSTRUCTOR
-        U-->>P: 401 or 403 INSTRUCTOR_ONLY
-    else authorized
-        U-->>C: instructorId
+    C->>U: requireUserId(request)
+    alt not logged in
+        U-->>P: 401 UNAUTHENTICATED
+    else authenticated
+        U-->>C: userId
     end
-    C->>S: createCourse(instructorId, request)
+    C->>S: createCourse(userId, request)
     alt input invalid
-        S-->>P: 400 VALIDATION_FAILED
+        S-->>P: 400 VALIDATION_ERROR
     end
     S->>CR: findById(categoryId)
     alt category missing
         S-->>P: 404 CATEGORY_NOT_FOUND
     else category not PUBLIC
-        S-->>P: 409 CATEGORY_NOT_AVAILABLE
+        S-->>P: 400 VALIDATION_ERROR (errors.categoryId)
     end
     S->>S: build course (status DRAFT, price default 0)
     S->>R: existsBySlug(slug)
@@ -157,11 +354,8 @@ sequenceDiagram
     end
     S->>R: save(course)
     R->>DB: INSERT courses
-    alt unique slug conflict
-        S->>S: generate new suffix, retry save once
-    end
     alt save fails
-        S-->>P: rollback, 500 COURSE_CREATE_FAILED
+        S-->>P: rollback, 500 Internal Server Error
     else saved
         S-->>C: course
         C-->>P: 201 course (DRAFT)
@@ -178,49 +372,45 @@ sequenceDiagram
 |---|---|
 |ID	|UC-CRS-03B|
 |Name	|Edit Course Information|
-|Primary actor	|Instructor |(logged-in user with the Instructor role)|
-|Goal|	Modify detailed information of existing course |
-|Related FR	|UC-CRS-03A|
-|Related US|	US-05 (placeholder)|
-|Preconditions|	The user is logged in (UC-ACC-02) and has the Instructor role. |
-|Trigger|The instructor selects **''Edit course''** |
+|Primary actor |Instructor (authenticated user who owns the course)|
+|Goal |Modify detailed information of an existing course |
+|Related FR |FR-CRS-06|
+|Related US |US-05|
+|Preconditions |The user is logged in (UC-ACC-02) and owns the course. |
+|Trigger |The instructor selects **Edit course** |
 
-**Main Flow**
+**Main flow**
 1. The instructor selects **Edit course** on one of their courses.
-2. The system loads the course and checks that the caller owns it and that its status allows editing (BR-CRS-03).
-3. The system displays the edit form filled with the current values (title, description, requirements, thumbnail URL, category, price) and the list of **PUBLIC** categories. Fields that are locked for the current status are shown read-only.
+2. The system loads the course and checks that the caller owns it (BR-CRS-03).
+3. The system displays the edit form filled with the current values (title, description, requirements, thumbnail URL, category, price) and the list of **PUBLIC** categories.
 4. The instructor changes the information and submits the form.
-5. The system validates the input with the same rules as UC-CRS-03A (BR-CRS-04).
+5. The system validates the input with the same rules as UC-CRS-03A (BR-CRS-04); a provided title must not be blank.
 6. If the category was changed, the system checks that the new category exists and has status **PUBLIC**.
-7. The system checks that only editable fields were changed.
-8. The system updates the course and sets the update time. The slug is not changed, even if the title changes. 
-9. The system saves the course in one transaction.
-10. The system returns **200** with the updated course and the page shows it.
+7. The system applies the provided fields: a null field keeps the current value, an empty string clears a nullable text field, and the slug never changes.
+8. The system sets the update time and saves the course in one transaction.
+9. The system returns **200** with the updated course and the page shows it.
 
 
 **Alternate and exception flows**
 
 - 4a. The instructor cancels: nothing is saved and the system returns to the course page.
-- 5a. The input is invalid: **400 VALIDATION_FAILED** with the list of invalid fields.
-- 5b. The price is empty: the system sets the price to 0 and continues at step 6.
+- 5a. The input is invalid: **400 VALIDATION_ERROR** with an `errors` map of invalid fields.
 - 6a. The new category does not exist: **404 CATEGORY_NOT_FOUND**.
-- 6b. The new category exists but is not PUBLIC: **409 CATEGORY_NOT_AVAILABLE**. If the category is unchanged, this check is skipped, even if the current category is no longer PUBLIC.
-- 7a. The course is **PUBLIC** or **HIDDEN** and the request changes a locked field (title, category or price): **409 FIELD_LOCKED with the field names.**
-- 8a. Nothing was changed: the system saves nothing and returns **200 with the unchanged course.**
-- 9a. Another update was saved first (optimistic locking): **409 COURSE_MODIFIED_CONCURRENTLY**; the instructor reloads and edits again.
-- 9b. The database save fails: rollback, no change, 500 COURSE_UPDATE_FAILED.
-- 2a. The course does not exist: **404 COURSE_NOT_FOUND.**
-- 2b. The course belongs to another instructor: **403 COURSE_NOT_OWNED.**
-- 2c. The course is PENDING_APPROVAL: **409 COURSE_LOCKED_PENDING.**
- - **Any step.** The user is not logged in: **401. The user is not an Instructor: 403 INSTRUCTOR_ONLY.**-
+- 6b. The new category exists but is not **PUBLIC**: **400 VALIDATION_ERROR** with `errors.categoryId` = "Category is not available". If the category is unchanged, this check is skipped.
+- 7a. Nothing was changed: the update is a no-op and the system returns **200** with the unchanged course.
+- 8a. A concurrent update is detected: **409 CONCURRENT_UPDATE**; the instructor reloads and edits again.
+- 8b. The database save fails: rollback, no change, **500 Internal Server Error**.
+- 2a. The course does not exist: **404 COURSE_NOT_FOUND**.
+- 2b. The course belongs to another instructor: **403 COURSE_FORBIDDEN**.
+- **Any step.** The user is not logged in: **401 UNAUTHENTICATED**.
 
 **Postconditions**
 
 - **Success:**
   - The course contains the new information and its update time is changed.
   - The slug is unchanged, even if the title was changed.
-  - A course that was **DRAFT**, **PUBLIC** or **HIDDEN** keeps its status. A **PUBLIC** course stays visible in the catalogue and needs **not** to be sent for approval again.
-  - If nothing was changed (8a), the course and its update time are unchanged.
+  - The course keeps its status: **DRAFT**, **PUBLISHED** or **HIDDEN**. A **PUBLISHED** course stays visible in the catalogue; no approval step is required.
+  - If nothing was changed (7a), the course and its update time are unchanged.
 
 - **Failure:** no change is saved; the course keeps its previous information and status.
 
@@ -228,38 +418,32 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A(["Instructor selects Edit course"]) --> B{"Caller is a logged-in INSTRUCTOR?"}
-    B -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
+    A(["Instructor selects Edit course"]) --> B{"Caller authenticated?"}
+    B -- no --> X1["401 UNAUTHENTICATED"]
     B -- yes --> C{"Course exists?"}
     C -- no --> X2["404 COURSE_NOT_FOUND"]
     C -- yes --> D{"Caller owns the course?"}
-    D -- no --> X3["403 COURSE_NOT_OWNED"]
-    D -- yes --> E{"Status is PENDING_APPROVAL?"}
-    E -- yes --> X4["409 COURSE_LOCKED_PENDING"]
-    E -- no --> F["Show edit form with current values and PUBLIC categories"]
-    F --> G{"Instructor cancels?"}
-    G -- yes --> Z(["Return to course page, nothing saved"])
-    G -- no --> H["Instructor changes information and submits"]
-    H --> I{"Input valid?"}
-    I -- no --> X5["400 VALIDATION_FAILED"]
-    I -- yes --> J{"Price empty?"}
-    J -- yes --> K["Set price to 0"]
-    J -- no --> L{"Category changed?"}
-    K --> L
-    L -- no --> P{"PUBLIC or HIDDEN course with locked field changed?"}
-    L -- yes --> M{"New category exists?"}
-    M -- no --> X6["404 CATEGORY_NOT_FOUND"]
-    M -- yes --> N{"New category is PUBLIC?"}
-    N -- no --> X7["409 CATEGORY_NOT_AVAILABLE"]
-    N -- yes --> P
-    P -- yes --> X8["409 FIELD_LOCKED with field names"]
-    P -- no --> Q{"Any field changed?"}
-    Q -- no --> R(["Return 200 with the unchanged course"])
-    Q -- yes --> S["Apply changes; keep slug; set update time"]
-    S --> T{"Save succeeded?"}
-    T -- version conflict --> X9["409 COURSE_MODIFIED_CONCURRENTLY"]
-    T -- other failure --> X10["Rollback, 500 COURSE_UPDATE_FAILED"]
-    T -- yes --> U(["Return 200 with the updated course"])
+    D -- no --> X3["403 COURSE_FORBIDDEN"]
+    D -- yes --> E["Show edit form with current values and PUBLIC categories"]
+    E --> F{"Instructor cancels?"}
+    F -- yes --> Z(["Return to course page, nothing saved"])
+    F -- no --> G["Instructor changes information and submits"]
+    G --> H{"Input valid?"}
+    H -- no --> X4["400 VALIDATION_ERROR"]
+    H -- yes --> I{"Category changed?"}
+    I -- no --> M["Apply changes; keep slug"]
+    I -- yes --> J{"New category exists?"}
+    J -- no --> X5["404 CATEGORY_NOT_FOUND"]
+    J -- yes --> K{"New category is PUBLIC?"}
+    K -- no --> X6["400 VALIDATION_ERROR (errors.categoryId)"]
+    K -- yes --> M
+    M --> N{"Any field changed?"}
+    N -- no --> R(["Return 200 with the unchanged course"])
+    N -- yes --> O["Set update time and save"]
+    O --> P{"Save succeeded?"}
+    P -- concurrent update --> X7["409 CONCURRENT_UPDATE"]
+    P -- other failure --> X8["Rollback, 500 Internal Server Error"]
+    P -- yes --> U(["Return 200 with the updated course"])
 ```
 
 
@@ -271,66 +455,65 @@ sequenceDiagram
     actor I as Instructor
     participant P as PWA (React)
     participant C as InstructorCourseController
-    participant CAT as CategoryController
+    participant U as CurrentUserProvider
     participant S as CourseService
+    participant A as CourseAccess
+    participant CAT as CategoryController
     participant CR as CategoryRepository
     participant R as CourseRepository
     participant DB as PostgreSQL
 
     I->>P: select Edit course
     P->>C: GET /api/v1/instructor/courses/{courseId}
-    C->>S: getEditableCourse(instructorId, courseId)
-    S->>R: findById(courseId)
-    alt not logged in or not an INSTRUCTOR
-        C-->>P: 401 or 403 INSTRUCTOR_ONLY
-    else course missing
-        S-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        S-->>P: 403 COURSE_NOT_OWNED
-    else course is PENDING_APPROVAL
-        S-->>P: 409 COURSE_LOCKED_PENDING
-    else editable
-        S-->>P: 200 course
+    C->>U: requireUserId(request)
+    alt not logged in
+        U-->>P: 401 UNAUTHENTICATED
+    else authenticated
+        U-->>C: userId
     end
+    C->>S: getCourse(userId, courseId)
+    S->>A: requireOwned(courseId, userId)
+    A->>R: findById(courseId)
+    R-->>A: Optional[Course]
+    alt course missing
+        A-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        A-->>P: 403 COURSE_FORBIDDEN
+    end
+    A-->>S: Course
+    S-->>C: CourseResponse
+    C-->>P: 200 course
     P->>CAT: GET /api/v1/categories (PUBLIC only)
     CAT-->>P: 200 list of PUBLIC categories
-    P-->>I: show edit form (locked fields read-only)
+    P-->>I: show edit form
     I->>P: change information and submit
     P->>C: PATCH /api/v1/instructor/courses/{courseId}
-    C->>S: updateCourse(instructorId, courseId, request)
-    S->>R: findById(courseId)
+    C->>S: updateCourse(userId, courseId, request)
+    S->>A: requireOwned(courseId, userId)
+    A->>R: findById(courseId)
     alt course missing
-        S-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        S-->>P: 403 COURSE_NOT_OWNED
-    else course is PENDING_APPROVAL
-        S-->>P: 409 COURSE_LOCKED_PENDING
+        A-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        A-->>P: 403 COURSE_FORBIDDEN
     end
     alt input invalid
-        S-->>P: 400 VALIDATION_FAILED
+        S-->>P: 400 VALIDATION_ERROR
     end
-    S->>S: if price is empty, set price to 0
     opt category changed
-        S->>CR: findById(newCategoryId)
+        S->>CR: findById(categoryId)
         alt category missing
             S-->>P: 404 CATEGORY_NOT_FOUND
         else category not PUBLIC
-            S-->>P: 409 CATEGORY_NOT_AVAILABLE
+            S-->>P: 400 VALIDATION_ERROR (errors.categoryId)
         end
     end
-    alt locked field changed on PUBLIC or HIDDEN course
-        S-->>P: 409 FIELD_LOCKED
-    end
-    alt no field changed
-        S-->>P: 200 course (unchanged)
-    end
-    S->>S: apply changes (slug unchanged, set update time)
+    S->>S: apply fields (null keeps current, empty string clears)<br/>keep slug, set update time
     S->>R: save(course)
-    R->>DB: UPDATE courses (check version)
-    alt version conflict
-        S-->>P: 409 COURSE_MODIFIED_CONCURRENTLY
+    R->>DB: UPDATE courses
+    alt concurrent update
+        S-->>P: 409 CONCURRENT_UPDATE
     else save fails
-        S-->>P: rollback, 500 COURSE_UPDATE_FAILED
+        S-->>P: rollback, 500 Internal Server Error
     else saved
         S-->>C: updated course
         C-->>P: 200 course
@@ -352,66 +535,63 @@ sequenceDiagram
 |---|---|
 | ID | UC-CRS-04 |
 | Name | Organise Chapters and Lessons |
-| Primary actor | Instructor (logged-in user with the Instructor role who owns the course) |
+| Primary actor | Instructor (authenticated user who owns the course) |
 | Goal | Build and arrange the curriculum of a course: add, edit, delete and reorder chapters and lessons |
-| Related FR | FR-CRS-03 *(placeholder)* |
-| Related US | Us *(placeholder)* |
+| Related FR | FR-CRS-07 |
+| Related US | US-05 |
 | Trigger | The instructor selects **Edit curriculum** on one of their courses |
 
 **Precondition**
 
-- The user is logged in (UC-ACC-02) and has the Instructor role.
-
-- The course exists and was created by this instructor (UC-CRS-01).
-
+- The user is logged in (UC-ACC-02).
+- The course exists and belongs to this instructor (UC-CRS-01).
 
 **Normal flow**
 
 1. The instructor selects **Edit curriculum** on one of their courses.
 2. The system loads the chapters of the course together with their lessons (`GET /api/v1/instructor/courses/{courseId}/sections`) and checks that the caller owns the course.
-3. The system displays the chapters in order, each with its lessons in order. If the course is PENDING_APPROVAL, the curriculum is read-only.
+3. The system displays the chapters in order, each with its lessons in order.
 4. The instructor chooses one action (see the table below) and submits it. Delete actions are sent only after the instructor confirms.
-5. The system repeats the common checks for the request: login and role, the course exists, the caller owns it, and its status is not PENDING_APPROVAL (BR-CRS-0H).
-6. The system validates the request: the input fields, or the complete order list for a reorder (BR-CRS-0E, BR-CRS-0F).
+5. The system repeats the common checks for the request: login, the course exists and the caller owns it.
+6. The system validates the request: the input fields, or the complete order list for a reorder.
 7. The system checks that the target chapter or lesson exists and belongs to this course (and to the given chapter for a lesson).
-8. For a delete, the system checks that a **PUBLIC** course would still keep at least one lesson (BR-CRS-0G).
-9. The system applies the change in one transaction. A new chapter or lesson is added at the end. After a delete or a reorder, positions are renumbered without gaps. Deleting a chapter also deletes its lessons and their materials (UC-CRS-05). 
+8. For a chapter delete, the system checks that the chapter has no lessons.
+9. The system applies the change in one transaction. A new chapter or lesson is added at the end (position = max + 1). A reorder rewrites the positions to 1..n.
 10. The system returns the result (201 for add, 200 for edit and reorder, 204 for delete) and the page shows the updated curriculum.
 11. The instructor can go back to step 4 to do another action.
 
 | Action | Endpoint | Success | Main rules |
 |---|---|---|---|
-| Add chapter | `POST /api/v1/instructor/courses/{courseId}/sections` | 201 | title required, at most 200 characters; description at most 2,000 |
+| Add chapter | `POST /api/v1/instructor/courses/{courseId}/sections` | 201 | title required, at most 200 characters; description at most 10,000 |
 | Edit chapter | `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}` | 200 | only sent fields change; title cannot be blank |
-| Delete chapter | `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}` | 204 | removes its lessons and materials |
+| Delete chapter | `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}` | 204 | only an empty chapter can be deleted |
 | Reorder chapters | `PUT /api/v1/instructor/courses/{courseId}/sections/order` | 200 | body lists every chapter id of the course exactly once |
-| Add lesson | `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons` | 201 | title required, at most 200 characters; description at most 5,000 |
+| Add lesson | `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons` | 201 | title required, at most 200 characters; description at most 10,000 |
 | Edit lesson | `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}` | 200 | only sent fields change; title cannot be blank |
-| Delete lesson | `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}` | 204 | removes its materials |
+| Delete lesson | `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}` | 204 | removes the lesson and its material |
 | Reorder lessons | `PUT /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/order` | 200 | body lists every lesson id of that chapter exactly once |
 
 **Alternative and Exception**
 
 - 4a. The instructor leaves the screen or declines the delete confirmation: nothing is sent and nothing is saved.
 - 2a / 5a. The course does not exist: **404 COURSE_NOT_FOUND**.
-- 2b / 5b. The course belongs to another instructor: **403 COURSE_NOT_OWNED**.
-- 5c. The course is PENDING_APPROVAL: **409 COURSE_LOCKED_PENDING**.
-- 6a. The input is invalid (blank title, value too long): **400 VALIDATION_FAILED** with the list of invalid fields.
-- 6b. The order list is not valid (an id is missing, repeated, or belongs to another chapter or course): **400 INVALID_ORDER**.
+- 2b / 5b. The course belongs to another instructor: **403 COURSE_FORBIDDEN**.
+- 6a. The input is invalid (blank title, value too long): **400 VALIDATION_ERROR** with an `errors` map of invalid fields.
+- 6b. The order list is not valid (an id is missing, repeated, or belongs to another chapter or course): **400 VALIDATION_ERROR** with `errors.ids`.
 - 7a. The chapter does not exist or does not belong to this course: **404 SECTION_NOT_FOUND**.
 - 7b. The lesson does not exist or does not belong to this chapter: **404 LESSON_NOT_FOUND**.
-- 8a. The delete would leave a PUBLIC course without any lesson: **409 COURSE_MUST_KEEP_LESSON**.
-- 9a. Nothing would change (same values or same order): the system saves nothing and returns **200** with the unchanged curriculum.
-- 9b. Another change was saved first (optimistic locking): **409 CURRICULUM_MODIFIED_CONCURRENTLY**; the instructor reloads and tries again.
-- 9c. The database save fails: rollback, no change, **500 CURRICULUM_UPDATE_FAILED**.
-- **Any step.** The user is not logged in: **401**. The user is not an Instructor: **403 INSTRUCTOR_ONLY**.
+- 8a. The chapter still has lessons: **409 SECTION_NOT_EMPTY**; the instructor deletes its lessons first.
+- 9a. Nothing would change (same values or same order): the system returns **200** with the unchanged curriculum.
+- 9b. A concurrent update is detected: **409 CONCURRENT_UPDATE**; the instructor reloads and tries again.
+- 9c. The database save fails: rollback, no change, **500 Internal Server Error**.
+- **Any step.** The user is not logged in: **401 UNAUTHENTICATED**.
 
 **Post condition**
 
 - **Success:**
-  - The curriculum reflects the change. Chapters of a course have positions 1 to n and lessons of a chapter have positions 1 to m, with no gaps and no duplicates.
-  - A deleted chapter no longer exists, and neither do its lessons and materials.
-  - A course that was DRAFT, PUBLIC or HIDDEN keeps its status. 
+  - The curriculum reflects the change. A reorder gives chapters positions 1 to n and lessons of a chapter positions 1 to m, with no gaps and no duplicates. Other actions keep the existing positions; deleting an item can leave a gap.
+  - A deleted chapter was empty and no longer exists; deleting a lesson also removes its material.
+  - The course keeps its status: **DRAFT**, **PUBLISHED** or **HIDDEN**.
   - If nothing changed (9a), the curriculum is unchanged.
 - **Failure:** no change is saved; the curriculum and the course status stay as before.
 
@@ -419,40 +599,36 @@ sequenceDiagram
 **Activity diagram**
 
 ```mermaid
-
 flowchart TD
-    A(["Instructor selects Edit curriculum"]) --> B{"Caller is a logged-in INSTRUCTOR?"}
-    B -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
+    A(["Instructor selects Edit curriculum"]) --> B{"Caller authenticated?"}
+    B -- no --> X1["401 UNAUTHENTICATED"]
     B -- yes --> C{"Course exists?"}
     C -- no --> X2["404 COURSE_NOT_FOUND"]
     C -- yes --> D{"Caller owns the course?"}
-    D -- no --> X3["403 COURSE_NOT_OWNED"]
+    D -- no --> X3["403 COURSE_FORBIDDEN"]
     D -- yes --> E["Show chapters and lessons in order"]
     E --> F{"Instructor chooses an action?"}
     F -- no --> Z(["Leave the curriculum, nothing saved"])
-    F -- yes --> G{"Status is PENDING_APPROVAL?"}
-    G -- yes --> X4["409 COURSE_LOCKED_PENDING"]
-    G -- no --> H{"Which action?"}
-    H -- "add or edit" --> I{"Input valid?"}
-    H -- delete --> J{"Instructor confirms?"}
-    H -- reorder --> K{"Order list complete and valid?"}
-    I -- no --> X5["400 VALIDATION_FAILED"]
-    J -- no --> Z2(["Nothing deleted"])
-    K -- no --> X6["400 INVALID_ORDER"]
-    I -- yes --> L{"Target chapter or lesson belongs to this course?"}
-    J -- yes --> L
-    K -- yes --> L
-    L -- no --> X7["404 SECTION_NOT_FOUND or LESSON_NOT_FOUND"]
-    L -- yes --> M{"Delete leaves a PUBLIC course without lessons?"}
-    M -- yes --> X8["409 COURSE_MUST_KEEP_LESSON"]
-    M -- no --> N{"Anything changed?"}
-    N -- no --> R(["Return 200 with the unchanged curriculum"])
-    N -- yes --> O["Apply change; new item goes last; renumber positions"]
-    O --> P{"Save succeeded?"}
-    P -- version conflict --> X9["409 CURRICULUM_MODIFIED_CONCURRENTLY"]
-    P -- other failure --> X10["Rollback, 500 CURRICULUM_UPDATE_FAILED"]
-    P -- yes --> U(["Return 201, 200 or 204 and show the updated curriculum"])
-
+    F -- yes --> G{"Which action?"}
+    G -- "add or edit" --> H{"Input valid?"}
+    G -- delete --> I{"Instructor confirms?"}
+    G -- reorder --> J{"Order list complete and valid?"}
+    H -- no --> X4["400 VALIDATION_ERROR"]
+    I -- no --> Z2(["Nothing deleted"])
+    J -- no --> X5["400 VALIDATION_ERROR (errors.ids)"]
+    H -- yes --> K{"Target chapter or lesson belongs to this course?"}
+    I -- yes --> K
+    J -- yes --> K
+    K -- no --> X6["404 SECTION_NOT_FOUND or LESSON_NOT_FOUND"]
+    K -- yes --> L{"Deleting a chapter that still has lessons?"}
+    L -- yes --> X7["409 SECTION_NOT_EMPTY"]
+    L -- no --> M{"Anything changed?"}
+    M -- no --> R(["Return 200 with the unchanged curriculum"])
+    M -- yes --> N["Apply change; new item goes last; a reorder renumbers positions"]
+    N --> O{"Save succeeded?"}
+    O -- concurrent --> X8["409 CONCURRENT_UPDATE"]
+    O -- other failure --> X9["Rollback, 500 Internal Server Error"]
+    O -- yes --> U(["Return 201, 200 or 204 and show the updated curriculum"])
 ```
 
 **Sequence diagram**
@@ -461,88 +637,105 @@ flowchart TD
 sequenceDiagram
     actor I as Instructor
     participant P as PWA (React)
-    participant SC as InstructorSectionController
-    participant LC as InstructorLessonController
-    participant CS as CurriculumService
-    participant CR as CourseRepository
-    participant RP as Section and Lesson Repositories
+    participant C as InstructorContentController
+    participant U as CurrentUserProvider
+    participant S as CourseContentService
+    participant A as CourseAccess
+    participant SR as SectionRepository
+    participant LR as LessonRepository
     participant DB as PostgreSQL
 
     I->>P: select Edit curriculum
-    P->>SC: GET /api/v1/instructor/courses/{courseId}/sections
-    SC->>CS: getCurriculum(instructorId, courseId)
-    CS->>CR: findById(courseId)
-    alt not logged in or not an INSTRUCTOR
-        SC-->>P: 401 or 403 INSTRUCTOR_ONLY
-    else course missing
-        CS-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        CS-->>P: 403 COURSE_NOT_OWNED
+    P->>C: GET /api/v1/instructor/courses/{courseId}/sections
+    C->>U: requireUserId(request)
+    alt not logged in
+        U-->>P: 401 UNAUTHENTICATED
+    else authenticated
+        U-->>C: userId
+    end
+    C->>S: listSections(userId, courseId)
+    S->>A: requireOwned(courseId, userId)
+    A->>DB: findById(courseId)
+    DB-->>A: Optional[Course]
+    alt course missing
+        A-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        A-->>P: 403 COURSE_FORBIDDEN
     else allowed
-        CS->>RP: findSectionsWithLessons(courseId)
-        CS-->>P: 200 chapters with lessons (read-only if PENDING_APPROVAL)
+        A-->>S: Course
+        S->>SR: findByCourseIdOrderByPositionAsc(courseId)
+        SR-->>S: List[Section]
+        S->>LR: findForCourse(courseId)
+        LR-->>S: List[Lesson]
+        S-->>P: 200 chapters with lessons
     end
     P-->>I: show the curriculum
 
     I->>P: choose an action (delete is confirmed first)
     alt add chapter
-        P->>SC: POST /api/v1/instructor/courses/{courseId}/sections
-        SC->>CS: addSection(instructorId, courseId, request)
+        P->>C: POST /api/v1/instructor/courses/{courseId}/sections
+        C->>S: createSection(userId, courseId, request)
     else edit chapter
-        P->>SC: PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}
-        SC->>CS: updateSection(instructorId, courseId, sectionId, request)
+        P->>C: PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}
+        C->>S: updateSection(userId, courseId, sectionId, request)
     else delete chapter
-        P->>SC: DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}
-        SC->>CS: deleteSection(instructorId, courseId, sectionId)
+        P->>C: DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}
+        C->>S: deleteSection(userId, courseId, sectionId)
     else reorder chapters
-        P->>SC: PUT /api/v1/instructor/courses/{courseId}/sections/order
-        SC->>CS: reorderSections(instructorId, courseId, sectionIds)
+        P->>C: PUT /api/v1/instructor/courses/{courseId}/sections/order
+        C->>S: reorderSections(userId, courseId, request)
     else add lesson
-        P->>LC: POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons
-        LC->>CS: addLesson(instructorId, courseId, sectionId, request)
+        P->>C: POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons
+        C->>S: createLesson(userId, courseId, sectionId, request)
     else edit lesson
-        P->>LC: PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}
-        LC->>CS: updateLesson(instructorId, courseId, sectionId, lessonId, request)
+        P->>C: PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}
+        C->>S: updateLesson(userId, courseId, sectionId, lessonId, request)
     else delete lesson
-        P->>LC: DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}
-        LC->>CS: deleteLesson(instructorId, courseId, sectionId, lessonId)
+        P->>C: DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}
+        C->>S: deleteLesson(userId, courseId, sectionId, lessonId)
     else reorder lessons
-        P->>LC: PUT /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/order
-        LC->>CS: reorderLessons(instructorId, courseId, sectionId, lessonIds)
+        P->>C: PUT /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/order
+        C->>S: reorderLessons(userId, courseId, sectionId, request)
     end
 
-    CS->>CR: findById(courseId)
+    S->>A: requireOwned(courseId, userId)
+    A->>DB: findById(courseId)
     alt course missing
-        CS-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        CS-->>P: 403 COURSE_NOT_OWNED
-    else course is PENDING_APPROVAL
-        CS-->>P: 409 COURSE_LOCKED_PENDING
+        S-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        S-->>P: 403 COURSE_FORBIDDEN
     end
     alt input invalid
-        CS-->>P: 400 VALIDATION_FAILED
+        S-->>P: 400 VALIDATION_ERROR
     else order list invalid
-        CS-->>P: 400 INVALID_ORDER
+        S-->>P: 400 VALIDATION_ERROR (errors.ids)
     end
-    CS->>RP: find target chapter or lesson of this course
-    alt target missing
-        CS-->>P: 404 SECTION_NOT_FOUND or LESSON_NOT_FOUND
+    opt action needs a section
+        S->>SR: findByIdAndCourseId(sectionId, courseId)
+        alt section missing
+            S-->>P: 404 SECTION_NOT_FOUND
+        end
     end
-    alt delete leaves a PUBLIC course without lessons
-        CS-->>P: 409 COURSE_MUST_KEEP_LESSON
+    opt update or delete lesson
+        S->>LR: findByIdAndSectionId(lessonId, sectionId)
+        alt lesson missing
+            S-->>P: 404 LESSON_NOT_FOUND
+        end
     end
-    alt nothing changed
-        CS-->>P: 200 curriculum (unchanged)
+    alt delete chapter with lessons
+        S-->>P: 409 SECTION_NOT_EMPTY
     end
-    CS->>CS: apply change (new item last, renumber positions)
-    CS->>RP: save changes (a deleted chapter removes its lessons and materials)
-    RP->>DB: INSERT, UPDATE or DELETE (check version)
-    alt version conflict
-        CS-->>P: 409 CURRICULUM_MODIFIED_CONCURRENTLY
+    S->>S: apply change (new item last, a reorder renumbers positions)
+    S->>SR: save or delete sections
+    S->>LR: save or delete lessons
+    SR->>DB: INSERT, UPDATE or DELETE
+    LR->>DB: INSERT, UPDATE or DELETE
+    alt concurrent update
+        S-->>P: 409 CONCURRENT_UPDATE
     else save fails
-        CS-->>P: rollback, 500 CURRICULUM_UPDATE_FAILED
+        S-->>P: rollback, 500 Internal Server Error
     else saved
-        CS-->>P: 201 for add, 200 for edit or reorder, 204 for delete
+        S-->>P: 201 for add, 200 for edit or reorder, 204 for delete
     end
     P-->>I: show the updated curriculum
 ```
@@ -554,141 +747,98 @@ sequenceDiagram
 
 
 ---
-## UC-CRS-05:  Manage lesson materials
- 
-
+## UC-CRS-05: Manage lesson materials
 
 | Field | Value |
 |---|---|
 | ID | UC-CRS-05 |
 | Name | Manage Lesson Materials |
-| Primary actor | Instructor (logged-in user with the Instructor role who owns the course) |
-| Goal | Attach, rename and remove the learning files (video, PDF, slides) of a lesson |
-| Related FR | FR-CRS-04 *(placeholder)* |
-| Related US | US-XX *(placeholder)* |
-| Trigger | The instructor selects **Manage materials** on a lesson |
+| Primary actor | Instructor (authenticated user who owns the course) |
+| Goal | Attach, replace or remove the material of a lesson: video URL, text, document or slides |
+| Related FR | FR-CRS-08, FR-CRS-09 (Could), FR-CRS-10 (Should) |
+| Related US | US-06 |
+| Preconditions | The user is logged in (UC-ACC-02), owns the course, and the chapter exists (UC-CRS-04). |
+| Trigger | The instructor opens a lesson and selects **Manage materials** |
 
+> In the current code, material is stored on the lesson (`contentType`, `contentUrl`, `content`, `durationSeconds`). There are no separate material records or file-upload endpoints. Captions and transcripts (FR-CRS-10) are not implemented yet.
 
-**Precondition**
+**Main flow**
 
-- The user is logged in (UC-ACC-02) and has the Instructor role.
-- The course exists and was created by this instructor (UC-CRS-01).
-- The lesson exists in a chapter of this course (UC-CRS-04).
+1. The instructor opens a lesson in the curriculum editor.
+2. The system checks that the caller owns the course and that the chapter exists; when updating or deleting, the lesson must exist too (UC-CRS-04).
+3. The system shows the current material fields.
+4. The instructor chooses the content type and enters the material:
+   - `VIDEO`: `contentUrl` and `durationSeconds` (at least 1);
+   - `TEXT`: `content`;
+   - `DOCUMENT` or `SLIDES`: `contentUrl`.
+5. The instructor submits:
+   - a new lesson: `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons`;
+   - an existing lesson: `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}`.
+6. The system validates the material on the resulting values. On a patch, a null field keeps the current value and an empty string clears a nullable field.
+7. The system saves the lesson and returns **201** for a new lesson or **200** for an update.
+8. To remove the material, the instructor deletes the lesson (`DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}`); the system returns **204**.
 
-**Normal flow**
+**Content types**
 
-1. The instructor selects **Manage materials** on a lesson.
-2. The system loads the materials of the lesson (`GET /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials`) and checks that the caller owns the course and that the lesson exists.
-3. The system displays the list of materials (title, type, size).
-4. The instructor chooses **Add material**, selects a file, optionally enters a title and submits (`POST` on the same path, `multipart/form-data` with `file` and `title`).
-5. The system repeats the common checks: login and role, the course exists, the caller owns it, its status is not PENDING_APPROVAL, and the lesson belongs to the given chapter and course.
-
-6. The system validates the file: it is present, its type is allowed (MP4 video, PDF, PPT or PPTX slides), and its size is within the limit (video at most 500 MB, other files at most 50 MB) (BR-CRS-0I). The title is optional, at most 200 characters, and defaults to the file name.
-
-7. The system uploads the file to Object Storage and receives its storage key.
-
-8. The system creates the material record (lesson, title, type, size, storage key, position at the end) and saves it. 
-
-9. The system returns **201** with the new material and the page shows the updated list.
-10. The instructor can add another material or choose another action.
-
-**Other actions**
-
-- **Rename material:** the instructor edits the title and submits (`PATCH .../lessons/{lessonId}/materials/{materialId}`). After the common checks, the system validates the title, updates it and returns **200**.
-- **Delete material:** the instructor confirms (`DELETE .../lessons/{lessonId}/materials/{materialId}`). After the common checks, the system deletes the record, removes the file from Object Storage and returns **204**.
-- **Replace a file:** delete the old material and add a new one.
-
-| Action | Endpoint (placeholder) | Success |
+| `contentType` | Required fields | Notes |
 |---|---|---|
-| List materials | `GET /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials` | 200 |
-| Add material | `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials` | 201 |
-| Rename material | `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials/{materialId}` | 200 |
-| Delete material | `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials/{materialId}` | 204 |
+| `VIDEO` | `contentUrl`, `durationSeconds` >= 1 | Video URL and duration. |
+| `TEXT` | `content` | Text body of the lesson. |
+| `DOCUMENT` | `contentUrl` | Document URL. |
+| `SLIDES` | `contentUrl` | Slides URL. |
 
 **Alternative and Exception**
 
-- 4a. The instructor cancels the upload or declines the delete confirmation: nothing is sent and nothing is saved.
-- 2a / 5a. The course does not exist: **404 COURSE_NOT_FOUND**.
-- 2b / 5b. The course belongs to another instructor: **403 COURSE_NOT_OWNED**.
-- 2c / 5d. The lesson does not exist or does not belong to this chapter and course: **404 LESSON_NOT_FOUND**.
-- 5c. The course is PENDING_APPROVAL (add, rename, delete): **409 COURSE_LOCKED_PENDING**.
-- 6a. No file was sent: **400 FILE_REQUIRED**.
-- 6b. The file type is not allowed: **415 UNSUPPORTED_FILE_TYPE**.
-- 6c. The file is larger than the limit: **413 FILE_TOO_LARGE**.
-- 6d. The title is invalid (too long, or blank on rename): **400 VALIDATION_FAILED**.
-- 7a. Object Storage is not available: nothing is saved, **503 STORAGE_UNAVAILABLE**; the instructor can try again later.
-- 8a. The database save fails after the file was uploaded: the system removes the uploaded file, no material is created, **500 MATERIAL_SAVE_FAILED**.
-- R1. Rename or delete: the material does not exist in this lesson: **404 MATERIAL_NOT_FOUND**.
-- D1. Delete: the record is deleted but the file cannot be removed from Object Storage: the system still returns **204** and marks the file for later cleanup.
-- D2. Delete: the database delete fails: rollback, the material stays, **500 MATERIAL_DELETE_FAILED**.
-- **Any step.** The user is not logged in: **401**. The user is not an Instructor: **403 INSTRUCTOR_ONLY**.
+- 2a. The course does not exist: **404 COURSE_NOT_FOUND**.
+- 2b. The course belongs to another instructor: **403 COURSE_FORBIDDEN**.
+- 2c. The chapter does not exist or does not belong to this course: **404 SECTION_NOT_FOUND**.
+- 2d. When updating or deleting, the lesson does not exist in this chapter: **404 LESSON_NOT_FOUND**.
+- 4a. The instructor cancels: nothing is saved.
+- 5a. The title is blank or a value is too long: **400 VALIDATION_ERROR** with an `errors` map of invalid fields.
+- 5b. On create, `contentType` is missing: **400 VALIDATION_ERROR** with `errors.contentType`.
+- 6a. `VIDEO` without `contentUrl`: **400 VALIDATION_ERROR** with `errors.contentUrl`.
+- 6b. `VIDEO` with `durationSeconds` missing or below 1: **400 VALIDATION_ERROR** with `errors.durationSeconds`.
+- 6c. `TEXT` without `content`: **400 VALIDATION_ERROR** with `errors.content`.
+- 6d. `DOCUMENT` or `SLIDES` without `contentUrl`: **400 VALIDATION_ERROR** with `errors.contentUrl`.
+- 7a. The database save fails: rollback, no change, **500 Internal Server Error**.
+- 8a. The lesson delete fails: rollback, no change, **500 Internal Server Error**.
+- **Any step.** The user is not logged in: **401 UNAUTHENTICATED**.
+- **FR-CRS-10.** Captions and transcripts are not implemented; there is no endpoint or field for them yet.
 
 **Post condition**
 
-- **Success:**
-  - Add: a material record exists for the lesson and its file is stored in Object Storage.
-  - Rename: the material has the new title; the file is unchanged.
-  - Delete: the material record and its file no longer exist (or the file is marked for cleanup).
-  - A course that was DRAFT, PUBLIC or HIDDEN keeps its status. 
-- **Failure:** no material record is created, changed or deleted, and no uploaded file is left in Object Storage.
-
-
-
+- **Success:** the lesson stores one validated material of the selected type; the lesson position and the course status are unchanged.
+- **Delete:** the lesson and its material no longer exist.
+- **Failure:** no material or lesson is created, changed or deleted.
 
 **Activity diagram**
 
 ```mermaid
-
 flowchart TD
-    A(["Instructor selects Manage materials on a lesson"]) --> B{"Caller is a logged-in INSTRUCTOR?"}
-    B -- no --> X1["401 or 403 INSTRUCTOR_ONLY"]
+    A(["Instructor opens a lesson and manages its material"]) --> B{"Caller authenticated?"}
+    B -- no --> X1["401 UNAUTHENTICATED"]
     B -- yes --> C{"Course exists?"}
     C -- no --> X2["404 COURSE_NOT_FOUND"]
     C -- yes --> D{"Caller owns the course?"}
-    D -- no --> X3["403 COURSE_NOT_OWNED"]
-    D -- yes --> E{"Lesson belongs to this chapter and course?"}
-    E -- no --> X4["404 LESSON_NOT_FOUND"]
-    E -- yes --> F["Show the list of materials"]
-    F --> G{"Instructor chooses an action?"}
-    G -- no --> Z(["Leave the screen, nothing saved"])
-    G -- yes --> H{"Status is PENDING_APPROVAL?"}
-    H -- yes --> X5["409 COURSE_LOCKED_PENDING"]
-    H -- no --> I{"Which action?"}
-
-    I -- add --> J{"File present?"}
-    J -- no --> X6["400 FILE_REQUIRED"]
-    J -- yes --> K{"File type allowed?"}
-    K -- no --> X7["415 UNSUPPORTED_FILE_TYPE"]
-    K -- yes --> L{"File size within the limit?"}
-    L -- no --> X8["413 FILE_TOO_LARGE"]
-    L -- yes --> M{"Title valid?"}
-    M -- no --> X9["400 VALIDATION_FAILED"]
-    M -- yes --> N["Upload the file to Object Storage"]
-    N --> O{"Upload succeeded?"}
-    O -- no --> X10["503 STORAGE_UNAVAILABLE"]
-    O -- yes --> Q["Create the material record"]
-    Q --> S{"Record saved?"}
-    S -- no --> T["Delete the uploaded file"]
-    T --> X11["500 MATERIAL_SAVE_FAILED"]
-    S -- yes --> U(["Return 201 with the new material"])
-
-    I -- rename --> V{"Material exists in this lesson?"}
-    V -- no --> X12["404 MATERIAL_NOT_FOUND"]
-    V -- yes --> W{"New title valid?"}
-    W -- no --> X9
-    W -- yes --> Y["Update the title"]
-    Y --> Y2(["Return 200 with the updated material"])
-
-    I -- delete --> AA{"Instructor confirms?"}
-    AA -- no --> Z2(["Nothing deleted"])
-    AA -- yes --> AB{"Material exists in this lesson?"}
-    AB -- no --> X12
-    AB -- yes --> AC["Delete the material record"]
-    AC --> AD{"Delete succeeded?"}
-    AD -- no --> X13["500 MATERIAL_DELETE_FAILED"]
-    AD -- yes --> AE["Remove the file from Object Storage; if it fails, mark it for cleanup"]
-    AE --> AF(["Return 204"])
-
+    D -- no --> X3["403 COURSE_FORBIDDEN"]
+    D -- yes --> E{"Chapter exists (and lesson exists for update/delete)?"}
+    E -- no --> X4["404 SECTION_NOT_FOUND or LESSON_NOT_FOUND"]
+    E -- yes --> F{"Which action?"}
+    F -- "add or update" --> G["Enter the material fields for the selected content type"]
+    G --> H{"Title and field lengths valid?"}
+    H -- no --> X5["400 VALIDATION_ERROR"]
+    H -- yes --> I{"Material valid for the content type?"}
+    I -- no --> X6["400 VALIDATION_ERROR (contentType, contentUrl, content or durationSeconds)"]
+    I -- yes --> J["Save the lesson"]
+    J --> K{"Save succeeded?"}
+    K -- no --> X7["Rollback, 500 Internal Server Error"]
+    K -- yes --> L(["Return 201 for a new lesson or 200 for an update"])
+    F -- remove --> M{"Instructor confirms?"}
+    M -- no --> Z(["Nothing deleted"])
+    M -- yes --> N["Delete the lesson and its material"]
+    N --> O{"Delete succeeded?"}
+    O -- no --> X8["Rollback, 500 Internal Server Error"]
+    O -- yes --> P(["Return 204"])
 ```
 
 **Sequence diagram**
@@ -697,121 +847,62 @@ flowchart TD
 sequenceDiagram
     actor I as Instructor
     participant P as PWA (React)
-    participant MC as InstructorMaterialController
-    participant MS as MaterialService
-    participant CR as CourseRepository
+    participant C as InstructorContentController
+    participant U as CurrentUserProvider
+    participant S as CourseContentService
+    participant A as CourseAccess
+    participant SR as SectionRepository
     participant LR as LessonRepository
-    participant MR as MaterialRepository
-    participant ST as Object Storage
     participant DB as PostgreSQL
 
-    I->>P: select Manage materials on a lesson
-    P->>MC: GET /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials
-    MC->>MS: listMaterials(instructorId, courseId, sectionId, lessonId)
-    MS->>CR: findById(courseId)
-    MS->>LR: findInSection(lessonId, sectionId)
-    alt not logged in or not an INSTRUCTOR
-        MC-->>P: 401 or 403 INSTRUCTOR_ONLY
-    else course missing
-        MS-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        MS-->>P: 403 COURSE_NOT_OWNED
-    else lesson missing
-        MS-->>P: 404 LESSON_NOT_FOUND
-    else allowed
-        MS->>MR: findByLesson(lessonId)
-        MS-->>P: 200 materials
+    I->>P: open a lesson and choose add, update or remove material
+    P->>C: POST, PATCH or DELETE .../sections/{sectionId}/lessons/{lessonId}
+    C->>U: requireUserId(request)
+    alt not logged in
+        U-->>P: 401 UNAUTHENTICATED
+    else authenticated
+        U-->>C: userId
     end
-    P-->>I: show the list of materials
-
-    I->>P: choose an action (delete is confirmed first)
-    alt add material
-        P->>MC: POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials (multipart: file, title)
-        MC->>MS: addMaterial(instructorId, courseId, sectionId, lessonId, file, title)
-    else rename material
-        P->>MC: PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials/{materialId}
-        MC->>MS: renameMaterial(instructorId, courseId, sectionId, lessonId, materialId, title)
-    else delete material
-        P->>MC: DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials/{materialId}
-        MC->>MS: deleteMaterial(instructorId, courseId, sectionId, lessonId, materialId)
-    end
-
-    MS->>CR: findById(courseId)
-    MS->>LR: findInSection(lessonId, sectionId)
+    C->>S: createLesson, updateLesson or deleteLesson(userId, courseId, sectionId, ...)
+    S->>A: requireOwned(courseId, userId)
+    A->>DB: findById(courseId)
     alt course missing
-        MS-->>P: 404 COURSE_NOT_FOUND
-    else course owned by another instructor
-        MS-->>P: 403 COURSE_NOT_OWNED
-    else course is PUBLISHED
-
-
-    
-        MS-->>P: 409 COURSE_LOCKED_PENDING
-    else lesson missing
-        MS-->>P: 404 LESSON_NOT_FOUND
+        A-->>P: 404 COURSE_NOT_FOUND
+    else caller is not the owner
+        A-->>P: 403 COURSE_FORBIDDEN
     end
-
-    alt add material
-        alt no file
-            MS-->>P: 400 FILE_REQUIRED
-        else file type not allowed
-            MS-->>P: 415 UNSUPPORTED_FILE_TYPE
-        else file too large
-            MS-->>P: 413 FILE_TOO_LARGE
-        else title invalid
-            MS-->>P: 400 VALIDATION_FAILED
+    S->>SR: findByIdAndCourseId(sectionId, courseId)
+    alt section missing
+        S-->>P: 404 SECTION_NOT_FOUND
+    end
+    opt update or delete
+        S->>LR: findByIdAndSectionId(lessonId, sectionId)
+        alt lesson missing
+            S-->>P: 404 LESSON_NOT_FOUND
         end
-        MS->>ST: upload(file)
-        alt storage not available
-            MS-->>P: 503 STORAGE_UNAVAILABLE
-        else uploaded
-            ST-->>MS: storageKey
+    end
+    alt add or update
+        S->>S: validate title and material for contentType
+        alt validation fails
+            S-->>P: 400 VALIDATION_ERROR (errors map)
         end
-        MS->>MR: save(material)
-        MR->>DB: INSERT materials
+        S->>LR: save(lesson)
+        LR->>DB: INSERT or UPDATE lessons
         alt save fails
-            MS->>ST: delete(storageKey)
-            MS-->>P: 500 MATERIAL_SAVE_FAILED
+            S-->>P: rollback, 500 Internal Server Error
         else saved
-            MS-->>P: 201 material
+            S-->>P: 201 for a new lesson or 200 for an update
         end
-    else rename material
-        MS->>MR: findByIdAndLesson(materialId, lessonId)
-        alt material missing
-            MS-->>P: 404 MATERIAL_NOT_FOUND
-        else title invalid
-            MS-->>P: 400 VALIDATION_FAILED
-        else valid
-            MS->>MR: save(material with new title)
-            MR->>DB: UPDATE materials
-            MS-->>P: 200 material
-        end
-    else delete material
-        MS->>MR: findByIdAndLesson(materialId, lessonId)
-        alt material missing
-            MS-->>P: 404 MATERIAL_NOT_FOUND
-        else found
-            MS->>MR: delete(material)
-            MR->>DB: DELETE materials
-            alt delete fails
-                MS-->>P: rollback, 500 MATERIAL_DELETE_FAILED
-            else deleted
-                MS->>ST: delete(storageKey)
-                alt storage delete fails
-                    MS->>MS: mark file for later cleanup
-                end
-                MS-->>P: 204
-            end
+    else remove
+        S->>LR: delete(lesson)
+        LR->>DB: DELETE lessons
+        alt delete fails
+            S-->>P: rollback, 500 Internal Server Error
+        else deleted
+            S-->>P: 204
         end
     end
-    P-->>I: show the updated list of materials
+    P-->>I: show the updated lesson material
 ```
-
-
-
-
-
-
- 
 
 ---

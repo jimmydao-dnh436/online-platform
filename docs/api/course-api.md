@@ -1,347 +1,606 @@
-# API — Course and content (UC-CRS-03, UC-CRS-04, UC-CRS-05)
+# Course API — Course Module
 
-Scope: create and edit course (UC-CRS-03A, 03B), organise chapters and lessons (UC-CRS-04), manage lesson materials (UC-CRS-05).
-Status changes (publish, hide, show) belong to UC-CRS-06 and are not part of this file.
+Module: `course` · Base paths: `/api/v1/courses`, `/api/v1/instructor/courses` · Version: 1.0
 
-## 1. Conventions
+## 1. Overview
 
-| Item | Rule |
-|---|---|
-| Base path | `/api/v1` |
-| Format | JSON, UTF-8. Add material uses `multipart/form-data` |
-| Auth | Every endpoint needs a logged-in user with the Instructor role |
-| Dates | ISO-8601 UTC |
+The `course` module owns the entire lifecycle of a course: from the public catalogue where learners browse, to the
+management interface instructors use to create and edit content and change the course status.
 
-Error body (align with the project's error format):
+### Course status (CourseStatus)
 
-```json
-{
-  "code": "VALIDATION_FAILED",
-  "message": "Input is invalid",
-  "details": [ { "field": "title", "message": "must not be blank" } ]
-}
-```
+| Status      | Meaning |
+|-------------|---------|
+| `DRAFT`     | Default status on creation. Visible only to the instructor; not shown in the catalogue. |
+| `PUBLISHED` | Publicly visible in the catalogue. Learners can enrol. |
+| `HIDDEN`    | Previously published but hidden. Enrolled learners can still access it; it does not appear in the catalogue. |
 
-`details` is filled for `VALIDATION_FAILED` and `FIELD_LOCKED`.
-
-### Course lifecycle
-
-```java
-public enum CourseStatus { DRAFT, PUBLISHED, HIDDEN }
-```
+### Valid transitions
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT: create (UC-CRS-03A)
-    DRAFT --> PUBLISHED: instructor publishes (UC-CRS-06)
-    PUBLISHED --> HIDDEN: instructor hides (UC-CRS-06)
-    HIDDEN --> PUBLISHED: instructor shows again (UC-CRS-06)
+    [*] --> DRAFT: create
+    DRAFT --> PUBLISHED
+    PUBLISHED --> HIDDEN
+    HIDDEN --> PUBLISHED
 ```
 
-There is no admin approval. The instructor alone decides when a course is visible. Only `PUBLISHED` courses appear in the public catalogue.
+- Instructor: `DRAFT → PUBLISHED`, `PUBLISHED → HIDDEN`, `HIDDEN → PUBLISHED`
+- Admin: `DRAFT → HIDDEN`, `PUBLISHED → HIDDEN`, `HIDDEN → PUBLISHED`
+- Publish condition: the course must have at least 1 chapter and 1 lesson with material.
 
-| Status | Edit course (UC-03B) | Curriculum (UC-04) | Materials (UC-05) |
-|---|---|---|---|
-| DRAFT | All fields | Read and change | Read and change |
-| PUBLISHED | `title`, `category`, `price` locked | Read and change; a delete cannot remove the last lesson | Read and change |
-| HIDDEN | `title`, `category`, `price` locked | Read and change | Read and change |
+### Permissions
 
-The endpoints in this file never change the course status.
-
-### Common checks (CC)
-
-Every endpoint starts with these, in this order.
-
-| Check | Error |
+| Endpoint group | Requirement |
 |---|---|
-| Not logged in | `401` |
-| Logged in but not an Instructor | `403 INSTRUCTOR_ONLY` |
-| Course does not exist | `404 COURSE_NOT_FOUND` |
-| Course belongs to another instructor | `403 COURSE_NOT_OWNED` |
+| `GET /api/v1/courses/**` | Public, no token required |
+| `GET /api/v1/instructor/courses/**` | Bearer token |
+| `POST/PATCH/PUT/DELETE /api/v1/instructor/courses/**` | Bearer token + course owner |
 
-### Course object
+## 2. Conventions
+
+- Content-type: `application/json; charset=utf-8`.
+- Timestamps: ISO-8601 local datetime (for example `2026-09-30T08:15:00`).
+- **Patch semantics** (for `PATCH`): `null` means "keep the current value"; an empty string `""` on a nullable
+  field clears the value (`null` in the database).
+- Pagination: default `page=0`, `size=20`, maximum `size=50`.
+- Errors follow RFC 9457 Problem Details plus a `code` field:
 
 ```json
 {
-  "id": 12,
-  "title": "Java Spring Boot from zero",
-  "slug": "java-spring-boot-from-zero",
-  "description": "…",
-  "requirements": "…",
-  "thumbnailUrl": "https://cdn.example.com/t/12.jpg",
-  "price": 499000.00,
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "A DRAFT course cannot be changed to HIDDEN",
+  "instance": "/api/v1/instructor/courses/abc/visibility",
+  "code": "INVALID_VISIBILITY_CHANGE"
+}
+```
+
+### Error codes
+
+| HTTP | `code` | When |
+|------|--------|------|
+| 400  | `VALIDATION_ERROR` | Invalid body (missing required field, wrong data type, etc.). |
+| 401  | *(empty body)* | Missing or invalid/expired access token. |
+| 403  | `COURSE_FORBIDDEN` | Valid token, but the caller is not the course owner. |
+| 404  | `COURSE_NOT_FOUND` | Course not found by id or slug. |
+| 404  | `SECTION_NOT_FOUND` | Chapter not found. |
+| 404  | `LESSON_NOT_FOUND` | Lesson not found. |
+| 404  | `CATEGORY_NOT_FOUND` | Category does not exist. |
+| 409  | `INVALID_VISIBILITY_CHANGE` | Transition not allowed. |
+| 409  | `COURSE_NOT_READY_TO_PUBLISH` | No chapter or lesson with material yet. |
+| 409  | `SECTION_NOT_EMPTY` | Cannot delete a chapter that still has lessons. |
+
+## 3. Endpoint summary
+
+### 3.1 CatalogController — `/api/v1/courses` (Public)
+
+| # | Method | Path | Auth | Use case | Description |
+|---|--------|------|------|----------|-------------|
+| 1 | GET | `/api/v1/courses` | Public | UC-CRS-01 | Browse / search the catalogue |
+| 2 | GET | `/api/v1/courses/{slug}` | Public | UC-CRS-02 | View course details |
+
+### 3.2 InstructorCourseController — `/api/v1/instructor/courses` (Bearer)
+
+| # | Method | Path | Auth | Use case | Description |
+|---|--------|------|------|----------|-------------|
+| 3 | GET | `/api/v1/instructor/courses` | Bearer | UC-CRS-07 | List the instructor's courses |
+| 4 | POST | `/api/v1/instructor/courses` | Bearer | UC-CRS-03 | Create a new course (Draft) |
+| 5 | GET | `/api/v1/instructor/courses/{courseId}` | Bearer + owner | UC-CRS-03 | View a course in the editor |
+| 6 | PATCH | `/api/v1/instructor/courses/{courseId}` | Bearer + owner | UC-CRS-03 | Edit course information |
+| 7 | PATCH | `/api/v1/instructor/courses/{courseId}/visibility` | Bearer + owner | UC-CRS-06 | Change course status |
+
+### 3.3 InstructorContentController — `/api/v1/instructor/courses/{courseId}/sections` (Bearer)
+
+| # | Method | Path | Auth | Use case | Description |
+|---|--------|------|------|----------|-------------|
+| 8  | GET    | `.../sections` | Bearer + owner | UC-CRS-04 | List chapters (including lessons per chapter) |
+| 9  | POST   | `.../sections` | Bearer + owner | UC-CRS-04 | Create a new chapter |
+| 10 | PATCH  | `.../sections/{sectionId}` | Bearer + owner | UC-CRS-04 | Update a chapter |
+| 11 | DELETE | `.../sections/{sectionId}` | Bearer + owner | UC-CRS-04 | Delete a chapter (must be empty) |
+| 12 | PUT    | `.../sections/order` | Bearer + owner | UC-CRS-04 | Reorder chapters |
+| 13 | POST   | `.../sections/{sectionId}/lessons` | Bearer + owner | UC-CRS-05 | Add a lesson to a chapter |
+| 14 | PATCH  | `.../sections/{sectionId}/lessons/{lessonId}` | Bearer + owner | UC-CRS-05 | Update a lesson |
+| 15 | DELETE | `.../sections/{sectionId}/lessons/{lessonId}` | Bearer + owner | UC-CRS-05 | Delete a lesson |
+| 16 | PUT    | `.../sections/{sectionId}/lessons/order` | Bearer + owner | UC-CRS-05 | Reorder lessons |
+
+## 4. Endpoint details
+
+---
+
+### 4.1 `GET /api/v1/courses` — Browse the catalogue
+
+**UC-CRS-01** · Public · Returns only courses with status `PUBLISHED`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `keyword` | string | no | — | Search by title or description (case-insensitive). |
+| `categoryId` | long | no | — | Filter by category. |
+| `priceType` | enum | no | — | `FREE` (price = 0) or `PAID` (price > 0). |
+| `sort` | enum | no | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC`, `PRICE_DESC`. |
+| `page` | int | no | `0` | Page (0-based). |
+| `size` | int | no | `20` | Page size, maximum 50. |
+
+**Response `200 OK`:**
+
+```json
+{
+  "content": [
+    {
+      "id": "a1b2c3d4-...",
+      "slug": "java-programming",
+      "title": "Java Programming",
+      "thumbnailUrl": "https://example.com/thumb.jpg",
+      "categoryName": "Programming",
+      "price": 299000.00
+    }
+  ],
+  "page": {
+    "size": 20,
+    "number": 0,
+    "totalElements": 42,
+    "totalPages": 3
+  }
+}
+```
+
+---
+
+### 4.2 `GET /api/v1/courses/{slug}` — View course details
+
+**UC-CRS-02** · Public · Returns only a course with status `PUBLISHED`. Material URLs (`contentUrl`) and contents are not returned,
+to protect the content.
+
+**Path parameter:** `slug` — the course's unique slug.
+
+**Response `200 OK`:**
+
+```json
+{
+  "id": "a1b2c3d4-...",
+  "slug": "java-programming",
+  "title": "Java Programming",
+  "thumbnailUrl": "https://example.com/thumb.jpg",
+  "description": "Java course from beginner to advanced...",
+  "requirements": "Basic programming knowledge.",
+  "categorySlug": "programming",
+  "categoryName": "Programming",
+  "price": 299000.00,
+  "status": "PUBLISHED",
+  "instructorId": "uuid-...",
+  "publishedAt": "2026-09-01T10:00:00",
+  "updatedAt": "2026-10-01T08:30:00",
+  "sections": [
+    {
+      "id": "uuid-section-1",
+      "title": "Chapter 1: Introduction",
+      "description": null,
+      "position": 1,
+      "lessons": [
+        {
+          "id": "uuid-lesson-1",
+          "title": "Installing the JDK",
+          "description": null,
+          "contentType": "VIDEO",
+          "durationSeconds": 600,
+          "position": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Errors:** `404 COURSE_NOT_FOUND`.
+
+---
+
+### 4.3 `GET /api/v1/instructor/courses` — List the instructor's courses
+
+**UC-CRS-07** · Bearer · Returns all courses belonging to the signed-in instructor, sorted by the newest
+`updatedAt`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `q` | string | no | — | Search by title or description. |
+| `status` | enum | no | — | Filter by `DRAFT`, `PUBLISHED`, or `HIDDEN`. |
+| `page` | int | no | `0` | Page (0-based). |
+| `size` | int | no | `20` | Page size, maximum 50. |
+
+**Response `200 OK`:**
+
+```json
+{
+  "content": [
+    {
+      "id": "a1b2c3d4-...",
+      "title": "Java Programming",
+      "slug": "java-programming",
+      "thumbnailUrl": null,
+      "price": 299000.00,
+      "status": "PUBLISHED",
+      "categoryName": "Programming",
+      "createdAt": "2026-08-01T09:00:00",
+      "updatedAt": "2026-10-01T08:30:00",
+      "publishedAt": "2026-09-01T10:00:00"
+    }
+  ],
+  "page": {
+    "size": 20,
+    "number": 0,
+    "totalElements": 5,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+### 4.4 `POST /api/v1/instructor/courses` — Create a new course
+
+**UC-CRS-03 / FR-CRS-05** · Bearer · A new course always starts in `DRAFT` status. The slug is generated
+automatically from the title.
+
+**Request body:**
+
+```json
+{
+  "title": "Java Programming",
+  "description": "Java course from beginner to advanced.",
+  "requirements": "Basic programming knowledge.",
+  "thumbnailUrl": "https://example.com/thumb.jpg",
+  "categoryId": 1,
+  "price": 299000.00
+}
+```
+
+| Field | Type | Required | Constraint |
+|-------|------|----------|------------|
+| `title` | string | **yes** | 1–200 characters. |
+| `description` | string | no | Maximum 10000 characters. |
+| `requirements` | string | no | Maximum 5000 characters. |
+| `thumbnailUrl` | string | no | Maximum 500 characters. |
+| `categoryId` | long | **yes** | Must be a PUBLIC category. |
+| `price` | decimal | no | ≥ 0.00; defaults to 0.00 when null. |
+
+**Response `201 Created`** + header `Location: /api/v1/instructor/courses/{id}`:
+
+```json
+{
+  "id": "a1b2c3d4-...",
+  "title": "Java Programming",
+  "slug": "java-programming",
+  "description": "Java course from beginner to advanced.",
+  "requirements": "Basic programming knowledge.",
+  "thumbnailUrl": "https://example.com/thumb.jpg",
+  "price": 299000.00,
   "status": "DRAFT",
-  "category": { "id": 3, "title": "Programming" },
-  "instructorId": 7,
-  "publishedAt": null,
-  "createdAt": "2026-10-28T08:30:00Z",
-  "updatedAt": "2026-10-28T08:30:00Z"
+  "categoryId": 1,
+  "categoryTitle": "Programming",
+  "instructorId": "uuid-...",
+  "createdAt": "2026-10-28T10:00:00",
+  "updatedAt": "2026-10-28T10:00:00",
+  "publishedAt": null
 }
 ```
 
+**Errors:** `400 VALIDATION_ERROR`, `404 CATEGORY_NOT_FOUND`.
+
 ---
 
-## 2. UC-CRS-03: Create and edit course
+### 4.5 `GET /api/v1/instructor/courses/{courseId}` — View a course in the editor
 
-### 2.1 UC-CRS-03A — Create course
+**UC-CRS-03** · Bearer + owner.
 
-`POST /api/v1/instructor/courses`
+**Path parameter:** `courseId` — the course UUID.
 
-The form needs the list of PUBLIC categories: `GET /api/v1/categories` (see the category API). `PUBLIC` here is the status of a category, not of a course.
+**Response `200 OK`:** same structure as `CourseResponse` in section 4.4.
 
-**Request body**
+**Errors:** `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`.
 
-| Field | Type | Required | Rule (BR-CRS-04) |
-|---|---|---|---|
-| `title` | string | Yes | At most 200 characters |
-| `description` | string | No | At most 10,000 characters |
-| `requirements` | string | No | At most 5,000 characters |
-| `thumbnailUrl` | string | No | At most 500 characters |
-| `categoryId` | number | Yes | Category must exist and have status PUBLIC |
-| `price` | decimal | No | Not negative, at most 10 integer and 2 decimal digits. Empty means 0 (free) |
+---
+
+### 4.6 `PATCH /api/v1/instructor/courses/{courseId}` — Edit course information
+
+**UC-CRS-03 / FR-CRS-06** · Bearer + owner · Patch semantics: a `null` field in the body keeps the current value.
+
+**Request body:** (all fields are optional)
 
 ```json
 {
-  "title": "Java Spring Boot from zero",
-  "description": "…",
-  "requirements": "…",
-  "thumbnailUrl": "https://cdn.example.com/t/12.jpg",
-  "categoryId": 3,
-  "price": 499000
+  "title": "New name",
+  "description": "New description",
+  "requirements": "",
+  "thumbnailUrl": null,
+  "categoryId": 2,
+  "price": 0.00
 }
 ```
 
-**Processing**
+| Field | Type | Constraint |
+|-------|------|------------|
+| `title` | string | Maximum 200 characters; must not be blank if provided. |
+| `description` | string | Maximum 10000 characters; `""` → clear. |
+| `requirements` | string | Maximum 5000 characters; `""` → clear. |
+| `thumbnailUrl` | string | Maximum 500 characters; `""` → clear. |
+| `categoryId` | long | Must be a PUBLIC category if provided. |
+| `price` | decimal | ≥ 0.00. |
 
-1. Common checks (CC).
-2. Validate the input (BR-CRS-04).
-3. Check the category exists and is PUBLIC.
-4. Build the course: category, `instructorId` from the logged-in account, status `DRAFT`, price (0 if empty).
-5. Generate a unique slug from the title (BR-CRS-02). If the slug exists, append `-2`, `-3`, … until it is unique.
-6. Save in one transaction. If the unique constraint rejects the slug (two courses at the same time), generate a new suffix and retry once.
+**Response `200 OK`:** same structure as `CourseResponse`.
 
-**Success: 201** — course object with `status: "DRAFT"`. The course is not in the public catalogue until the instructor publishes it (UC-CRS-06).
-
-**Errors**
-
-| Status | Code | When |
-|---|---|---|
-| 401 | — | Not logged in |
-| 403 | `INSTRUCTOR_ONLY` | Not an Instructor |
-| 400 | `VALIDATION_FAILED` | Missing title or category, value too long, negative or malformed price. `details` lists the invalid fields |
-| 404 | `CATEGORY_NOT_FOUND` | Category does not exist |
-| 409 | `CATEGORY_NOT_AVAILABLE` | Category exists but is not PUBLIC |
-| 500 | `COURSE_CREATE_FAILED` | Save failed, rolled back, no course created |
-
-### 2.2 UC-CRS-03B — Load a course for editing (steps 1–3)
-
-`GET /api/v1/instructor/courses/{courseId}`
-
-Used by the edit form. The page reads `status` to show `title`, `category` and `price` read-only when the status is `PUBLISHED` or `HIDDEN`.
-
-**Success: 200** — course object.
-
-**Errors**
-
-| Status | Code | When |
-|---|---|---|
-| 401 | — | Not logged in |
-| 403 | `INSTRUCTOR_ONLY` | Not an Instructor |
-| 404 | `COURSE_NOT_FOUND` | Course does not exist |
-| 403 | `COURSE_NOT_OWNED` | Course belongs to another instructor |
-
-### 2.3 UC-CRS-03B — Edit course
-
-`PATCH /api/v1/instructor/courses/{courseId}`
-
-Only the fields that are sent change. Same validation as 2.1. The slug never changes, even if the title changes.
-
-**Request body** (all fields optional)
-
-| Field | Type | Rule |
-|---|---|---|
-| `title` | string | At most 200 characters. Locked on PUBLISHED and HIDDEN |
-| `description` | string | At most 10,000 characters |
-| `requirements` | string | At most 5,000 characters |
-| `thumbnailUrl` | string | At most 500 characters |
-| `categoryId` | number | Must exist and be PUBLIC. Locked on PUBLISHED and HIDDEN |
-| `price` | decimal | Not negative, at most 10 integer and 2 decimal digits. Sent empty means 0. Locked on PUBLISHED and HIDDEN |
-
-```json
-{ "description": "New description", "thumbnailUrl": "https://cdn.example.com/t/12b.jpg" }
-```
-
-**Processing (in this order)**
-
-1. Common checks (CC).
-2. Validate the input (BR-CRS-04). An empty price becomes 0.
-3. If `categoryId` changed: the new category exists and is PUBLIC. If it is unchanged, this check is skipped, even if the current category is no longer PUBLIC.
-4. If the course is PUBLISHED or HIDDEN: `title`, `categoryId` and `price` must not change.
-5. If nothing changed: save nothing.
-6. Apply the changes, set the update time, save in one transaction (optimistic locking).
-
-**Success: 200** — the updated course object. If nothing changed, 200 with the unchanged course and the same `updatedAt`. The status is not changed. A PUBLISHED course stays visible in the catalogue.
-
-**Errors**
-
-| Status | Code | When |
-|---|---|---|
-| 401 | — | Not logged in |
-| 403 | `INSTRUCTOR_ONLY` | Not an Instructor |
-| 404 | `COURSE_NOT_FOUND` | Course does not exist |
-| 403 | `COURSE_NOT_OWNED` | Course belongs to another instructor |
-| 400 | `VALIDATION_FAILED` | Invalid input. `details` lists the invalid fields |
-| 404 | `CATEGORY_NOT_FOUND` | New category does not exist |
-| 409 | `CATEGORY_NOT_AVAILABLE` | New category is not PUBLIC |
-| 409 | `FIELD_LOCKED` | PUBLISHED or HIDDEN course and the request changes `title`, `categoryId` or `price`. `details` lists the field names |
-| 409 | `COURSE_MODIFIED_CONCURRENTLY` | Another update was saved first; reload and edit again |
-| 500 | `COURSE_UPDATE_FAILED` | Save failed, rolled back, no change |
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`, `404 CATEGORY_NOT_FOUND`.
 
 ---
 
-## 3. UC-CRS-04: Organise chapters and lessons
+### 4.7 `PATCH /api/v1/instructor/courses/{courseId}/visibility` — Change course status
 
-Base: `/api/v1/instructor/courses/{courseId}`. In the API a chapter is a *section*.
+**UC-CRS-06 / FR-CRS-11** · Bearer + owner.
 
-Objects:
+**Valid transitions (instructor):**
+
+| From | To | Additional condition |
+|------|----|----------------------|
+| `DRAFT` | `PUBLISHED` | Must have ≥ 1 chapter and ≥ 1 lesson with material. |
+| `PUBLISHED` | `HIDDEN` | — |
+| `HIDDEN` | `PUBLISHED` | Must have ≥ 1 chapter and ≥ 1 lesson with material. |
+
+**Request body:**
+
+```json
+{ "visibility": "PUBLISHED" }
+```
+
+| Field | Type | Required | Valid values |
+|-------|------|----------|--------------|
+| `visibility` | enum | **yes** | `PUBLISHED` or `HIDDEN`. |
+
+**Response `200 OK`:** same structure as `CourseResponse`, with the updated status.
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`, `409 INVALID_VISIBILITY_CHANGE`,
+`409 COURSE_NOT_READY_TO_PUBLISH`.
+
+> **Note:** Sending the current status is a no-op: it returns `200` without changing anything.
+
+---
+
+### 4.8 `GET /api/v1/instructor/courses/{courseId}/sections` — List chapters
+
+**UC-CRS-04** · Bearer + owner.
+
+**Response `200 OK`:**
+
+```json
+[
+  {
+    "id": "uuid-section-1",
+    "title": "Chapter 1: Introduction",
+    "description": "Course overview.",
+    "position": 1,
+    "lessons": [
+      {
+        "id": "uuid-lesson-1",
+        "title": "Installing the JDK",
+        "description": null,
+        "contentType": "VIDEO",
+        "contentUrl": "https://cdn.example.com/videos/1.mp4",
+        "content": null,
+        "durationSeconds": 600,
+        "position": 1
+      }
+    ]
+  }
+]
+```
+
+> Unlike the public API (`CourseDetail`), this endpoint returns both `contentUrl` and `content` of the lesson.
+
+**Errors:** `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`.
+
+---
+
+### 4.9 `POST /api/v1/instructor/courses/{courseId}/sections` — Create a new chapter
+
+**UC-CRS-04** · Bearer + owner · A new chapter is appended at the end (position = max + 1).
+
+**Request body:**
 
 ```json
 {
-  "id": 1, "title": "Getting started", "description": "…", "position": 1,
-  "lessons": [ { "id": 1, "title": "Install JDK", "description": "…", "position": 1 } ]
+  "title": "Chapter 2: Java Syntax",
+  "description": "Variables, data types, loops."
 }
 ```
 
-A lesson is `{ "id", "title", "description", "position" }`.
+| Field | Type | Required | Constraint |
+|-------|------|----------|------------|
+| `title` | string | **yes** | 1–200 characters. |
+| `description` | string | no | Maximum 10000 characters. |
 
-### 3.1 Endpoints
-
-| Action | Endpoint | Success | Request body and rules |
-|---|---|---|---|
-| Load curriculum | `GET {base}/sections` | 200 | — |
-| Add chapter | `POST {base}/sections` | 201 | `title` required, at most 200 characters; `description` at most 2,000 |
-| Edit chapter | `PATCH {base}/sections/{sectionId}` | 200 | Only sent fields change; `title` cannot be blank |
-| Delete chapter | `DELETE {base}/sections/{sectionId}` | 204 | Also removes its lessons and their materials |
-| Reorder chapters | `PUT {base}/sections/order` | 200 | `{ "sectionIds": [3, 1, 2] }` lists every chapter id of the course exactly once |
-| Add lesson | `POST {base}/sections/{sectionId}/lessons` | 201 | `title` required, at most 200 characters; `description` at most 5,000 |
-| Edit lesson | `PATCH {base}/sections/{sectionId}/lessons/{lessonId}` | 200 | Only sent fields change; `title` cannot be blank |
-| Delete lesson | `DELETE {base}/sections/{sectionId}/lessons/{lessonId}` | 204 | Also removes its materials |
-| Reorder lessons | `PUT {base}/sections/{sectionId}/lessons/order` | 200 | `{ "lessonIds": [5, 4, 6] }` lists every lesson id of that chapter exactly once |
-
-**Responses**
-
-| Action | Body |
-|---|---|
-| Load curriculum | List of chapters with their lessons, in order |
-| Add, edit | The created or updated chapter or lesson |
-| Reorder | The list of chapters (or lessons) in the new order |
-| Delete | No body |
-
-**Behaviour**
-
-- The curriculum can be changed in every status (DRAFT, PUBLISHED, HIDDEN).
-- A new chapter or lesson is added at the end.
-- After a delete or a reorder, positions are renumbered from 1 with no gaps and no duplicates.
-- Deleting a chapter also deletes its lessons and their materials (UC-CRS-05).
-- Each change is applied in one transaction.
-- If nothing would change (same values or same order), nothing is saved and the API returns 200 with the unchanged data.
-
-### 3.2 Order of checks
-
-1. Common checks (CC).
-2. Validate the request: the input fields, or the complete order list (BR-CRS-0E, BR-CRS-0F).
-3. The target chapter or lesson exists and belongs to this course (and to the given chapter for a lesson).
-4. Delete only: a PUBLISHED course must still keep at least one lesson (BR-CRS-0G).
-5. Nothing changed: return 200.
-6. Save (optimistic locking).
-
-### 3.3 Errors (all endpoints above)
-
-| Status | Code | When |
-|---|---|---|
-| 401 | — | Not logged in |
-| 403 | `INSTRUCTOR_ONLY` | Not an Instructor |
-| 404 | `COURSE_NOT_FOUND` | Course does not exist |
-| 403 | `COURSE_NOT_OWNED` | Course belongs to another instructor |
-| 400 | `VALIDATION_FAILED` | Blank title, value too long. `details` lists the invalid fields |
-| 400 | `INVALID_ORDER` | An id is missing, repeated, or belongs to another chapter or course |
-| 404 | `SECTION_NOT_FOUND` | Chapter does not exist or is not in this course |
-| 404 | `LESSON_NOT_FOUND` | Lesson does not exist or is not in this chapter |
-| 409 | `COURSE_MUST_KEEP_LESSON` | The delete would leave a PUBLISHED course without any lesson |
-| 409 | `CURRICULUM_MODIFIED_CONCURRENTLY` | Another change was saved first; reload and try again |
-| 500 | `CURRICULUM_UPDATE_FAILED` | Save failed, rolled back, no change |
-
----
-
-## 4. UC-CRS-05: Manage lesson materials
-
-Base: `/api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/materials` _(placeholder endpoints, as in the use case)_.
-
-Material object:
+**Response `201 Created`** + header `Location: .../sections/{sectionId}`:
 
 ```json
-{ "id": 21, "title": "Slides week 1", "type": "SLIDES", "sizeBytes": 2048000, "position": 1 }
+{
+  "id": "uuid-section-2",
+  "title": "Chapter 2: Java Syntax",
+  "description": "Variables, data types, loops.",
+  "position": 2,
+  "lessons": []
+}
 ```
 
-`type` is `VIDEO` (MP4), `PDF` or `SLIDES` (PPT, PPTX). The storage key is not returned.
-
-### 4.1 Endpoints
-
-| Action | Endpoint | Success | Request and rules |
-|---|---|---|---|
-| List materials | `GET {base}` | 200 | List of materials of the lesson (title, type, size) |
-| Add material | `POST {base}` | 201 | `multipart/form-data`: `file` (required), `title` (optional, at most 200 characters, defaults to the file name) |
-| Rename material | `PATCH {base}/{materialId}` | 200 | `{ "title": "New title" }`; title cannot be blank, at most 200 characters |
-| Delete material | `DELETE {base}/{materialId}` | 204 | Deletes the record, then the file in Object Storage |
-
-Replacing a file means: delete the old material and add a new one.
-
-**File rules (BR-CRS-0I):** allowed types are MP4 video, PDF, PPT and PPTX. Video at most 500 MB, other files at most 50 MB.
-
-### 4.2 Processing
-
-**Common checks for all four endpoints:** CC, then the lesson belongs to the given chapter and course. Materials can be managed in every course status.
-
-**Add**
-1. Validate the file: present, type allowed, size within the limit. Validate the title.
-2. Upload the file to Object Storage and receive the storage key.
-3. Create the material record (lesson, title, type, size, storage key, position at the end) and save it.
-4. If the save fails after the upload, delete the uploaded file.
-
-**Rename:** the material exists in this lesson, validate the title, update it. The file is unchanged.
-
-**Delete:** the material exists in this lesson, delete the record, then remove the file from Object Storage. If the file cannot be removed, the API still returns 204 and the file is marked for later cleanup.
-
-### 4.3 Errors
-
-| Status | Code | When |
-|---|---|---|
-| 401 | — | Not logged in |
-| 403 | `INSTRUCTOR_ONLY` | Not an Instructor |
-| 404 | `COURSE_NOT_FOUND` | Course does not exist |
-| 403 | `COURSE_NOT_OWNED` | Course belongs to another instructor |
-| 404 | `LESSON_NOT_FOUND` | Lesson does not exist or is not in this chapter and course |
-| 400 | `FILE_REQUIRED` | Add: no file sent |
-| 415 | `UNSUPPORTED_FILE_TYPE` | Add: file type not allowed |
-| 413 | `FILE_TOO_LARGE` | Add: file over the size limit |
-| 400 | `VALIDATION_FAILED` | Title too long, or blank on rename |
-| 503 | `STORAGE_UNAVAILABLE` | Add: Object Storage not available, nothing saved |
-| 500 | `MATERIAL_SAVE_FAILED` | Add: database save failed; the uploaded file is removed, no material created |
-| 404 | `MATERIAL_NOT_FOUND` | Rename or delete: the material is not in this lesson |
-| 500 | `MATERIAL_DELETE_FAILED` | Delete: database delete failed, rolled back, the material stays |
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`.
 
 ---
 
-## 5. Error code index
+### 4.10 `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}` — Update a chapter
 
-| Status | Codes |
-|---|---|
-| 400 | `VALIDATION_FAILED`, `INVALID_ORDER`, `FILE_REQUIRED` |
-| 401 | (not logged in) |
-| 403 | `INSTRUCTOR_ONLY`, `COURSE_NOT_OWNED` |
-| 404 | `COURSE_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `SECTION_NOT_FOUND`, `LESSON_NOT_FOUND`, `MATERIAL_NOT_FOUND` |
-| 409 | `CATEGORY_NOT_AVAILABLE`, `FIELD_LOCKED`, `COURSE_MUST_KEEP_LESSON`, `COURSE_MODIFIED_CONCURRENTLY`, `CURRICULUM_MODIFIED_CONCURRENTLY` |
-| 413 | `FILE_TOO_LARGE` |
-| 415 | `UNSUPPORTED_FILE_TYPE` |
-| 500 | `COURSE_CREATE_FAILED`, `COURSE_UPDATE_FAILED`, `CURRICULUM_UPDATE_FAILED`, `MATERIAL_SAVE_FAILED`, `MATERIAL_DELETE_FAILED` |
-| 503 | `STORAGE_UNAVAILABLE` |
+**UC-CRS-04** · Bearer + owner · Patch semantics.
+
+**Request body:** (all fields are optional)
+
+```json
+{
+  "title": "New chapter name",
+  "description": ""
+}
+```
+
+**Response `200 OK`:** `SectionResponse` including the lesson list.
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`.
+
+---
+
+### 4.11 `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}` — Delete a chapter
+
+**UC-CRS-04** · Bearer + owner · The chapter must not contain any lessons.
+
+**Response `204 No Content`.**
+
+**Errors:** `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`, `409 SECTION_NOT_EMPTY`.
+
+---
+
+### 4.12 `PUT /api/v1/instructor/courses/{courseId}/sections/order` — Reorder chapters
+
+**UC-CRS-04 / FR-CRS-07** · Bearer + owner · The `ids` list must contain exactly every existing chapter id,
+no missing and no extra ids.
+
+**Request body:**
+
+```json
+{ "ids": ["uuid-section-2", "uuid-section-1", "uuid-section-3"] }
+```
+
+| Field | Type | Required | Constraint |
+|-------|------|----------|------------|
+| `ids` | UUID[] | **yes** | Must contain every chapter id of the course exactly once. |
+
+**Response `200 OK`:** list of `SectionResponse` in the new order.
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 COURSE_NOT_FOUND`.
+
+---
+
+### 4.13 `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons` — Add a lesson
+
+**UC-CRS-05** · Bearer + owner · A new lesson is appended at the end of the chapter (position = max + 1).
+
+**Material rules by ContentType:**
+
+| `contentType` | `contentUrl` | `content` | `durationSeconds` |
+|---------------|-------------|-----------|-------------------|
+| `VIDEO` | required | — | required (≥ 1) |
+| `TEXT` | — | required | — |
+| `DOCUMENT` | required | — | — |
+| `SLIDES` | required | — | — |
+
+**Request body:**
+
+```json
+{
+  "title": "Installing the JDK",
+  "description": null,
+  "contentType": "VIDEO",
+  "contentUrl": "https://cdn.example.com/videos/1.mp4",
+  "content": null,
+  "durationSeconds": 600
+}
+```
+
+| Field | Type | Required | Constraint |
+|-------|------|----------|------------|
+| `title` | string | **yes** | 1–200 characters. |
+| `description` | string | no | Maximum 10000 characters. |
+| `contentType` | enum | **yes** | `VIDEO`, `TEXT`, `DOCUMENT`, `SLIDES`. |
+| `contentUrl` | string | depends on type | Maximum 500 characters. |
+| `content` | string | depends on type | Maximum 100000 characters. |
+| `durationSeconds` | int | depends on type | ≥ 1. |
+
+**Response `201 Created`** + header `Location: .../lessons/{lessonId}`:
+
+```json
+{
+  "id": "uuid-lesson-1",
+  "title": "Installing the JDK",
+  "description": null,
+  "contentType": "VIDEO",
+  "contentUrl": "https://cdn.example.com/videos/1.mp4",
+  "content": null,
+  "durationSeconds": 600,
+  "position": 1
+}
+```
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`.
+
+---
+
+### 4.14 `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}` — Update a lesson
+
+**UC-CRS-05** · Bearer + owner · Patch semantics; material validation is performed on the combined value
+(new value + existing value).
+
+**Request body:** (all fields are optional)
+
+```json
+{
+  "title": "New name",
+  "durationSeconds": 720
+}
+```
+
+**Response `200 OK`:** `LessonResponse`.
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`, `404 LESSON_NOT_FOUND`.
+
+---
+
+### 4.15 `DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}` — Delete a lesson
+
+**UC-CRS-05** · Bearer + owner.
+
+**Response `204 No Content`.**
+
+**Errors:** `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`, `404 LESSON_NOT_FOUND`.
+
+---
+
+### 4.16 `PUT /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/order` — Reorder lessons
+
+**UC-CRS-05 / FR-CRS-07** · Bearer + owner · The `ids` list must contain exactly every lesson id of the chapter.
+
+**Request body:**
+
+```json
+{ "ids": ["uuid-lesson-3", "uuid-lesson-1", "uuid-lesson-2"] }
+```
+
+**Response `200 OK`:** list of `LessonResponse` in the new order.
+
+**Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`.
+
+## 5. Reference data types
+
+### ContentType
+
+| Value | Description |
+|-------|-------------|
+| `VIDEO` | Video lesson; requires `contentUrl` and `durationSeconds`. |
+| `TEXT` | Text lesson; requires `content`. |
+| `DOCUMENT` | Document (PDF, Word, etc.); requires `contentUrl`. |
+| `SLIDES` | Lecture slides; requires `contentUrl`. |
+
+### CourseSort (catalogue)
+
+| Value | Sort order |
+|-------|------------|
+| `NEWEST` (default) | `publishedAt` descending |
+| `LATEST` | `publishedAt` ascending |
+| `PRICE_ASC` | Price ascending |
+| `PRICE_DESC` | Price descending |

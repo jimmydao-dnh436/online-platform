@@ -1,0 +1,26 @@
+[33m432569c[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mfeat/course-catalog-create[m[33m, [m[1;31morigin/feat/course-catalog-create[m[33m)[m Fix: Api docs and use case
+[33m3a5f88b[m fix: course-status-cycle
+[33m75ad537[m add: course-schema
+[33mb2b1632[m add: api and usecase
+[33m795584d[m Add: course-data schema
+[33m3d39ea4[m Remove DRAFT, REJECTED status
+[33m5dfee39[m Clean up abit
+[33mefbad71[m feat(course): add update course; reorder chapter, lesson
+[33m9ca0d46[m Merge branch 'feat/learning-admin' of https://github.com/jimmydao-dnh436/online-platform into feat/course-catalog-create
+[33m0f1191c[m[33m ([m[1;31morigin/feat/learning-admin[m[33m, [m[1;32mfeat/learning-admin[m[33m)[m Added ERD
+[33m6f44258[m Minor changes
+[33mcf0e925[m Merge branch 'catalog' into course-create
+[33m93ad715[m add: course-create
+[33m8d5fc01[m docs(learning, admin): use cases with sequence and activity diagrams, API specifications
+[33m4814f3c[m feat(admin): manage accounts, moderate courses, resolve reports, dashboard and audit log (UC-ADM-01..05)
+[33mbbfe2e1[m feat(learning): enrolment, study, progress and offline sync (UC-LRN-01..06, UC-OFF-04, UC-OFF-06)
+[33mc72bcee[m Search and view course detail (not lesson yet)
+[33m1111e3a[m Course-content-entity
+[33m13b09e2[m Add missing folders and rename the enity files (erase the 'enity' postfix)
+[33mcd0337a[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m)[m Merge pull request #2 from jimmydao-dnh436/chore/add-lombok-dependency
+[33m9fafb79[m Add Lombok dependency
+[33m48a12ce[m Merge pull request #1 from jimmydao-dnh436/chore/init-course-module-structure
+[33m1e65821[m chore(course): init course module structure
+[33m699c68a[m Merge branch 'main' of https://github.com/jimmydao-dnh436/online-platform
+[33ma6b7ba3[m initial commit
+[33m4bcb260[m Initial commit

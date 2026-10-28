@@ -21,7 +21,6 @@ import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.exception.CourseErrors;
-import com.project.online_platform.course.exception.InvalidCourseException;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.repository.CourseRepository;
@@ -59,7 +58,7 @@ public class CourseService {
     @Transactional
     public CourseResponse createCourse(UUID instructorId, CreateCourseRequest request) {
         if (request.title() == null || request.title().isBlank()) {
-            throw new InvalidCourseException("Title is required");
+            throw CourseErrors.invalidField("title", "Title is required");
         }
         Category category = requirePublicCategory(request.categoryId());
 
@@ -74,14 +73,16 @@ public class CourseService {
     }
 
     /** FR-CRS-06: only the owner may edit; the slug stays stable to keep public links working. */
+    // Null field in the UpdateCourseRequest means not changing that field
     @Transactional
     public CourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
         Course course = courseAccess.requireOwned(courseId, instructorId);
 
+        // if the title is not null means to change the title, it cannot be blank
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw new InvalidCourseException("Title is required");
+                throw CourseErrors.invalidField("title", "Title is required");
             }
             course.setTitle(title);
         }
@@ -173,7 +174,7 @@ public class CourseService {
         Category category = categoryRepository.findById(categoryId)
                 .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
         if (category.getStatus() != CategoryStatus.PUBLIC) {
-            throw new InvalidCourseException("Category is not available");
+            throw CourseErrors.invalidField("categoryId", "Category is not available");
         }
         return category;
     }

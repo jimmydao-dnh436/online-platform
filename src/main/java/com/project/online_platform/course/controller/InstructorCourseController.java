@@ -29,7 +29,7 @@ import jakarta.validation.Valid;
 
 /** UC-CRS-03, UC-CRS-06, UC-CRS-07 - instructor course lifecycle. */
 @RestController
-@RequestMapping({ "/api/v1/instructor/courses", "/api/instructor/courses" })
+@RequestMapping({ "/api/v1/instructor/courses"})
 public class InstructorCourseController {
 
     private final CourseService courseService;
