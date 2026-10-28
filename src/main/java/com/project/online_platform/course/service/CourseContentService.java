@@ -22,7 +22,6 @@ import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.entity.Section;
 import com.project.online_platform.course.exception.CourseErrors;
-import com.project.online_platform.course.exception.InvalidCourseException;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
@@ -70,7 +69,7 @@ public class CourseContentService {
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw new InvalidCourseException("Title is required");
+                throw CourseErrors.invalidField(title, "title is required");
             }
             section.setTitle(title);
         }
@@ -145,7 +144,7 @@ public class CourseContentService {
         if (request.title() != null) {
             String title = request.title().trim();
             if (title.isBlank()) {
-                throw new InvalidCourseException("Title is required");
+                throw CourseErrors.invalidField(title, "title is required");
             }
             lesson.setTitle(title);
         }
