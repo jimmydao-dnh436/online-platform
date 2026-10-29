@@ -1,6 +1,10 @@
 # Course API — Course Module
 
-Module: `course` · Base paths: `/api/v1/courses`, `/api/v1/instructor/courses` · Version: 1.0
+Module: `course` · Base paths: `/api/v1/courses`, `/api/v1/categories`, `/api/v1/instructor/courses` · Version: 1.0
+
+Use cases: [docs/use-cases/course-content-use-cases.md](../use-cases/course-content-use-cases.md) — browse and
+search the catalogue, view a course, create/edit a course, organise content, manage materials and change
+visibility.
 
 ## 1. Overview
 
@@ -105,6 +109,12 @@ stateDiagram-v2
 | 15 | DELETE | `.../sections/{sectionId}/lessons/{lessonId}` | Bearer + owner | UC-CRS-05 | Delete a lesson |
 | 16 | PUT    | `.../sections/{sectionId}/lessons/order` | Bearer + owner | UC-CRS-05 | Reorder lessons |
 
+### 3.4 CategoryController — `/api/v1/categories` (Public)
+
+| # | Method | Path | Auth | Use case | Description |
+|---|--------|------|------|----------|-------------|
+| 17 | GET | `/api/v1/categories` | Public | UC-CRS-01 | List categories for the catalogue filter |
+
 ## 4. Endpoint details
 
 ---
@@ -118,7 +128,7 @@ stateDiagram-v2
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `keyword` | string | no | — | Search by title or description (case-insensitive). |
-| `categoryId` | long | no | — | Filter by category. |
+| `categoryId` | UUID | no | — | Filter by category. Use an `id` returned by `GET /api/v1/categories`. |
 | `priceType` | enum | no | — | `FREE` (price = 0) or `PAID` (price > 0). |
 | `sort` | enum | no | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC`, `PRICE_DESC`. |
 | `page` | int | no | `0` | Page (0-based). |
@@ -254,7 +264,7 @@ automatically from the title.
   "description": "Java course from beginner to advanced.",
   "requirements": "Basic programming knowledge.",
   "thumbnailUrl": "https://example.com/thumb.jpg",
-  "categoryId": 1,
+  "categoryId": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
   "price": 299000.00
 }
 ```
@@ -265,7 +275,7 @@ automatically from the title.
 | `description` | string | no | Maximum 10000 characters. |
 | `requirements` | string | no | Maximum 5000 characters. |
 | `thumbnailUrl` | string | no | Maximum 500 characters. |
-| `categoryId` | long | **yes** | Must be a PUBLIC category. |
+| `categoryId` | UUID | **yes** | Must be the id of a PUBLIC category from `GET /api/v1/categories`. |
 | `price` | decimal | no | ≥ 0.00; defaults to 0.00 when null. |
 
 **Response `201 Created`** + header `Location: /api/v1/instructor/courses/{id}`:
@@ -280,7 +290,7 @@ automatically from the title.
   "thumbnailUrl": "https://example.com/thumb.jpg",
   "price": 299000.00,
   "status": "DRAFT",
-  "categoryId": 1,
+  "categoryId": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
   "categoryTitle": "Programming",
   "instructorId": "uuid-...",
   "createdAt": "2026-10-28T10:00:00",
@@ -317,7 +327,7 @@ automatically from the title.
   "description": "New description",
   "requirements": "",
   "thumbnailUrl": null,
-  "categoryId": 2,
+  "categoryId": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a80",
   "price": 0.00
 }
 ```
@@ -328,7 +338,7 @@ automatically from the title.
 | `description` | string | Maximum 10000 characters; `""` → clear. |
 | `requirements` | string | Maximum 5000 characters; `""` → clear. |
 | `thumbnailUrl` | string | Maximum 500 characters; `""` → clear. |
-| `categoryId` | long | Must be a PUBLIC category if provided. |
+| `categoryId` | UUID | Must be the id of a PUBLIC category if provided. |
 | `price` | decimal | ≥ 0.00. |
 
 **Response `200 OK`:** same structure as `CourseResponse`.
@@ -584,6 +594,26 @@ no missing and no extra ids.
 **Response `200 OK`:** list of `LessonResponse` in the new order.
 
 **Errors:** `400 VALIDATION_ERROR`, `403 COURSE_FORBIDDEN`, `404 SECTION_NOT_FOUND`.
+
+---
+
+### 4.17 `GET /api/v1/categories` — List categories for the catalogue filter
+
+**UC-CRS-01** · Public · Returns every category with status `PUBLIC`, sorted by title, so the client can build
+the category filter. The response is a plain JSON array, not a paged response. `id` is the UUID to pass as
+`categoryId` to `GET /api/v1/courses`; no authentication is required.
+
+**Response `200 OK`:**
+
+```json
+[
+  {
+    "id": "a1b2c3d4-...",
+    "title": "Programming",
+    "slug": "programming"
+  }
+]
+```
 
 ## 5. Reference data types
 

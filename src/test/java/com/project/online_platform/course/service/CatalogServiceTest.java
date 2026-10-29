@@ -48,7 +48,7 @@ class CatalogServiceTest {
 
     private static Category category() {
         Category category = new Category();
-        category.setId(1L);
+        category.setId(UUID.randomUUID());
         category.setTitle("Programming");
         category.setSlug("programming");
         return category;
@@ -102,7 +102,7 @@ class CatalogServiceTest {
                 .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 50), 1));
 
         PageResponse<CourseSummary> response = service.search(
-                new CourseFilter("java", 1L, null), CourseSort.NEWEST, -2, 500);
+                new CourseFilter("java", course.getCategory().getId(), null), CourseSort.NEWEST, -2, 500);
 
         assertEquals(1, response.content().size());
         assertEquals("Java", response.content().get(0).title());

@@ -1,8 +1,8 @@
-# Use Cases — Course and content 
+# Use Cases — Course and content
 
 
- Every use case has a sequence diagram and an activity diagram.
-Endpoints are specified in [docs/api/course-api.md]
+Every use case has a sequence diagram and an activity diagram.
+Endpoints are specified in [docs/api/course-api.md](../api/course-api.md).
 
 | UC | Name | Priority of its FRs | Status |
 |---|---|---|---|
@@ -30,21 +30,22 @@ Endpoints are specified in [docs/api/course-api.md]
 
 **Main flow**
 
-1. The user opens the catalogue, or changes the keyword, filter, sort option or page.
-2. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `priceType`, `sort`, `page` and `size`.
-3. The system applies the defaults and limits: `sort=NEWEST`, `page=0`, `size=20`; a negative page becomes 0, a size below 1 becomes 20 and a size above 50 is capped at 50.
-4. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively, `categoryId` and `priceType` filter the result and `sort` defines the order.
-5. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and price) and builds the page metadata (size, page number, total elements and total pages).
-6. The system returns **200** with the course page.
-7. The client renders the course cards and pagination controls. Selecting a card starts UC-CRS-02.
-8. The user can change the keyword, filter, sort option or page and repeat from step 2.
+1. The user opens the catalogue. The client loads the filter options with `GET /api/v1/categories`, which returns every category with status **PUBLIC**, sorted by title.
+2. The user enters a keyword, or chooses a category, price type, sort option or page.
+3. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `priceType`, `sort`, `page` and `size`.
+4. The system applies the defaults and limits: `sort=NEWEST`, `page=0`, `size=20`; a negative page becomes 0, a size below 1 becomes 20 and a size above 50 is capped at 50.
+5. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively, `categoryId` and `priceType` filter the result and `sort` defines the order.
+6. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and price) and builds the page metadata (size, page number, total elements and total pages).
+7. The system returns **200** with the course page.
+8. The client renders the category options, the course cards and the pagination controls. Selecting a card starts UC-CRS-02.
+9. The user can change the keyword, filter, sort option or page and repeat from step 3.
 
 **Query parameters**
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `keyword` | string | — | Search in title and description, case-insensitive. |
-| `categoryId` | long | — | Only courses in this category. |
+| `categoryId` | UUID | — | Only courses in this category; the id comes from `GET /api/v1/categories`. |
 | `priceType` | enum | — | `FREE` (price = 0) or `PAID` (price > 0). |
 | `sort` | enum | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC` or `PRICE_DESC`. |
 | `page` | int | `0` | Page number, 0-based. |
@@ -52,12 +53,14 @@ Endpoints are specified in [docs/api/course-api.md]
 
 **Alternate and exception flows**
 
+- 1a. The category request fails: the client keeps the category options it already has and the catalogue remains usable.
+- 1b. No category is **PUBLIC**: the category filter shows an empty list; the keyword and price filters still work.
 - 3a. A parameter is omitted: its default is used and no error is returned.
 - 3b. `page` is negative: the system uses page 0. `size` is below 1 or above 50: the system uses 20 or 50 respectively.
-- 4a. No course matches: the system returns **200** with an empty `content` list and `totalElements = 0`; the page shows an empty state.
-- 4b. `categoryId` does not exist: the filter returns no course; this is not an error.
-- 4c. A query value is malformed (for example a non-numeric `categoryId`, `page` or `size`, or an unknown `priceType` or `sort`): **400 VALIDATION_ERROR**.
-- **Any step.** No authentication is required. A missing or expired token does not block access to the catalogue.
+- 5a. No course matches: the system returns **200** with an empty `content` list and `totalElements = 0`; the page shows an empty state.
+- 5b. `categoryId` does not exist: the filter returns no course; this is not an error.
+- 5c. A query value is malformed (for example a `categoryId`, page or size that is not a UUID or integer, or an unknown `priceType` or `sort`): **400 VALIDATION_ERROR**.
+- **Any step.** No authentication is required. A missing or expired token does not block access to the catalogue or the category list.
 
 **Postconditions**
 
@@ -69,20 +72,25 @@ Endpoints are specified in [docs/api/course-api.md]
 
 ```mermaid
 flowchart TD
-    A(["User opens the catalogue or changes a search condition"]) --> B["Build the query: keyword, categoryId, priceType, sort, page, size"]
-    B --> C{"Query values valid?"}
-    C -- no --> X1["400 VALIDATION_ERROR"]
-    C -- yes --> D["Apply defaults and limits: sort NEWEST, page 0 or greater, size 1 to 50"]
-    D --> E["Query courses with status PUBLISHED"]
-    E --> F{"Any matching course?"}
-    F -- no --> G(["Return 200 with empty content"])
-    F -- yes --> H["Map courses to CourseSummary and build page metadata"]
-    H --> I(["Return 200 with content and page"])
-    G --> J["Show the empty state"]
-    I --> K["Render course cards and pagination"]
-    K --> L{"User selects a course?"}
-    L -- yes --> M(["Start UC-CRS-02 View course detail"])
-    L -- no --> N(["Change the search condition and search again"])
+    A(["User opens the catalogue or changes a search condition"]) --> B["Load PUBLIC categories: GET /api/v1/categories"]
+    B --> C{"Category list loaded?"}
+    C -- no --> D["Keep the previous category options"]
+    C -- yes --> E["Show PUBLIC categories sorted by title"]
+    D --> F["Build the query: keyword, categoryId, priceType, sort, page, size"]
+    E --> F
+    F --> G{"Query values valid?"}
+    G -- no --> X1["400 VALIDATION_ERROR"]
+    G -- yes --> H["Apply defaults and limits: sort NEWEST, page 0 or greater, size 1 to 50"]
+    H --> I["Query courses with status PUBLISHED"]
+    I --> J{"Any matching course?"}
+    J -- no --> K(["Return 200 with empty content"])
+    J -- yes --> L["Map courses to CourseSummary and build page metadata"]
+    L --> M(["Return 200 with content and page"])
+    K --> N["Show the empty state"]
+    M --> O["Render category options, course cards and pagination"]
+    O --> P{"User selects a course?"}
+    P -- yes --> Q(["Start UC-CRS-02 View course detail"])
+    P -- no --> R(["Change the search condition and search again"])
 ```
 
 **Sequence diagram**
@@ -91,11 +99,21 @@ flowchart TD
 sequenceDiagram
     actor U as Visitor / Learner
     participant P as PWA (React)
+    participant CAT as CategoryController
+    participant CS as CategoryService
     participant C as CatalogController
     participant S as CatalogService
     participant DB as PostgreSQL
 
-    U->>P: open the catalogue, or enter a keyword / filter
+    U->>P: open the catalogue
+    P->>CAT: GET /api/v1/categories
+    CAT->>CS: listCategories()
+    CS->>DB: findAllByStatusOrderByTitleAsc(PUBLIC)
+    DB-->>CS: List[Category]
+    CS-->>CAT: List[CategoryResponse]
+    CAT-->>P: 200 list of PUBLIC categories
+    P-->>U: show the category filter
+    U->>P: enter a keyword and/or choose filters
     P->>C: GET /api/v1/courses?keyword=&categoryId=&priceType=&sort=&page=&size=
     alt malformed query parameter
         C-->>P: 400 VALIDATION_ERROR
@@ -103,7 +121,7 @@ sequenceDiagram
         C->>S: search(filter, sort, page, size)
         S->>S: apply defaults and limits<br/>page >= 0, size between 1 and 50
         S->>DB: findAll(byFilter(filter, PUBLISHED), pageable)
-        Note over S,DB: Only PUBLISHED courses<br/>sort order then id ASC
+        Note over S,DB: Only PUBLISHED courses<br/>categoryId is a UUID, sort order then id ASC
         DB-->>S: Page[Course]
         S->>S: map Course to CourseSummary
         S-->>C: PageResponse[CourseSummary]
@@ -366,7 +384,7 @@ sequenceDiagram
 
 
 
-### UC-CRS-03B: Edit course 
+### UC-CRS-03B: Edit course
 
 |Field|Value|
 |---|---|

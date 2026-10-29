@@ -54,16 +54,17 @@ class CourseServiceTest {
 
     private final UUID owner = UUID.randomUUID();
     private final UUID otherUser = UUID.randomUUID();
+    private final UUID categoryId = UUID.randomUUID();
     private Category category;
 
     @BeforeEach
     void setUp() {
         category = new Category();
-        category.setId(1L);
+        category.setId(categoryId);
         category.setTitle("Programming");
         category.setSlug("programming");
         category.setStatus(CategoryStatus.PUBLIC);
-        when(categories.findById(1L)).thenReturn(Optional.of(category));
+        when(categories.findById(categoryId)).thenReturn(Optional.of(category));
         when(courses.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -89,7 +90,7 @@ class CourseServiceTest {
         when(courses.existsBySlug("lap-trinh-java")).thenReturn(true);
 
         CourseResponse response = service.createCourse(owner, new CreateCourseRequest(
-                "Lập trình Java", "Description", null, null, 1L, null));
+                "Lập trình Java", "Description", null, null, categoryId, null));
 
         assertEquals(CourseStatus.DRAFT, response.status());
         assertEquals("lap-trinh-java-2", response.slug());
@@ -101,15 +102,16 @@ class CourseServiceTest {
     @Test
     void createCourseRejectsMissingTitleAndUnavailableCategory() {
         assertCode("VALIDATION_ERROR", () -> service.createCourse(owner, new CreateCourseRequest(
-                "  ", null, null, null, 1L, null)));
+                "  ", null, null, null, categoryId, null)));
 
         category.setStatus(CategoryStatus.PRIVATE);
         assertCode("VALIDATION_ERROR", () -> service.createCourse(owner, new CreateCourseRequest(
-                "Java", null, null, null, 1L, null)));
+                "Java", null, null, null, categoryId, null)));
 
-        when(categories.findById(99L)).thenReturn(Optional.empty());
+        UUID missingCategoryId = UUID.randomUUID();
+        when(categories.findById(missingCategoryId)).thenReturn(Optional.empty());
         assertCode("CATEGORY_NOT_FOUND", () -> service.createCourse(owner, new CreateCourseRequest(
-                "Java", null, null, null, 99L, null)));
+                "Java", null, null, null, missingCategoryId, null)));
     }
 
     @Test

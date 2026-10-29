@@ -1,6 +1,7 @@
 package com.project.online_platform.course.dto.request;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -23,7 +24,7 @@ public record UpdateCourseRequest(
     @Size(max = 500)
     String thumbnailUrl,
 
-    Long categoryId,
+    UUID categoryId,
 
     @DecimalMin(value = "0.00", message = "Price must not be negative")
     @Digits(integer = 10, fraction = 2, message = "Invalid price format")

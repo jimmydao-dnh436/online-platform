@@ -15,7 +15,7 @@ public record CourseResponse(
         String thumbnailUrl,
         BigDecimal price,
         CourseStatus status,
-        Long categoryId,
+        UUID categoryId,
         String categoryTitle,
         UUID instructorId,
         LocalDateTime createdAt,

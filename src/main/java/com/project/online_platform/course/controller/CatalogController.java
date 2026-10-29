@@ -1,5 +1,7 @@
 package com.project.online_platform.course.controller;
 
+import java.util.UUID;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,7 +30,7 @@ public class CatalogController {
     @GetMapping
     public PageResponse<CourseSummary> list(
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) CoursePriceType priceType,
             @RequestParam(defaultValue = "NEWEST") CourseSort sort,
             @RequestParam(defaultValue = "0") int page,

@@ -18,9 +18,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * Error format of the Learning, Administration and Course controllers, identical to docs/api/auth-api.md:
- * {@code type=about:blank}, title, status, detail, instance, {@code code}; validation errors add an
- * {@code errors} map (field -> message).
+ * Error format of the Learning, Administration, Course and Interaction controllers, identical to
+ * docs/api/auth-api.md: {@code type=about:blank}, title, status, detail, instance, {@code code};
+ * validation errors add an {@code errors} map (field -> message).
  * <p>
  * Scoped with {@code basePackages} so it never competes with the handler of another module.
  * A module that wants the same format adds its package here.
@@ -28,7 +28,8 @@ import jakarta.servlet.http.HttpServletRequest;
 @RestControllerAdvice(basePackages = {
         "com.project.online_platform.learning",
         "com.project.online_platform.admin",
-        "com.project.online_platform.course" })
+        "com.project.online_platform.course",
+        "com.project.online_platform.interaction" })
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ApiExceptionHandler {
 

@@ -167,7 +167,7 @@ public class CourseService {
                 && lessonRepository.countWithMaterialByCourseId(courseId) > 0;
     }
 
-    private Category requirePublicCategory(Long categoryId) {
+    private Category requirePublicCategory(UUID categoryId) {
         if (categoryId == null) {
             throw CourseErrors.invalidField("categoryId", "is required");
         }

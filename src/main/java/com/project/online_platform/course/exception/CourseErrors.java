@@ -21,7 +21,7 @@ public final class CourseErrors {
         return new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found: " + slug);
     }
 
-    public static ApiException categoryNotFound(Long id) {
+    public static ApiException categoryNotFound(UUID id) {
         return new ApiException(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND", "Category not found: " + id);
     }
 
