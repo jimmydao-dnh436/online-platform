@@ -225,7 +225,7 @@ Mỗi bước dưới đây ghi rõ: Spring làm gì, code nào của bạn tạ
       provider này gọi `JwtDecoder` kiểm chữ ký, hạn dùng, issuer. Hợp lệ thì lưu `JwtAuthenticationToken` vào `SecurityContext`.
       Không hợp lệ thì `BearerTokenAuthenticationEntryPoint` trả `401` kèm header `WWW-Authenticate`.
 - **Code của bạn:**
-  - Dòng `.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))` trong `SecurityConfig` là thứ **thêm hai filter này vào chuỗi**.
+  - Dòng `.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))` trong `LegacySecurityConfig` là thứ **thêm hai filter này vào chuỗi**.
   - `JwtConfig.jwtDecoder` là bean mà `JwtAuthenticationProvider` tìm theo kiểu: HS256 + validator issuer; validator thời gian là mặc định.
   - `JwtConfig.jwtSecretKey` cấp khóa chung cho bộ ký và bộ kiểm.
 - **Hệ quả cho register:** vì filter này chạy **trước** `AuthorizationFilter`, một token rác gửi tới `/register` vẫn bị 401, dù `/register` là `permitAll`.
@@ -262,7 +262,7 @@ Mỗi bước dưới đây ghi rõ: Spring làm gì, code nào của bạn tạ
   Các rule được duyệt **từ trên xuống, khớp đầu tiên thì dừng**.
 - **Code của bạn:** toàn bộ khối `authorizeHttpRequests`:
 
-  | Thứ tự | Rule trong `SecurityConfig` | Với `POST /api/v1/auth/register` |
+  | Thứ tự | Rule trong `LegacySecurityConfig` | Với `POST /api/v1/auth/register` |
   |---|---|---|
   | 1 | `requestMatchers(POST, PUBLIC_POST_ENDPOINTS).permitAll()` | **Khớp** nên được phép, chuyển tiếp |
   | 2 | `requestMatchers("/error").permitAll()` | không xét tới |

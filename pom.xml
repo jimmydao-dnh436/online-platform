@@ -30,6 +30,7 @@
 		<java.version>25</java.version>
 		<spring-modulith.version>2.1.1</spring-modulith.version>
 		<springdoc.version>3.1.1</springdoc.version>
+		<bucket4j.version>8.2.0</bucket4j.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -116,6 +117,13 @@
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
 			<version>${springdoc.version}</version>
+		</dependency>
+
+		<!-- In-memory token bucket used by RateLimitFilter to limit login attempts per IP -->
+		<dependency>
+			<groupId>com.bucket4j</groupId>
+			<artifactId>bucket4j-core</artifactId>
+			<version>${bucket4j.version}</version>
 		</dependency>
 	</dependencies>
 	
