@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
+import com.project.online_platform.learning.EnrolmentProgress;
 import com.project.online_platform.learning.EnrolmentStatus;
 import com.project.online_platform.learning.LearningEvents;
 import com.project.online_platform.learning.dto.response.EnrolmentResponse;
@@ -37,14 +38,17 @@ public class EnrolmentService {
 
     private final EnrolmentRepository enrolments;
     private final LearningContextLoader contextLoader;
+    private final EnrolmentProgressCalculator progressCalculator;
     private final CourseApi courseApi;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public EnrolmentService(EnrolmentRepository enrolments, LearningContextLoader contextLoader, CourseApi courseApi,
-            ApplicationEventPublisher events, Clock clock) {
+    public EnrolmentService(EnrolmentRepository enrolments, LearningContextLoader contextLoader,
+            EnrolmentProgressCalculator progressCalculator, CourseApi courseApi, ApplicationEventPublisher events,
+            Clock clock) {
         this.enrolments = enrolments;
         this.contextLoader = contextLoader;
+        this.progressCalculator = progressCalculator;
         this.courseApi = courseApi;
         this.events = events;
         this.clock = clock;
@@ -72,23 +76,23 @@ public class EnrolmentService {
             }
             e.reEnrol(now);
             LessonSequence seq = contextLoader.load(e).sequence();
-            boolean completedNow = e.applyProgress(seq.completedCount(), seq.totalCount(), now);
+            boolean completedNow = e.completeIfFinished(seq.completedCount(), seq.totalCount(), now);
             events.publishEvent(new LearningEvents.Enrolled(e.getId(), userId, courseId, true, now));
             if (completedNow) {
                 events.publishEvent(new LearningEvents.CourseCompleted(e.getId(), userId, courseId, now));
             }
-            return new EnrolResult(EnrolmentResponse.from(e), false);
+            return new EnrolResult(EnrolmentResponse.from(e, EnrolmentProgress.of(seq.completedCount(), seq.totalCount())), false);
         }
 
         int totalLessons = courseApi.findOrderedLessons(courseId).size();
         EnrolmentEntity created;
         try {
-            created = enrolments.saveAndFlush(EnrolmentEntity.enrol(userId, courseId, totalLessons, now));
+            created = enrolments.saveAndFlush(EnrolmentEntity.enrol(userId, courseId, now));
         } catch (DataIntegrityViolationException raceWithAnotherRequest) {
             throw LearningErrors.alreadyEnrolled();
         }
         events.publishEvent(new LearningEvents.Enrolled(created.getId(), userId, courseId, false, now));
-        return new EnrolResult(EnrolmentResponse.from(created), true);
+        return new EnrolResult(EnrolmentResponse.from(created, EnrolmentProgress.of(0, totalLessons)), true);
     }
 
     /** FR-LRN-02: progress is kept (OQ-05). */
@@ -100,7 +104,7 @@ public class EnrolmentService {
             throw LearningErrors.enrolmentCompleted();
         }
         Instant now = clock.instant();
-        e.leave(now);
+        e.leave();
         events.publishEvent(new LearningEvents.LeftCourse(e.getId(), userId, courseId, now));
     }
 
@@ -109,7 +113,7 @@ public class EnrolmentService {
     public EnrolmentResponse get(UUID userId, UUID courseId) {
         return enrolments.findByUserIdAndCourseId(userId, courseId)
                 .filter(EnrolmentEntity::grantsAccess)
-                .map(EnrolmentResponse::from)
+                .map(e -> EnrolmentResponse.from(e, progressCalculator.of(e)))
                 .orElseThrow(LearningErrors::enrolmentNotFound);
     }
 
@@ -126,12 +130,13 @@ public class EnrolmentService {
                 .filter(Objects::nonNull).distinct().toList();
         Map<UUID, CourseRef> courses = courseIds.isEmpty() ? Map.of() : courseApi.findCourses(courseIds);
         Map<UUID, LessonRef> lessons = lessonIds.isEmpty() ? Map.of() : courseApi.findLessons(lessonIds);
+        Map<UUID, EnrolmentProgress> progress = progressCalculator.of(page.getContent());
         return page.map(e -> {
             CourseRef c = courses.get(e.getCourseId());
             LessonRef last = e.getLastLessonId() == null ? null : lessons.get(e.getLastLessonId());
             return new MyCourseItem(e.getId(), e.getCourseId(),
                     c == null ? null : c.title(), c == null ? null : c.thumbnailUrl(), c == null ? null : c.ownerName(),
-                    e.getStatus(), e.getProgressPercent(), e.getLastLessonId(), last == null ? null : last.title(),
+                    e.getStatus(), progress.get(e.getId()).percent(), e.getLastLessonId(), last == null ? null : last.title(),
                     e.getLastAccessedAt());
         });
     }

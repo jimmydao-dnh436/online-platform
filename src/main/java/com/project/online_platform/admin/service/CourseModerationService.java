@@ -21,7 +21,7 @@ import com.project.online_platform.course.CourseRef;
 @Service
 public class CourseModerationService {
 
-    private static final Set<String> VISIBILITIES = Set.of("DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED");
+    private static final Set<String> VISIBILITIES = Set.of("DRAFT", "PUBLISHED", "HIDDEN");
 
     private final CourseApi courseApi;
     private final AuditLogService auditLog;
@@ -38,10 +38,10 @@ public class CourseModerationService {
 
     /** FR-ADM-03: every course, whatever its visibility. */
     @Transactional(readOnly = true)
-    public Page<CourseRef> search(String query, String visibility, Pageable pageable) {
-        String v = visibility == null || visibility.isBlank() ? null : visibility.trim().toUpperCase();
+    public Page<CourseRef> search(String query, String status, Pageable pageable) {
+        String v = status == null || status.isBlank() ? null : status.trim().toUpperCase();
         if (v != null && !VISIBILITIES.contains(v)) {
-            throw AdminErrors.invalidFilter("visibility", "must be DRAFT, PUBLISHED, HIDDEN or ARCHIVED");
+            throw AdminErrors.invalidFilter("status", "must be DRAFT, PUBLISHED or HIDDEN");
         }
         return courseApi.searchCourses(query == null || query.isBlank() ? null : query.trim(), v, pageable);
     }
@@ -65,7 +65,7 @@ public class CourseModerationService {
         }
         CourseRef updated = courseApi.changeVisibilityByAdmin(courseId, target.name());
         auditLog.record(adminId, target == Visibility.HIDDEN ? "COURSE_HIDDEN" : "COURSE_RESTORED", "COURSE",
-                courseId.toString(), reason, Map.of("before", current, "after", updated.visibility()));
+                courseId, reason, Map.of("before", current, "after", updated.visibility()));
         if (target == Visibility.HIDDEN) {
             events.publishEvent(new AdminEvents.CourseHiddenByAdmin(courseId, course.ownerId(), adminId, reason,
                     clock.instant()));

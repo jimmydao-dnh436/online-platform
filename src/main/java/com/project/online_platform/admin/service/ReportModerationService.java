@@ -53,7 +53,7 @@ public class ReportModerationService {
         }
         ContentReportView updated = api.resolve(reportId, decision == Decision.REMOVE_CONTENT, adminId, note);
         auditLog.record(adminId, decision == Decision.REMOVE_CONTENT ? "REPORT_RESOLVED" : "REPORT_DISMISSED",
-                "REPORT", reportId.toString(), note,
+                "REPORT", reportId, note,
                 Map.of("commentId", String.valueOf(report.commentId()), "after", updated.status()));
         return updated;
     }

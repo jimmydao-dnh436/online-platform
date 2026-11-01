@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Read-only view of a course for other modules.
  *
- * @param visibility DRAFT, PUBLISHED, HIDDEN or ARCHIVED (BR-CRS-01); a string so other modules do not
+ * @param visibility DRAFT, PUBLISHED or HIDDEN (BR-CRS-01); a string so other modules do not
  *                   depend on an internal enum
  * @param ownerId    the course owner (BR-CRS-03)
  */

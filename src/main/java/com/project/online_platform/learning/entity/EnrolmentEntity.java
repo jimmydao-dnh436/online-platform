@@ -16,7 +16,10 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 
-/** Table {@code enrolments}. One row per (user, course), never deleted: leaving sets DROPPED (OQ-05). */
+/**
+ * Table {@code enrolments}. One row per (user, course), never deleted: leaving sets DROPPED (OQ-05).
+ * The progress percentage is derived from {@code lesson_progress} when read, so it is not a column (BR-LRN-01).
+ */
 @Entity
 @Table(name = "enrolments",
         uniqueConstraints = @UniqueConstraint(name = "uk_enrolments_user_course", columnNames = { "user_id", "course_id" }),
@@ -40,15 +43,6 @@ public class EnrolmentEntity {
     @Column(name = "status", nullable = false, length = 16)
     private EnrolmentStatus status;
 
-    @Column(name = "progress_percent", nullable = false)
-    private int progressPercent;
-
-    @Column(name = "completed_lessons", nullable = false)
-    private int completedLessons;
-
-    @Column(name = "total_lessons", nullable = false)
-    private int totalLessons;
-
     @Column(name = "last_lesson_id")
     private UUID lastLessonId;
 
@@ -61,9 +55,6 @@ public class EnrolmentEntity {
     @Column(name = "completed_at")
     private Instant completedAt;
 
-    @Column(name = "left_at")
-    private Instant leftAt;
-
     /** Optimistic locking; {@code null} until the first insert, which also tells Spring Data the row is new. */
     @Version
     @Column(name = "version", nullable = false)
@@ -73,33 +64,30 @@ public class EnrolmentEntity {
         // JPA
     }
 
-    public static EnrolmentEntity enrol(UUID userId, UUID courseId, int totalLessons, Instant now) {
+    public static EnrolmentEntity enrol(UUID userId, UUID courseId, Instant now) {
         EnrolmentEntity e = new EnrolmentEntity();
         e.id = UUID.randomUUID();
         e.userId = Objects.requireNonNull(userId);
         e.courseId = Objects.requireNonNull(courseId);
         e.status = EnrolmentStatus.ACTIVE;
-        e.totalLessons = totalLessons;
         e.enrolledAt = now;
         return e;
     }
 
-    /** FR-LRN-02: leave the course; progress is kept (OQ-05). */
-    public void leave(Instant now) {
+    /** FR-LRN-02: leave the course; the lesson progress is kept (OQ-05). */
+    public void leave() {
         if (status == EnrolmentStatus.DROPPED) {
             throw new IllegalStateException("already left");
         }
         status = EnrolmentStatus.DROPPED;
-        leftAt = now;
     }
 
-    /** Enrol again after leaving; the caller recalculates progress afterwards. */
+    /** Enrol again after leaving; the caller checks completion afterwards. */
     public void reEnrol(Instant now) {
         if (status != EnrolmentStatus.DROPPED) {
             throw new IllegalStateException("only a dropped enrolment can be re-activated");
         }
         status = EnrolmentStatus.ACTIVE;
-        leftAt = null;
         completedAt = null;
         enrolledAt = now;
     }
@@ -113,15 +101,12 @@ public class EnrolmentEntity {
     }
 
     /**
-     * BR-LRN-01 progress and FR-LRN-10 completion.
+     * FR-LRN-10: the course is completed when every lesson is. Lessons added later do not revert it.
      *
      * @return {@code true} when this call completed the course
      */
-    public boolean applyProgress(int completed, int total, Instant now) {
-        completedLessons = completed;
-        totalLessons = total;
-        progressPercent = ProgressMath.percent(completed, total);
-        if (status == EnrolmentStatus.ACTIVE && total > 0 && completed >= total) {
+    public boolean completeIfFinished(int completedLessons, int totalLessons, Instant now) {
+        if (status == EnrolmentStatus.ACTIVE && totalLessons > 0 && completedLessons >= totalLessons) {
             status = EnrolmentStatus.COMPLETED;
             completedAt = now;
             return true;
@@ -150,18 +135,6 @@ public class EnrolmentEntity {
         return status;
     }
 
-    public int getProgressPercent() {
-        return progressPercent;
-    }
-
-    public int getCompletedLessons() {
-        return completedLessons;
-    }
-
-    public int getTotalLessons() {
-        return totalLessons;
-    }
-
     public UUID getLastLessonId() {
         return lastLessonId;
     }
@@ -176,9 +149,5 @@ public class EnrolmentEntity {
 
     public Instant getCompletedAt() {
         return completedAt;
-    }
-
-    public Instant getLeftAt() {
-        return leftAt;
     }
 }

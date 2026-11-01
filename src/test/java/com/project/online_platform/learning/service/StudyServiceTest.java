@@ -26,7 +26,7 @@ class StudyServiceTest {
     private StudyService study(boolean sequential) {
         LearningSettings settings = new LearningSettings(sequential, 90);
         LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
-        new EnrolmentService(s.enrolments, loader, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
+        new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
         return new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
     }
 
@@ -70,6 +70,23 @@ class StudyServiceTest {
         var res = study.savePosition(s.learner, s.course, s.l3Document, new SavePositionRequest(null, 92, null),
                 PositionMode.LATEST);
         assertEquals(LessonState.COMPLETED, res.state());
+    }
+
+    @Test
+    void slidesAreReadToNinetyPercentLikeADocument() {
+        UUID slides = UUID.randomUUID();
+        var withSlides = new java.util.ArrayList<>(s.lessons);
+        withSlides.add(new com.project.online_platform.course.LessonRef(slides, s.course, s.chapter2, "Going further",
+                2, 3, "Slides", "SLIDES", null));
+        org.mockito.Mockito.when(s.courseApi.findOrderedLessons(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(withSlides);
+        StudyService study = study(false);
+        var before = study.savePosition(s.learner, s.course, slides, new SavePositionRequest(null, 50, null),
+                PositionMode.LATEST);
+        assertEquals(LessonState.IN_PROGRESS, before.state());
+        var after = study.savePosition(s.learner, s.course, slides, new SavePositionRequest(null, 92, null),
+                PositionMode.LATEST);
+        assertEquals(LessonState.COMPLETED, after.state());
     }
 
     @Test

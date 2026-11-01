@@ -11,9 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.project.online_platform.admin.dto.AdminCourseResponse;
 import com.project.online_platform.admin.dto.ChangeCourseVisibilityRequest;
 import com.project.online_platform.admin.service.CourseModerationService;
-import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.shared.security.CurrentUserProvider;
 import com.project.online_platform.shared.web.Pages;
 
@@ -38,19 +38,19 @@ public class AdminCourseModerationController {
 
     /** 4. List and search all courses (FR-ADM-03). */
     @GetMapping
-    public PagedModel<CourseRef> search(@RequestParam(required = false) String q,
-            @RequestParam(required = false) String visibility, @RequestParam(required = false) Integer page,
+    public PagedModel<AdminCourseResponse> search(@RequestParam(required = false) String q,
+            @RequestParam(required = false) String status, @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size, HttpServletRequest request) {
         currentUser.requireAdmin(request);
-        return new PagedModel<>(service.search(q, visibility, Pages.of(page, size)));
+        return new PagedModel<>(service.search(q, status, Pages.of(page, size)).map(AdminCourseResponse::from));
     }
 
     /** 5. Hide or restore (FR-ADM-04). */
     @PatchMapping("/{courseId}/visibility")
-    public CourseRef changeVisibility(@PathVariable UUID courseId,
+    public AdminCourseResponse changeVisibility(@PathVariable UUID courseId,
             @Valid @RequestBody ChangeCourseVisibilityRequest body, HttpServletRequest request) {
         currentUser.requireAdmin(request);
-        return service.changeVisibility(currentUser.requireUserId(request), courseId, body.visibility(),
-                body.reason());
+        return AdminCourseResponse.from(service.changeVisibility(currentUser.requireUserId(request), courseId,
+                body.visibility(), body.reason()));
     }
 }

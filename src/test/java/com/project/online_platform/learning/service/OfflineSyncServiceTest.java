@@ -1,6 +1,7 @@
 package com.project.online_platform.learning.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
@@ -30,17 +31,17 @@ class OfflineSyncServiceTest {
     void setUp() {
         LearningSettings settings = new LearningSettings(true, 90); // strict order makes the ordering visible
         LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
-        new EnrolmentService(s.enrolments, loader, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
+        new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
         study = new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
         sync = new OfflineSyncService(study, s.syncOperations, s.clock);
     }
 
     private SyncOperation position(UUID id, UUID lesson, Integer sec, Integer pct, Instant at) {
-        return new SyncOperation(id, SyncOperationType.SAVE_POSITION, s.course, lesson, sec, pct, at);
+        return new SyncOperation(id, SyncOperationType.SAVE_POSITION.name(), s.course, lesson, sec, pct, at);
     }
 
     private SyncOperation complete(UUID id, UUID lesson, Instant at) {
-        return new SyncOperation(id, SyncOperationType.COMPLETE_LESSON, s.course, lesson, null, null, at);
+        return new SyncOperation(id, SyncOperationType.COMPLETE_LESSON.name(), s.course, lesson, null, null, at);
     }
 
     private static List<Status> statuses(List<Result> results) {
@@ -83,6 +84,35 @@ class OfflineSyncServiceTest {
                 position(UUID.randomUUID(), s.l1Video, 50, null, NOW.minusSeconds(20))));
         assertEquals(List.of(Status.REJECTED, Status.APPLIED), statuses(res.results()));
         assertEquals("LESSON_LOCKED", res.results().get(0).code());
+    }
+
+    @Test
+    void aResentOperationRepeatsItsFirstOutcome() {
+        UUID locked = UUID.randomUUID();
+        sync.sync(s.learner, List.of(complete(locked, s.l4Text, NOW.minusSeconds(30)))); // rejected: LESSON_LOCKED
+        Result again = sync.sync(s.learner, List.of(complete(locked, s.l4Text, NOW.minusSeconds(30)))).results().get(0);
+        assertEquals(Status.DUPLICATE, again.status());
+        assertEquals(Status.REJECTED, again.previousStatus());
+        assertEquals("LESSON_LOCKED", again.code());
+
+        UUID done = UUID.randomUUID();
+        sync.sync(s.learner, List.of(position(done, s.l1Video, 100, null, NOW)));
+        assertEquals(Status.APPLIED,
+                sync.sync(s.learner, List.of(position(done, s.l1Video, 100, null, NOW))).results().get(0).previousStatus());
+    }
+
+    @Test
+    void anInvalidOperationIsRejectedAloneAndNotStored() {
+        UUID bad = UUID.randomUUID();
+        var res = sync.sync(s.learner, List.of(
+                position(bad, s.l1Video, null, null, NOW.minusSeconds(20)),   // no position at all
+                position(UUID.randomUUID(), s.l1Video, 50, null, NOW.minusSeconds(10))));
+        assertEquals(List.of(Status.REJECTED, Status.APPLIED), statuses(res.results()));
+        assertEquals("VALIDATION_ERROR", res.results().get(0).code());
+        assertFalse(s.syncRows.containsKey(bad), "an invalid operation is checked again when it is sent again");
+        assertEquals("VALIDATION_ERROR", sync.sync(s.learner,
+                List.of(new SyncOperation(UUID.randomUUID(), "DELETE_EVERYTHING", s.course, s.l1Video, null, null, NOW)))
+                .results().get(0).code());
     }
 
     @Test

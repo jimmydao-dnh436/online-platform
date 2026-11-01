@@ -18,7 +18,8 @@ public record UserAccountView(
         String status,
         Instant createdAt) {
 
-    public boolean isAdmin() {
+    /** Not a bean getter on purpose: it must not appear as an {@code admin} field in the JSON. */
+    public boolean hasAdminRole() {
         return "ADMIN".equals(platformRole);
     }
 }

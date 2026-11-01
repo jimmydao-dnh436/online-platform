@@ -23,8 +23,8 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "audit_entries", indexes = {
         @Index(name = "idx_audit_entries_occurred_at", columnList = "occurred_at"),
-        @Index(name = "idx_audit_entries_actor", columnList = "actor_id"),
-        @Index(name = "idx_audit_entries_target", columnList = "target_type, target_id")
+        @Index(name = "idx_audit_entries_action", columnList = "action, occurred_at"),
+        @Index(name = "idx_audit_entries_target", columnList = "target_id, occurred_at")
 })
 public class AuditEntryEntity {
 
@@ -32,24 +32,24 @@ public class AuditEntryEntity {
     @Column(name = "id", nullable = false)
     private UUID id;
 
-    @Column(name = "actor_id")
+    @Column(name = "actor_id", nullable = false)
     private UUID actorId;
 
-    @Column(name = "action", nullable = false, length = 64)
+    @Column(name = "action", nullable = false, length = 32)
     private String action;
 
-    @Column(name = "target_type", nullable = false, length = 32)
+    @Column(name = "target_type", nullable = false, length = 16)
     private String targetType;
 
-    @Column(name = "target_id", nullable = false, length = 64)
-    private String targetId;
+    @Column(name = "target_id", nullable = false)
+    private UUID targetId;
 
     @Column(name = "reason", length = 500)
     private String reason;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "audit_entry_details", joinColumns = @JoinColumn(name = "audit_entry_id"))
-    @MapKeyColumn(name = "detail_key", length = 64)
+    @MapKeyColumn(name = "detail_key", length = 32)
     @Column(name = "detail_value", length = 500)
     private Map<String, String> details = new LinkedHashMap<>();
 
@@ -60,7 +60,7 @@ public class AuditEntryEntity {
         // JPA
     }
 
-    public AuditEntryEntity(UUID actorId, String action, String targetType, String targetId, String reason,
+    public AuditEntryEntity(UUID actorId, String action, String targetType, UUID targetId, String reason,
             Map<String, String> details, Instant occurredAt) {
         this.id = UUID.randomUUID();
         this.actorId = actorId;
@@ -88,7 +88,7 @@ public class AuditEntryEntity {
         return targetType;
     }
 
-    public String getTargetId() {
+    public UUID getTargetId() {
         return targetId;
     }
 

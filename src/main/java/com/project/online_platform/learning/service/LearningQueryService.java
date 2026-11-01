@@ -5,9 +5,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -16,14 +17,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.learning.CourseEnrolmentStats;
+import com.project.online_platform.learning.EnrolmentProgress;
 import com.project.online_platform.learning.EnrolmentStatus;
 import com.project.online_platform.learning.EnrolmentSummary;
 import com.project.online_platform.learning.LearningApi;
-import com.project.online_platform.learning.LessonProgressSummary;
 import com.project.online_platform.learning.PlatformEnrolmentStats;
 import com.project.online_platform.learning.entity.EnrolmentEntity;
 import com.project.online_platform.learning.repository.EnrolmentRepository;
-import com.project.online_platform.learning.repository.LessonProgressRepository;
 
 /** Implementation of {@link LearningApi} for other modules. */
 @Service
@@ -31,11 +31,11 @@ import com.project.online_platform.learning.repository.LessonProgressRepository;
 public class LearningQueryService implements LearningApi {
 
     private final EnrolmentRepository enrolments;
-    private final LessonProgressRepository progress;
+    private final EnrolmentProgressCalculator progressCalculator;
 
-    public LearningQueryService(EnrolmentRepository enrolments, LessonProgressRepository progress) {
+    public LearningQueryService(EnrolmentRepository enrolments, EnrolmentProgressCalculator progressCalculator) {
         this.enrolments = enrolments;
-        this.progress = progress;
+        this.progressCalculator = progressCalculator;
     }
 
     @Override
@@ -44,102 +44,57 @@ public class LearningQueryService implements LearningApi {
     }
 
     @Override
-    public Optional<EnrolmentSummary> findEnrolment(UUID userId, UUID courseId) {
-        return enrolments.findByUserIdAndCourseId(userId, courseId).map(LearningQueryService::toSummary);
-    }
-
-    @Override
-    public List<EnrolmentSummary> findUserEnrolments(UUID userId) {
-        return enrolments.findByUserIdOrderByEnrolledAtDesc(userId).stream().map(LearningQueryService::toSummary)
-                .toList();
-    }
-
-    @Override
     public Page<EnrolmentSummary> findCourseEnrolments(UUID courseId, EnrolmentStatus status, Pageable pageable) {
         Page<EnrolmentEntity> page = status == null ? enrolments.findByCourse(courseId, pageable)
                 : enrolments.findByCourseAndStatus(courseId, status, pageable);
-        return page.map(LearningQueryService::toSummary);
+        Map<UUID, EnrolmentProgress> progress = progressCalculator.of(page.getContent());
+        return page.map(e -> toSummary(e, progress.get(e.getId())));
     }
 
     @Override
-    public List<LessonProgressSummary> findLessonProgress(UUID enrolmentId) {
-        return progress.findByEnrolmentId(enrolmentId).stream()
-                .map(p -> new LessonProgressSummary(p.getLessonId(), p.getStatus().name(), p.getFurthestSeconds(),
-                        p.getCompletedAt(), p.getUpdatedAt()))
-                .toList();
-    }
-
-    @Override
-    public CourseEnrolmentStats courseStats(UUID courseId) {
-        List<CourseEnrolmentStats> stats = aggregate(enrolments.countByStatusForCourse(courseId));
-        return stats.isEmpty() ? new CourseEnrolmentStats(courseId, 0, 0, 0, 0, 0) : stats.get(0);
+    public PlatformEnrolmentStats platformStats(Instant now) {
+        Instant since = now.minus(Duration.ofDays(30));
+        return new PlatformEnrolmentStats(enrolments.count(),
+                enrolments.countEnrolledBetween(since, now),
+                enrolments.countCompletedBetween(since, now),
+                enrolments.countActiveLearnersSince(now.minus(Duration.ofDays(7))));
     }
 
     @Override
     public List<CourseEnrolmentStats> allCourseStats() {
-        return aggregate(enrolments.countByStatusForAllCourses());
-    }
-
-    @Override
-    public Map<UUID, Long> lessonCompletionCounts(UUID courseId) {
-        Map<UUID, Long> counts = new HashMap<>();
-        for (Object[] row : progress.countCompletionsByLesson(courseId)) {
-            counts.put((UUID) row[0], ((Number) row[1]).longValue());
+        List<Object[]> rows = enrolments.countByStatusForAllCourses();
+        Set<UUID> courseIds = new LinkedHashSet<>();
+        rows.forEach(row -> courseIds.add((UUID) row[0]));
+        Map<UUID, Integer> averageProgress = new HashMap<>();
+        for (UUID courseId : courseIds) {
+            List<EnrolmentEntity> open = enrolments.findByCourseIdAndStatusNot(courseId, EnrolmentStatus.DROPPED);
+            double mean = progressCalculator.of(open).values().stream().mapToInt(EnrolmentProgress::percent).average()
+                    .orElse(0);
+            averageProgress.put(courseId, (int) Math.round(mean));
         }
-        return counts;
+        return aggregate(rows, averageProgress);
     }
 
-    @Override
-    public PlatformEnrolmentStats platformStats(Instant from, Instant to) {
-        return new PlatformEnrolmentStats(enrolments.count(),
-                enrolments.findEnrolledAtBetween(from, to).size(),
-                enrolments.findCompletedAtBetween(from, to).size(),
-                enrolments.countActiveLearnersSince(to.minus(Duration.ofDays(7))));
-    }
-
-    @Override
-    public List<Instant> enrolmentTimes(Instant from, Instant to) {
-        return enrolments.findEnrolledAtBetween(from, to);
-    }
-
-    @Override
-    public List<Instant> completionTimes(Instant from, Instant to) {
-        return enrolments.findCompletedAtBetween(from, to);
-    }
-
-    /** Rows [courseId, status, count, avg progress] -> one record per course (average over ACTIVE + COMPLETED). */
-    static List<CourseEnrolmentStats> aggregate(List<Object[]> rows) {
+    /** Rows [courseId, status, count] and the average progress per course -> one record per course. */
+    static List<CourseEnrolmentStats> aggregate(List<Object[]> rows, Map<UUID, Integer> averageProgress) {
         Map<UUID, long[]> counts = new LinkedHashMap<>(); // active, completed, dropped
-        Map<UUID, double[]> progressSum = new HashMap<>(); // weighted sum, n
         for (Object[] row : rows) {
-            UUID courseId = (UUID) row[0];
-            EnrolmentStatus status = (EnrolmentStatus) row[1];
+            long[] c = counts.computeIfAbsent((UUID) row[0], k -> new long[3]);
             long n = ((Number) row[2]).longValue();
-            double avg = row[3] == null ? 0 : ((Number) row[3]).doubleValue();
-            long[] c = counts.computeIfAbsent(courseId, k -> new long[3]);
-            switch (status) {
+            switch ((EnrolmentStatus) row[1]) {
                 case ACTIVE -> c[0] += n;
                 case COMPLETED -> c[1] += n;
                 case DROPPED -> c[2] += n;
             }
-            if (status != EnrolmentStatus.DROPPED) {
-                double[] s = progressSum.computeIfAbsent(courseId, k -> new double[2]);
-                s[0] += avg * n;
-                s[1] += n;
-            }
         }
         List<CourseEnrolmentStats> result = new ArrayList<>();
-        counts.forEach((courseId, c) -> {
-            double[] s = progressSum.getOrDefault(courseId, new double[2]);
-            int avgProgress = s[1] == 0 ? 0 : (int) Math.round(s[0] / s[1]);
-            result.add(new CourseEnrolmentStats(courseId, c[0] + c[1] + c[2], c[0], c[1], c[2], avgProgress));
-        });
+        counts.forEach((courseId, c) -> result.add(new CourseEnrolmentStats(courseId, c[0] + c[1] + c[2], c[0], c[1],
+                c[2], averageProgress.getOrDefault(courseId, 0))));
         return result;
     }
 
-    private static EnrolmentSummary toSummary(EnrolmentEntity e) {
-        return new EnrolmentSummary(e.getId(), e.getUserId(), e.getCourseId(), e.getStatus(), e.getProgressPercent(),
-                e.getCompletedLessons(), e.getTotalLessons(), e.getEnrolledAt(), e.getCompletedAt(),
-                e.getLastAccessedAt());
+    private static EnrolmentSummary toSummary(EnrolmentEntity e, EnrolmentProgress p) {
+        return new EnrolmentSummary(e.getId(), e.getUserId(), e.getCourseId(), e.getStatus(), p.percent(),
+                p.completedLessons(), p.totalLessons(), e.getEnrolledAt(), e.getLastAccessedAt(), e.getCompletedAt());
     }
 }

@@ -21,7 +21,7 @@ class EnrolmentServiceTest {
     private final LearningTestStore s = new LearningTestStore();
     private final LearningSettings settings = new LearningSettings(false, 90);
     private final LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
-    private final EnrolmentService service = new EnrolmentService(s.enrolments, loader, s.courseApi, s.publisher, s.clock);
+    private final EnrolmentService service = new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock);
     private final StudyService study = new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
 
     private static void assertCode(String code, Executable call) {

@@ -6,15 +6,14 @@ import java.util.UUID;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 
 /**
- * Table {@code lesson_progress}. Position rules:
+ * Table {@code lesson_progress}. A lesson is completed exactly when {@code completed_at} is set, so there is no
+ * separate status column. Position rules:
  * <ul>
  * <li>online (UC-LRN-04): the newest position by time is kept, so a learner who rewinds resumes there;</li>
  * <li>offline synchronisation (UC-OFF-06, BR-OFF-02): the furthest position wins;</li>
@@ -37,10 +36,6 @@ public class LessonProgressEntity {
     @Column(name = "lesson_id", nullable = false)
     private UUID lessonId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 16)
-    private LessonProgressStatus status;
-
     @Column(name = "position_seconds")
     private Integer positionSeconds;
 
@@ -59,9 +54,6 @@ public class LessonProgressEntity {
     @Column(name = "completed_at")
     private Instant completedAt;
 
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
-
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -70,13 +62,11 @@ public class LessonProgressEntity {
         // JPA
     }
 
-    public static LessonProgressEntity start(UUID enrolmentId, UUID lessonId, Instant now) {
+    public static LessonProgressEntity start(UUID enrolmentId, UUID lessonId) {
         LessonProgressEntity p = new LessonProgressEntity();
         p.id = UUID.randomUUID();
         p.enrolmentId = Objects.requireNonNull(enrolmentId);
         p.lessonId = Objects.requireNonNull(lessonId);
-        p.status = LessonProgressStatus.IN_PROGRESS;
-        p.updatedAt = now;
         return p;
     }
 
@@ -85,9 +75,8 @@ public class LessonProgressEntity {
      *
      * @return {@code false} when the update is older than the stored one and was ignored
      */
-    public boolean applyLatest(Integer seconds, Integer percent, Instant recordedAt, Instant now) {
+    public boolean applyLatest(Integer seconds, Integer percent, Instant recordedAt) {
         growFurthest(seconds, percent);
-        updatedAt = now;
         if (positionRecordedAt != null && recordedAt.isBefore(positionRecordedAt)) {
             return false;
         }
@@ -100,9 +89,8 @@ public class LessonProgressEntity {
      *
      * @return {@code false} when the stored position is already further and nothing changed
      */
-    public boolean applyFurthest(Integer seconds, Integer percent, Instant recordedAt, Instant now) {
+    public boolean applyFurthest(Integer seconds, Integer percent, Instant recordedAt) {
         growFurthest(seconds, percent);
-        updatedAt = now;
         boolean further = (seconds != null && (positionSeconds == null || seconds > positionSeconds))
                 || (percent != null && (positionPercent == null || percent > positionPercent));
         if (!further) {
@@ -115,17 +103,20 @@ public class LessonProgressEntity {
 
     /** @return {@code true} if this call completed the lesson, {@code false} if it already was. */
     public boolean markCompleted(Instant at) {
-        if (status == LessonProgressStatus.COMPLETED) {
+        if (completedAt != null) {
             return false;
         }
-        status = LessonProgressStatus.COMPLETED;
         completedAt = at;
-        updatedAt = at;
         return true;
     }
 
     public boolean isCompleted() {
-        return status == LessonProgressStatus.COMPLETED;
+        return completedAt != null;
+    }
+
+    /** IN_PROGRESS or COMPLETED, derived from {@code completed_at}; a lesson never opened has no row. */
+    public LessonProgressStatus getStatus() {
+        return isCompleted() ? LessonProgressStatus.COMPLETED : LessonProgressStatus.IN_PROGRESS;
     }
 
     private void growFurthest(Integer seconds, Integer percent) {
@@ -159,10 +150,6 @@ public class LessonProgressEntity {
         return lessonId;
     }
 
-    public LessonProgressStatus getStatus() {
-        return status;
-    }
-
     public Integer getPositionSeconds() {
         return positionSeconds;
     }
@@ -181,9 +168,5 @@ public class LessonProgressEntity {
 
     public Instant getCompletedAt() {
         return completedAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
     }
 }

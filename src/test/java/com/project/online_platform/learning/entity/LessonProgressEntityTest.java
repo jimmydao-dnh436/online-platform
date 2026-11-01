@@ -15,14 +15,14 @@ class LessonProgressEntityTest {
     private static final Instant T0 = Instant.parse("2026-10-18T08:00:00Z");
 
     private static LessonProgressEntity fresh() {
-        return LessonProgressEntity.start(UUID.randomUUID(), UUID.randomUUID(), T0);
+        return LessonProgressEntity.start(UUID.randomUUID(), UUID.randomUUID());
     }
 
     @Test
     void onlineNewestWinsSoRewindIsKept() {
         LessonProgressEntity p = fresh();
-        assertTrue(p.applyLatest(300, null, T0.plusSeconds(10), T0));
-        assertTrue(p.applyLatest(120, null, T0.plusSeconds(20), T0));
+        assertTrue(p.applyLatest(300, null, T0.plusSeconds(10)));
+        assertTrue(p.applyLatest(120, null, T0.plusSeconds(20)));
         assertEquals(120, p.getPositionSeconds());
         assertEquals(300, p.getFurthestSeconds());
     }
@@ -30,8 +30,8 @@ class LessonProgressEntityTest {
     @Test
     void onlineOlderUpdateIsIgnored() {
         LessonProgressEntity p = fresh();
-        p.applyLatest(200, null, T0.plusSeconds(60), T0);
-        assertFalse(p.applyLatest(500, null, T0.plusSeconds(30), T0));
+        p.applyLatest(200, null, T0.plusSeconds(60));
+        assertFalse(p.applyLatest(500, null, T0.plusSeconds(30)));
         assertEquals(200, p.getPositionSeconds());
         assertEquals(500, p.getFurthestSeconds(), "the learner did reach 500 s");
     }
@@ -39,10 +39,10 @@ class LessonProgressEntityTest {
     @Test
     void offlineFurthestPositionWins() {
         LessonProgressEntity p = fresh();
-        p.applyLatest(400, null, T0.plusSeconds(60), T0);
-        assertFalse(p.applyFurthest(100, null, T0.plusSeconds(90), T0));
+        p.applyLatest(400, null, T0.plusSeconds(60));
+        assertFalse(p.applyFurthest(100, null, T0.plusSeconds(90)));
         assertEquals(400, p.getPositionSeconds());
-        assertTrue(p.applyFurthest(450, null, T0.plusSeconds(10), T0));
+        assertTrue(p.applyFurthest(450, null, T0.plusSeconds(10)));
         assertEquals(450, p.getPositionSeconds());
     }
 
@@ -52,7 +52,7 @@ class LessonProgressEntityTest {
         assertTrue(p.markCompleted(T0.plusSeconds(5)));
         assertFalse(p.markCompleted(T0.plusSeconds(9)));
         assertEquals(T0.plusSeconds(5), p.getCompletedAt());
-        p.applyLatest(null, 10, T0.plusSeconds(20), T0);
+        p.applyLatest(null, 10, T0.plusSeconds(20));
         assertTrue(p.isCompleted());
     }
 }

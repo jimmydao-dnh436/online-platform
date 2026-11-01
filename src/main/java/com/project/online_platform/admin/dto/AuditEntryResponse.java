@@ -12,7 +12,7 @@ public record AuditEntryResponse(
         UUID actorId,
         String action,
         String targetType,
-        String targetId,
+        UUID targetId,
         String reason,
         Map<String, String> details) {
 

@@ -7,7 +7,7 @@ import java.util.UUID;
  *
  * @param chapterPosition order of the chapter in the course (1-based)
  * @param lessonPosition  order of the lesson in its chapter (1-based)
- * @param type            VIDEO, DOCUMENT or TEXT
+ * @param type            VIDEO, DOCUMENT, SLIDES or TEXT
  * @param durationSeconds video length; {@code null} for other types
  */
 public record LessonRef(
@@ -27,5 +27,9 @@ public record LessonRef(
 
     public boolean isDocument() {
         return "DOCUMENT".equals(type);
+    }
+
+    public boolean isSlides() {
+        return "SLIDES".equals(type);
     }
 }

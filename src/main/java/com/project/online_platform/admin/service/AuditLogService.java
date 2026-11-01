@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.project.online_platform.admin.dto.AuditEntryResponse;
 import com.project.online_platform.admin.dto.AuditFilter;
 import com.project.online_platform.admin.entity.AuditEntryEntity;
+import com.project.online_platform.admin.exception.AdminErrors;
 import com.project.online_platform.admin.repository.AuditEntryRepository;
 import com.project.online_platform.shared.AuditEvent;
 
@@ -25,6 +26,10 @@ import jakarta.persistence.criteria.Predicate;
 /** UC-ADM-05 Record and view audit log (FR-ADM-09, FR-ADM-10). */
 @Service
 public class AuditLogService {
+
+    /** The six values of AuditAction (admin-api.md, section 5). */
+    static final List<String> ACTIONS = List.of("ACCOUNT_LOCKED", "ACCOUNT_UNLOCKED", "COURSE_HIDDEN",
+            "COURSE_RESTORED", "REPORT_RESOLVED", "REPORT_DISMISSED");
 
     private final AuditEntryRepository repository;
     private final Clock clock;
@@ -36,7 +41,7 @@ public class AuditLogService {
 
     /** Called by the admin services inside their own transaction, so the action and its entry commit together. */
     @Transactional
-    public void record(UUID actorId, String action, String targetType, String targetId, String reason,
+    public void record(UUID actorId, String action, String targetType, UUID targetId, String reason,
             Map<String, String> details) {
         repository.save(new AuditEntryEntity(actorId, action, targetType, targetId, blankToNull(reason), details,
                 clock.instant()));
@@ -45,13 +50,17 @@ public class AuditLogService {
     /** Entries published by other modules as {@link AuditEvent}. */
     @Transactional
     public void record(AuditEvent event) {
-        repository.save(new AuditEntryEntity(event.actorId(), event.action(), event.targetType(), event.targetId(),
-                blankToNull(event.reason()), event.details(), event.occurredAt()));
+        repository.save(new AuditEntryEntity(event.actorId(), event.action(), event.targetType(),
+                UUID.fromString(event.targetId()), blankToNull(event.reason()), event.details(), event.occurredAt()));
     }
 
     /** Newest first. */
     @Transactional(readOnly = true)
     public Page<AuditEntryResponse> search(AuditFilter filter, Pageable pageable) {
+        if (filter.action() != null && !filter.action().isBlank()
+                && !ACTIONS.contains(filter.action().trim().toUpperCase())) {
+            throw AdminErrors.invalidFilter("action", "must be one of " + String.join(", ", ACTIONS));
+        }
         Pageable newestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("occurredAt"), Sort.Order.desc("id")));
         return repository.findAll(toSpec(filter), newestFirst).map(AuditEntryResponse::from);
@@ -60,23 +69,11 @@ public class AuditLogService {
     static Specification<AuditEntryEntity> toSpec(AuditFilter f) {
         return (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
-            if (f.actorId() != null) {
-                ps.add(cb.equal(root.get("actorId"), f.actorId()));
-            }
             if (f.action() != null && !f.action().isBlank()) {
                 ps.add(cb.equal(root.get("action"), f.action().trim().toUpperCase()));
             }
-            if (f.targetType() != null && !f.targetType().isBlank()) {
-                ps.add(cb.equal(root.get("targetType"), f.targetType().trim().toUpperCase()));
-            }
-            if (f.targetId() != null && !f.targetId().isBlank()) {
-                ps.add(cb.equal(root.get("targetId"), f.targetId().trim()));
-            }
-            if (f.from() != null) {
-                ps.add(cb.greaterThanOrEqualTo(root.get("occurredAt"), f.from()));
-            }
-            if (f.to() != null) {
-                ps.add(cb.lessThan(root.get("occurredAt"), f.to()));
+            if (f.targetId() != null) {
+                ps.add(cb.equal(root.get("targetId"), f.targetId()));
             }
             return cb.and(ps.toArray(Predicate[]::new));
         };

@@ -3,6 +3,7 @@ package com.project.online_platform.learning.dto.response;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.project.online_platform.learning.EnrolmentProgress;
 import com.project.online_platform.learning.EnrolmentStatus;
 import com.project.online_platform.learning.entity.EnrolmentEntity;
 
@@ -18,9 +19,9 @@ public record EnrolmentResponse(
         UUID lastLessonId,
         Instant lastAccessedAt) {
 
-    public static EnrolmentResponse from(EnrolmentEntity e) {
-        return new EnrolmentResponse(e.getId(), e.getCourseId(), e.getStatus(), e.getProgressPercent(),
-                e.getCompletedLessons(), e.getTotalLessons(), e.getEnrolledAt(), e.getCompletedAt(),
+    public static EnrolmentResponse from(EnrolmentEntity e, EnrolmentProgress progress) {
+        return new EnrolmentResponse(e.getId(), e.getCourseId(), e.getStatus(), progress.percent(),
+                progress.completedLessons(), progress.totalLessons(), e.getEnrolledAt(), e.getCompletedAt(),
                 e.getLastLessonId(), e.getLastAccessedAt());
     }
 }

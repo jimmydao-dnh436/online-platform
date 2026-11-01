@@ -66,7 +66,6 @@ class CourseModerationServiceTest {
     @Test
     void forbiddenChanges() {
         assertCode("INVALID_VISIBILITY_CHANGE", () -> service.changeVisibility(admin, course("DRAFT"), Visibility.PUBLISHED, null));
-        assertCode("INVALID_VISIBILITY_CHANGE", () -> service.changeVisibility(admin, course("ARCHIVED"), Visibility.HIDDEN, null));
         assertCode("COURSE_NOT_FOUND", () -> service.changeVisibility(admin, UUID.randomUUID(), Visibility.HIDDEN, null));
         assertCode("VALIDATION_ERROR", () -> service.search(null, "SECRET", null));
     }

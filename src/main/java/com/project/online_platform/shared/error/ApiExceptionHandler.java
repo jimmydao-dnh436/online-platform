@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -53,8 +54,12 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Malformed request body or parameter", request);
     }
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ProblemDetail handleConcurrentUpdate(OptimisticLockingFailureException ex, HttpServletRequest request) {
+    /**
+     * Two requests changed the same row at once: a stale version, or a unique key taken by the other request
+     * (for example the first progress row of a lesson).
+     */
+    @ExceptionHandler({ OptimisticLockingFailureException.class, DataIntegrityViolationException.class })
+    public ProblemDetail handleConcurrentUpdate(Exception ex, HttpServletRequest request) {
         return problem(HttpStatus.CONFLICT, "CONCURRENT_UPDATE",
                 "The data was changed by another request, please retry", request);
     }

@@ -14,6 +14,14 @@ public record SyncResponse(List<Result> results, List<ProgressResponse> progress
         REJECTED
     }
 
-    public record Result(UUID operationId, Status status, String code) {
+    /**
+     * @param previousStatus only for DUPLICATE: the outcome stored the first time (APPLIED, IGNORED or REJECTED)
+     * @param code           the error code when REJECTED (also repeated by a DUPLICATE of a rejected operation)
+     */
+    public record Result(UUID operationId, Status status, Status previousStatus, String code) {
+
+        public Result(UUID operationId, Status status, String code) {
+            this(operationId, status, null, code);
+        }
     }
 }

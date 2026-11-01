@@ -18,8 +18,6 @@ public interface EnrolmentRepository extends JpaRepository<EnrolmentEntity, UUID
 
     Optional<EnrolmentEntity> findByUserIdAndCourseId(UUID userId, UUID courseId);
 
-    List<EnrolmentEntity> findByUserIdOrderByEnrolledAtDesc(UUID userId);
-
     /** My Courses (FR-LRN-03): most recently studied first; never-opened courses by enrolment time. */
     @Query(value = """
             select e from EnrolmentEntity e
@@ -46,25 +44,18 @@ public interface EnrolmentRepository extends JpaRepository<EnrolmentEntity, UUID
     Page<EnrolmentEntity> findByCourseAndStatus(@Param("courseId") UUID courseId,
             @Param("status") EnrolmentStatus status, Pageable pageable);
 
-    /** Rows [courseId, status, count, avg(progressPercent)]. */
-    @Query("""
-            select e.courseId, e.status, count(e), avg(e.progressPercent)
-            from EnrolmentEntity e where e.courseId = :courseId group by e.courseId, e.status
-            """)
-    List<Object[]> countByStatusForCourse(@Param("courseId") UUID courseId);
+    /** Enrolments that count towards the average progress of a course (everything but DROPPED). */
+    List<EnrolmentEntity> findByCourseIdAndStatusNot(UUID courseId, EnrolmentStatus status);
 
-    /** Rows [courseId, status, count, avg(progressPercent)] for all courses. */
-    @Query("""
-            select e.courseId, e.status, count(e), avg(e.progressPercent)
-            from EnrolmentEntity e group by e.courseId, e.status
-            """)
+    /** Rows [courseId, status, count] for all courses. */
+    @Query("select e.courseId, e.status, count(e) from EnrolmentEntity e group by e.courseId, e.status")
     List<Object[]> countByStatusForAllCourses();
 
-    @Query("select e.enrolledAt from EnrolmentEntity e where e.enrolledAt >= :from and e.enrolledAt < :to")
-    List<Instant> findEnrolledAtBetween(@Param("from") Instant from, @Param("to") Instant to);
+    @Query("select count(e) from EnrolmentEntity e where e.enrolledAt >= :from and e.enrolledAt <= :to")
+    long countEnrolledBetween(@Param("from") Instant from, @Param("to") Instant to);
 
-    @Query("select e.completedAt from EnrolmentEntity e where e.completedAt >= :from and e.completedAt < :to")
-    List<Instant> findCompletedAtBetween(@Param("from") Instant from, @Param("to") Instant to);
+    @Query("select count(e) from EnrolmentEntity e where e.completedAt >= :from and e.completedAt <= :to")
+    long countCompletedBetween(@Param("from") Instant from, @Param("to") Instant to);
 
     @Query("select count(distinct e.userId) from EnrolmentEntity e where e.lastAccessedAt >= :since")
     long countActiveLearnersSince(@Param("since") Instant since);

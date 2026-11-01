@@ -1,5 +1,6 @@
 package com.project.online_platform.learning.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,13 +14,11 @@ public interface LessonProgressRepository extends JpaRepository<LessonProgressEn
 
     List<LessonProgressEntity> findByEnrolmentId(UUID enrolmentId);
 
-    /** Rows [lessonId, number of learners who completed it] for one course. */
+    /** Rows [enrolmentId, lessonId] of every completed lesson of the given enrolments. */
     @Query("""
-            select p.lessonId, count(p)
-            from LessonProgressEntity p, EnrolmentEntity e
-            where p.enrolmentId = e.id and e.courseId = :courseId
-              and p.status = com.project.online_platform.learning.entity.LessonProgressStatus.COMPLETED
-            group by p.lessonId
+            select p.enrolmentId, p.lessonId
+            from LessonProgressEntity p
+            where p.enrolmentId in :enrolmentIds and p.completedAt is not null
             """)
-    List<Object[]> countCompletionsByLesson(@Param("courseId") UUID courseId);
+    List<Object[]> findCompletedLessons(@Param("enrolmentIds") Collection<UUID> enrolmentIds);
 }

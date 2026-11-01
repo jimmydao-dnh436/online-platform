@@ -10,11 +10,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,6 +26,7 @@ import com.project.online_platform.learning.entity.SyncOperationEntity;
 import com.project.online_platform.learning.repository.EnrolmentRepository;
 import com.project.online_platform.learning.repository.LessonProgressRepository;
 import com.project.online_platform.learning.repository.SyncOperationRepository;
+import com.project.online_platform.learning.service.EnrolmentProgressCalculator;
 
 /**
  * Test data and in-memory repositories (Mockito mocks backed by lists).
@@ -56,13 +55,14 @@ public final class LearningTestStore {
 
     public final List<EnrolmentEntity> enrolmentRows = new ArrayList<>();
     public final List<LessonProgressEntity> progressRows = new ArrayList<>();
-    public final Set<UUID> syncRows = new HashSet<>();
+    public final Map<UUID, SyncOperationEntity> syncRows = new HashMap<>();
     public final List<Object> events = new ArrayList<>();
 
     public final EnrolmentRepository enrolments = mock(EnrolmentRepository.class);
     public final LessonProgressRepository progress = mock(LessonProgressRepository.class);
     public final SyncOperationRepository syncOperations = mock(SyncOperationRepository.class);
     public final CourseApi courseApi = mock(CourseApi.class);
+    public final EnrolmentProgressCalculator calculator = new EnrolmentProgressCalculator(progress, courseApi);
     public final ApplicationEventPublisher publisher = events::add;
 
     public LearningTestStore() {
@@ -80,10 +80,17 @@ public final class LearningTestStore {
             }
             return p;
         });
-        when(syncOperations.existsById(any())).thenAnswer(inv -> syncRows.contains(inv.<UUID>getArgument(0)));
+        when(progress.findCompletedLessons(any())).thenAnswer(inv -> {
+            Collection<?> ids = inv.getArgument(0);
+            List<Object[]> rows = new ArrayList<>();
+            progressRows.stream().filter(p -> ids.contains(p.getEnrolmentId()) && p.isCompleted())
+                    .forEach(p -> rows.add(new Object[] { p.getEnrolmentId(), p.getLessonId() }));
+            return rows;
+        });
+        when(syncOperations.findById(any())).thenAnswer(inv -> Optional.ofNullable(syncRows.get(inv.<UUID>getArgument(0))));
         when(syncOperations.save(any())).thenAnswer(inv -> {
             SyncOperationEntity s = inv.getArgument(0);
-            syncRows.add(s.getId());
+            syncRows.put(s.getId(), s);
             return s;
         });
 

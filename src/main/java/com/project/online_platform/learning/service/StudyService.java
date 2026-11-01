@@ -120,10 +120,10 @@ public class StudyService {
             seconds = lesson.durationSeconds();
         }
         LessonProgressEntity p = ctx.progressOf(lessonId)
-                .orElseGet(() -> LessonProgressEntity.start(ctx.enrolment().getId(), lessonId, now));
+                .orElseGet(() -> LessonProgressEntity.start(ctx.enrolment().getId(), lessonId));
         boolean applied = mode == PositionMode.FURTHEST
-                ? p.applyFurthest(seconds, req.positionPercent(), at, now)
-                : p.applyLatest(seconds, req.positionPercent(), at, now);
+                ? p.applyFurthest(seconds, req.positionPercent(), at)
+                : p.applyLatest(seconds, req.positionPercent(), at);
         progressRepository.save(p);
         ctx.enrolment().recordAccess(lessonId, at);
 
@@ -136,14 +136,14 @@ public class StudyService {
                 p.getCompletedAt(), applied, progress(ctx.enrolment(), seq));
     }
 
-    /** FR-LRN-08: idempotent. A video needs the threshold first (BR-LRN-02); documents and text can be marked. */
+    /** FR-LRN-08: idempotent. A video needs the threshold first (BR-LRN-02); documents, slides and text can be marked. */
     public CompleteLessonResponse complete(UUID userId, UUID courseId, UUID lessonId, Instant recordedAt) {
         LearningContext ctx = contextLoader.loadForLearner(userId, courseId);
         LessonRef lesson = requireOpen(ctx, lessonId);
         Instant now = clock.instant();
         Instant at = clampToNow(recordedAt, now);
         LessonProgressEntity p = ctx.progressOf(lessonId)
-                .orElseGet(() -> LessonProgressEntity.start(ctx.enrolment().getId(), lessonId, now));
+                .orElseGet(() -> LessonProgressEntity.start(ctx.enrolment().getId(), lessonId));
         if (lesson.isVideo() && !p.isCompleted() && !reachedThreshold(lesson, p)) {
             throw LearningErrors.thresholdNotMet(settings.completionThresholdPercent());
         }
@@ -185,7 +185,7 @@ public class StudyService {
         if (lesson.isVideo()) {
             return ProgressMath.videoWatched(p.getFurthestSeconds(), lesson.durationSeconds(), threshold);
         }
-        if (lesson.isDocument()) {
+        if (lesson.isDocument() || lesson.isSlides()) { // BR-LRN-02: slides count like a document
             return ProgressMath.documentRead(p.getFurthestPercent(), threshold);
         }
         return false; // TEXT lessons are completed by the learner
@@ -199,9 +199,9 @@ public class StudyService {
         progressRepository.save(p);
         LessonSequence after = ctx.sequence().withCompleted(lesson.lessonId());
         EnrolmentEntity e = ctx.enrolment();
-        boolean courseCompleted = e.applyProgress(after.completedCount(), after.totalCount(), now);
+        boolean courseCompleted = e.completeIfFinished(after.completedCount(), after.totalCount(), now);
         events.publishEvent(new LearningEvents.LessonCompleted(e.getId(), e.getUserId(), e.getCourseId(),
-                lesson.lessonId(), e.getProgressPercent(), at));
+                lesson.lessonId(), ProgressMath.percent(after.completedCount(), after.totalCount()), at));
         if (courseCompleted) {
             events.publishEvent(new LearningEvents.CourseCompleted(e.getId(), e.getUserId(), e.getCourseId(), now));
         }

@@ -10,49 +10,50 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.project.online_platform.learning.EnrolmentProgress;
 import com.project.online_platform.learning.EnrolmentStatus;
 
 class EnrolmentEntityTest {
 
     private static final Instant T0 = Instant.parse("2026-10-18T08:00:00Z");
 
-    private static EnrolmentEntity enrol(int lessons) {
-        return EnrolmentEntity.enrol(UUID.randomUUID(), UUID.randomUUID(), lessons, T0);
+    private static EnrolmentEntity enrol() {
+        return EnrolmentEntity.enrol(UUID.randomUUID(), UUID.randomUUID(), T0);
     }
 
     @Test
     void completesWhenEveryLessonIsDone() {
-        EnrolmentEntity e = enrol(4);
-        assertFalse(e.applyProgress(3, 4, T0));
-        assertEquals(75, e.getProgressPercent());
-        assertTrue(e.applyProgress(4, 4, T0.plusSeconds(1)));
+        EnrolmentEntity e = enrol();
+        assertFalse(e.completeIfFinished(3, 4, T0));
+        assertEquals(75, EnrolmentProgress.of(3, 4).percent());
+        assertTrue(e.completeIfFinished(4, 4, T0.plusSeconds(1)));
         assertEquals(EnrolmentStatus.COMPLETED, e.getStatus());
+        assertEquals(T0.plusSeconds(1), e.getCompletedAt());
     }
 
     @Test
     void lessonsAddedLaterDoNotRevertCompletion() {
-        EnrolmentEntity e = enrol(4);
-        e.applyProgress(4, 4, T0);
-        assertFalse(e.applyProgress(4, 5, T0));
+        EnrolmentEntity e = enrol();
+        e.completeIfFinished(4, 4, T0);
+        assertFalse(e.completeIfFinished(4, 5, T0));
         assertEquals(EnrolmentStatus.COMPLETED, e.getStatus());
-        assertEquals(80, e.getProgressPercent());
+        assertEquals(80, EnrolmentProgress.of(4, 5).percent());
     }
 
     @Test
-    void leavingKeepsProgress() {
-        EnrolmentEntity e = enrol(4);
-        e.applyProgress(2, 4, T0);
-        e.leave(T0.plusSeconds(10));
+    void leavingAndEnrollingAgainMakesTheEnrolmentActive() {
+        EnrolmentEntity e = enrol();
+        e.leave();
         assertFalse(e.grantsAccess());
         e.reEnrol(T0.plusSeconds(20));
         assertEquals(EnrolmentStatus.ACTIVE, e.getStatus());
-        assertNull(e.getLeftAt());
-        assertEquals(2, e.getCompletedLessons());
+        assertNull(e.getCompletedAt());
+        assertEquals(T0.plusSeconds(20), e.getEnrolledAt());
     }
 
     @Test
     void olderAccessDoesNotOverwriteNewer() {
-        EnrolmentEntity e = enrol(4);
+        EnrolmentEntity e = enrol();
         UUID newer = UUID.randomUUID();
         e.recordAccess(newer, T0.plusSeconds(60));
         e.recordAccess(UUID.randomUUID(), T0.plusSeconds(30));

@@ -76,9 +76,26 @@ class UserAdministrationServiceTest {
     }
 
     @Test
+    void protectedAccountsAreAlsoProtectedWhenUnlocking() {
+        assertCode("CANNOT_LOCK_SELF", () -> service.changeStatus(admin, admin, AccountStatus.ACTIVE, null));
+        users.put(otherAdmin, view(otherAdmin, "ADMIN", "LOCKED"));
+        assertCode("CANNOT_LOCK_ADMIN", () -> service.changeStatus(admin, otherAdmin, AccountStatus.ACTIVE, null));
+        assertEquals("LOCKED", users.get(otherAdmin).status());
+        assertEquals(0, t.auditRows.size());
+    }
+
+    @Test
+    void theEventCarriesTheReason() {
+        service.changeStatus(admin, user, AccountStatus.LOCKED, " spam ");
+        var event = (com.project.online_platform.admin.AdminEvents.AccountStatusChanged) t.events.get(0);
+        assertEquals("spam", event.reason());
+        assertEquals("LOCKED", event.newStatus());
+    }
+
+    @Test
     void answers503UntilTheAccountModuleProvidesTheContract() {
         var notReady = new UserAdministrationService(AdminTestSupport.provider(null), t.auditLog, t.events::add,
                 AdminTestSupport.CLOCK);
-        assertCode("FEATURE_NOT_READY", () -> notReady.get(user));
+        assertCode("FEATURE_NOT_READY", () -> notReady.search(null, null, null));
     }
 }

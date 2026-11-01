@@ -40,34 +40,30 @@ public class UserAdministrationService {
                 status == null ? null : status.name(), pageable);
     }
 
-    @Transactional(readOnly = true)
-    public UserAccountView get(UUID userId) {
-        return accounts().findUser(userId).orElseThrow(AdminErrors::userNotFound);
-    }
-
     /**
-     * FR-ADM-02. Idempotent: asking for the current status changes nothing and writes no audit entry.
+     * FR-ADM-02. The status of an Administrator account (or of the caller's own account) is never changed,
+     * whether locking or unlocking. Idempotent: asking for the current status changes nothing and writes no
+     * audit entry.
      * The status change and its audit entry are committed together (NFR-REL-03).
      */
     @Transactional
     public UserAccountView changeStatus(UUID adminId, UUID userId, AccountStatus newStatus, String reason) {
         AccountAdministration accountApi = accounts();
         UserAccountView user = accountApi.findUser(userId).orElseThrow(AdminErrors::userNotFound);
+        if (userId.equals(adminId)) {
+            throw AdminErrors.cannotLockSelf();
+        }
+        if (user.hasAdminRole()) {
+            throw AdminErrors.cannotLockAdmin();
+        }
         if (user.status().equals(newStatus.name())) {
             return user;
         }
-        if (newStatus == AccountStatus.LOCKED) {
-            if (userId.equals(adminId)) {
-                throw AdminErrors.cannotLockSelf();
-            }
-            if (user.isAdmin()) {
-                throw AdminErrors.cannotLockAdmin();
-            }
-        }
         UserAccountView updated = accountApi.changeStatus(userId, newStatus.name());
         auditLog.record(adminId, newStatus == AccountStatus.LOCKED ? "ACCOUNT_LOCKED" : "ACCOUNT_UNLOCKED",
-                "ACCOUNT", userId.toString(), reason, Map.of("before", user.status(), "after", updated.status()));
-        events.publishEvent(new AdminEvents.AccountStatusChanged(userId, updated.status(), adminId, clock.instant()));
+                "ACCOUNT", userId, reason, Map.of("before", user.status(), "after", updated.status()));
+        events.publishEvent(new AdminEvents.AccountStatusChanged(userId, updated.status(), adminId,
+                reason == null || reason.isBlank() ? null : reason.trim(), clock.instant()));
         return updated;
     }
 

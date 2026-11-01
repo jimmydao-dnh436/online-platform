@@ -47,11 +47,6 @@ public final class AdminErrors {
         return new ApiException(HttpStatus.CONFLICT, "REPORT_ALREADY_RESOLVED", "This report is already " + status);
     }
 
-    public static ApiException invalidDateRange(String detail) {
-        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
-                Map.of("errors", Map.of("from", detail)));
-    }
-
     public static ApiException invalidFilter(String field, String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
                 Map.of("errors", Map.of(field, detail)));

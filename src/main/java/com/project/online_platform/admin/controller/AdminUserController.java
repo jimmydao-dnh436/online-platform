@@ -21,7 +21,7 @@ import com.project.online_platform.shared.web.Pages;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** UC-ADM-01 - endpoints 1 to 3 of docs/api/admin-api.md. */
+/** UC-ADM-01 - endpoints 1 and 2 of docs/api/admin-api.md. */
 @RestController
 @RequestMapping("/api/v1/admin/users")
 public class AdminUserController {
@@ -43,14 +43,7 @@ public class AdminUserController {
         return new PagedModel<>(service.search(q, status, Pages.of(page, size)));
     }
 
-    /** 2. One user. */
-    @GetMapping("/{userId}")
-    public UserAccountView get(@PathVariable UUID userId, HttpServletRequest request) {
-        currentUser.requireAdmin(request);
-        return service.get(userId);
-    }
-
-    /** 3. Lock or unlock (FR-ADM-02). */
+    /** 2. Lock or unlock (FR-ADM-02). */
     @PatchMapping("/{userId}/status")
     public UserAccountView changeStatus(@PathVariable UUID userId, @Valid @RequestBody ChangeAccountStatusRequest body,
             HttpServletRequest request) {

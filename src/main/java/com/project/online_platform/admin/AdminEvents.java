@@ -14,6 +14,7 @@ public final class AdminEvents {
     }
 
     /** An administrator locked or unlocked an account. */
-    public record AccountStatusChanged(UUID userId, String newStatus, UUID adminId, Instant occurredAt) {
+    public record AccountStatusChanged(UUID userId, String newStatus, UUID adminId, String reason,
+            Instant occurredAt) {
     }
 }

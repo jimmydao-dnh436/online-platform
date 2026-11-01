@@ -13,6 +13,6 @@ public record EnrolmentSummary(
         int completedLessons,
         int totalLessons,
         Instant enrolledAt,
-        Instant completedAt,
-        Instant lastAccessedAt) {
+        Instant lastAccessedAt,
+        Instant completedAt) {
 }
