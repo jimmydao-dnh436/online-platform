@@ -9,16 +9,20 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Issues short-lived access tokens. Verification is done by the {@code JwtDecoder} bean.
- * Tokens carry no role: authorization decisions are read from the database on each request.
+ * Tokens carry the platform roles of the account in the {@code roles} claim. A role change therefore takes
+ * effect when the user's next token is issued (at most one access-token lifetime later).
  */
 @Component
 public class JwtUtils {
 
     private static final String EMAIL_CLAIM = "email";
+    /** Name of the claim that SecurityConfig maps to Spring authorities (ROLE_USER, ROLE_ADMIN). */
+    public static final String ROLES_CLAIM = "roles";
 
     private final JwtEncoder jwtEncoder;
     private final JwtProperties props;
@@ -36,9 +40,11 @@ public class JwtUtils {
      *
      * @param userId the user id, stored as the {@code sub} claim
      * @param email  the user's email, for display purposes only
+     * @param roles  the platform roles of the account, as plain names such as {@code USER} or {@code ADMIN}
+     *               (plain strings, so this shared package does not depend on the user module)
      * @return the compact serialized JWT
      */
-    public String generateAccessToken(UUID userId, String email) {
+    public String generateAccessToken(UUID userId, String email, List<String> roles) {
         Instant now = Instant.now(clock);
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(props.issuer())
@@ -48,6 +54,7 @@ public class JwtUtils {
                 .issuedAt(now)
                 .expiresAt(now.plus(props.accessTokenTtl()))
                 .claim(EMAIL_CLAIM, email)
+                .claim(ROLES_CLAIM, roles)
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

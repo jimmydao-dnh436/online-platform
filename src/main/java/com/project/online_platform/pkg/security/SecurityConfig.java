@@ -1,16 +1,20 @@
 package com.project.online_platform.pkg.security;
 
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;//Phu
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+
+import com.project.online_platform.pkg.jwtutils.JwtUtils;
 
 /**
  * HTTP security for the whole application: stateless authentication with bearer tokens.
@@ -19,12 +23,6 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
-
-    private final RateLimitFilter rateLimitFilter;
-
-    public SecurityConfig(RateLimitFilter rateLimitFilter) {
-        this.rateLimitFilter = rateLimitFilter;
-    } //Phu
 
     /** POST endpoints that must be reachable without an access token. */
     private static final String[] PUBLIC_POST_ENDPOINTS = {
@@ -46,18 +44,54 @@ public class SecurityConfig {
             "/v3/api-docs/**"
     };
 
+    private final RateLimitFilter rateLimitFilter;
+
+    public SecurityConfig(RateLimitFilter rateLimitFilter) {
+        this.rateLimitFilter = rateLimitFilter;
+    }
+
     /**
-     * The entry point for checking a username and password. Spring Boot builds it with a
-     * {@code DaoAuthenticationProvider} that uses the application's {@code UserDetailsService} and
+     * The entry point for checking a username and password (used by LoginService only). Spring Boot builds it
+     * with a {@code DaoAuthenticationProvider} that uses the application's {@code UserDetailsService} and
      * {@code PasswordEncoder} beans, so nothing is wired by hand here.
+     * <p>
+     * This is a different object from the one inside the filter chain below, which only verifies bearer tokens:
+     * the two authenticate different credentials and are meant to be separate.
      */
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
         return config.getAuthenticationManager();
     }
 
+    /**
+     * Turns the {@code roles} claim of a verified token into authorities {@code ROLE_USER} or {@code ROLE_ADMIN},
+     * so that {@code @PreAuthorize("hasRole('ADMIN')")} works. Without this, Spring reads the {@code scope}
+     * claim and the token's roles would be ignored.
+     */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
+        authorities.setAuthoritiesClaimName(JwtUtils.ROLES_CLAIM);
+        authorities.setAuthorityPrefix("ROLE_");
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(authorities);
+        return converter;
+    }
+
+    /**
+     * A {@code Filter} bean is also registered by Spring Boot in the servlet container, outside the security
+     * chain. The rate limiter belongs inside the chain (see below), so the automatic registration is turned off.
+     */
+    @Bean
+    FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter filter) {
+        FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
         http
                 // Tokens travel in a header, not in cookies, so there is no session for CSRF to attack.
                 .csrf(csrf -> csrf.disable())
@@ -72,10 +106,12 @@ public class SecurityConfig {
                         // or an invalid/expired one. The same 401 is returned for a bad token even on the
                         // public endpoints above, because BearerTokenAuthenticationFilter checks it first.
                         .anyRequest().authenticated())
-                // Activates BearerTokenAuthenticationFilter, which uses the JwtDecoder bean to verify tokens.
-                // Tokens carry no role, so the default authorities mapping is enough.
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
-                .addFilterBefore(rateLimitFilter, BearerTokenAuthenticationFilter.class); //Phu
+                // Activates BearerTokenAuthenticationFilter, which uses the JwtDecoder bean to verify tokens
+                // and the converter above to read the roles.
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
+                // Runs before token verification, so that attempts are counted even when the token is bad.
+                .addFilterBefore(rateLimitFilter, BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 }

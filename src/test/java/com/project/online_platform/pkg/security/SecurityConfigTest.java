@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import javax.crypto.SecretKey;
@@ -24,6 +25,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -32,6 +34,8 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.project.online_platform.pkg.jwtutils.ClockConfig;
@@ -54,7 +58,8 @@ import com.project.online_platform.user.service.RegisterService;
  * without a valid token, and the public ones do not.
  */
 @WebMvcTest(AuthController.class)
-@Import({ SecurityConfig.class, JwtConfig.class, ClockConfig.class, JwtUtils.class })
+@Import({ SecurityConfig.class, JwtConfig.class, ClockConfig.class, JwtUtils.class,
+        SecurityConfigTest.AdminOnlyController.class })
 @TestPropertySource(properties = {
         // 32 bytes of Base64: the minimum JwtConfig accepts. A fixed test key, never used outside tests.
         "app.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
@@ -81,6 +86,17 @@ class SecurityConfigTest {
         @Bean
         PasswordEncoder passwordEncoder() {
             return new BCryptPasswordEncoder(4);
+        }
+    }
+
+    /** A stand-in for a future administration endpoint, to prove the role check works end to end. */
+    @RestController
+    static class AdminOnlyController {
+
+        @GetMapping("/api/v1/admin/ping")
+        @PreAuthorize("hasRole('ADMIN')")
+        String ping() {
+            return "pong";
         }
     }
 
@@ -127,7 +143,7 @@ class SecurityConfigTest {
         SecretKey otherKey = new SecretKeySpec(otherKeyBytes, "HmacSHA256");
         JwtEncoder foreignEncoder = new org.springframework.security.oauth2.jwt.NimbusJwtEncoder(new ImmutableSecret<>(otherKey));
         String forged = new JwtUtils(foreignEncoder, props, Clock.systemUTC())
-                .generateAccessToken(UUID.randomUUID(), "attacker@example.com");
+                .generateAccessToken(UUID.randomUUID(), "attacker@example.com", List.of("USER"));
 
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + forged))
                 .andExpect(status().isUnauthorized());
@@ -138,7 +154,7 @@ class SecurityConfigTest {
         // Issued with the right key, but a clock one day in the past, so the 15-minute lifetime is over.
         Clock yesterday = Clock.fixed(Instant.now().minusSeconds(86_400), ZoneOffset.UTC);
         String expired = new JwtUtils(jwtEncoder, props, yesterday)
-                .generateAccessToken(UUID.randomUUID(), "learner@example.com");
+                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
 
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
@@ -147,7 +163,7 @@ class SecurityConfigTest {
     @Test
     void aValidTokenReachesTheControllerWithItsSubject() throws Exception {
         UUID userId = UUID.randomUUID();
-        String token = jwtUtils.generateAccessToken(userId, "learner@example.com");
+        String token = jwtUtils.generateAccessToken(userId, "learner@example.com", List.of("USER"));
         when(profileService.getProfile(userId)).thenReturn(new ProfileResponse(userId, "NguyenVanA",
                 "learner@example.com", "Nguyen Van A", PlatformRole.USER, AccountStatus.ACTIVE,
                 Instant.parse("2026-09-30T08:15:00Z")));
@@ -156,6 +172,27 @@ class SecurityConfigTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(userId.toString()));
         verify(profileService).getProfile(userId);
+    }
+
+    @Test
+    void aTokenWithTheAdminRoleReachesAnAdminEndpoint() throws Exception {
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "admin@example.com", List.of("ADMIN"));
+
+        mvc.perform(get("/api/v1/admin/ping").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aTokenWithTheUserRoleIsForbiddenOnAnAdminEndpoint() throws Exception {
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+
+        mvc.perform(get("/api/v1/admin/ping").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void anAdminEndpointWithoutATokenIsUnauthorized() throws Exception {
+        mvc.perform(get("/api/v1/admin/ping")).andExpect(status().isUnauthorized());
     }
 
     @Test

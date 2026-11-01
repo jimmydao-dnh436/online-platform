@@ -16,3 +16,8 @@ app:
     issuer: online-platform
     access-token-ttl: 15m
     refresh-token-ttl: 7d
+  # First Administrator, created at startup when all three are set (see AdminSeeder); leave them unset otherwise.
+  admin:
+    email: ${ADMIN_EMAIL:}
+    username: ${ADMIN_USERNAME:}
+    password: ${ADMIN_PASSWORD:}

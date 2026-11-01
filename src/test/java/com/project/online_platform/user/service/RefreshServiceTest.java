@@ -67,7 +67,7 @@ class RefreshServiceTest {
         when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(refreshTokens.revokeIfActive(token.getId())).thenReturn(true);
-        when(tokenIssuer.issueFor(user.getId(), user.getEmail())).thenReturn(pair);
+        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole())).thenReturn(pair);
 
         AuthResponse result = service.refresh(new RefreshTokenRequest(RAW));
 
