@@ -28,6 +28,18 @@ public class SecurityConfig {
     };
 
     /**
+     * GET endpoints of the API documentation (Swagger UI and the OpenAPI JSON it reads). Public so the
+     * documentation can be opened before logging in; switch them off on production with
+     * {@code springdoc.api-docs.enabled=false} and {@code springdoc.swagger-ui.enabled=false}.
+     */
+    private static final String[] PUBLIC_DOCS_ENDPOINTS = {
+            "/swagger-ui.html",
+            "/swagger-ui/**",
+            "/v3/api-docs",
+            "/v3/api-docs/**"
+    };
+
+    /**
      * The entry point for checking a username and password. Spring Boot builds it with a
      * {@code DaoAuthenticationProvider} that uses the application's {@code UserDetailsService} and
      * {@code PasswordEncoder} beans, so nothing is wired by hand here.
@@ -45,6 +57,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST_ENDPOINTS).permitAll()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_DOCS_ENDPOINTS).permitAll()
                         // Spring forwards unhandled errors to /error; blocking it would hide the real status.
                         .requestMatchers("/error").permitAll()
                         // Every other endpoint needs a valid token; finer rules use @PreAuthorize on the endpoint.

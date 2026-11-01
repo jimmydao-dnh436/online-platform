@@ -2,11 +2,13 @@ package com.project.online_platform.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -27,10 +29,14 @@ class RefreshTokenServiceTest {
     @Mock
     private RefreshTokenRepository refreshTokens;
 
+    private RefreshTokenService newService() {
+        JwtProperties props = new JwtProperties("unused", "online-platform", Duration.ofMinutes(15), Duration.ofDays(7));
+        return new RefreshTokenService(refreshTokens, props, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
     @Test
     void storesOnlyTheHashOfTheReturnedToken() {
-        JwtProperties props = new JwtProperties("unused", "online-platform", Duration.ofMinutes(15), Duration.ofDays(7));
-        RefreshTokenService service = new RefreshTokenService(refreshTokens, props, Clock.fixed(NOW, ZoneOffset.UTC));
+        RefreshTokenService service = newService();
         UUID userId = UUID.randomUUID();
 
         String rawToken = service.issue(userId);
@@ -55,9 +61,43 @@ class RefreshTokenServiceTest {
 
     @Test
     void everyTokenIsDifferent() {
-        JwtProperties props = new JwtProperties("unused", "online-platform", Duration.ofMinutes(15), Duration.ofDays(7));
-        RefreshTokenService service = new RefreshTokenService(refreshTokens, props, Clock.fixed(NOW, ZoneOffset.UTC));
+        RefreshTokenService service = newService();
 
         assertThat(service.issue(UUID.randomUUID())).isNotEqualTo(service.issue(UUID.randomUUID()));
+    }
+
+    @Test
+    void looksATokenUpByTheHashOfItsRawValue() {
+        RefreshTokenEntity row = new RefreshTokenEntity();
+        when(refreshTokens.findByTokenHash(RefreshTokenService.hash("abc"))).thenReturn(Optional.of(row));
+
+        assertThat(newService().findByRawToken("abc")).containsSame(row);
+    }
+
+    @Test
+    void revokeIfActiveReportsWhetherThisCallWonTheRace() {
+        UUID id = UUID.randomUUID();
+        when(refreshTokens.revokeIfActive(id, NOW)).thenReturn(1);
+        assertThat(newService().revokeIfActive(id)).isTrue();
+
+        // The row was already revoked, so the conditional update changed nothing.
+        when(refreshTokens.revokeIfActive(id, NOW)).thenReturn(0);
+        assertThat(newService().revokeIfActive(id)).isFalse();
+    }
+
+    @Test
+    void revokeAllOfUserUsesTheCurrentTime() {
+        UUID userId = UUID.randomUUID();
+
+        newService().revokeAllOfUser(userId);
+
+        verify(refreshTokens).revokeAllActiveOfUser(userId, NOW);
+    }
+
+    @Test
+    void revokeByRawTokenSendsOnlyTheHash() {
+        newService().revokeByRawToken("abc");
+
+        verify(refreshTokens).revokeActiveByHash(RefreshTokenService.hash("abc"), NOW);
     }
 }

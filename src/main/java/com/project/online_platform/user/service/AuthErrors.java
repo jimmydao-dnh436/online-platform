@@ -29,8 +29,23 @@ final class AuthErrors {
                 "Username/email or password is incorrect");
     }
 
-    /** 403 ACCOUNT_LOCKED. Thrown by: LoginService, only after the password was verified. */
+    /** 403 ACCOUNT_LOCKED. Thrown by: LoginService (only after the password was verified) and RefreshService. */
     static ApiException accountLocked() {
         return new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Account is locked");
+    }
+
+    /**
+     * 401 INVALID_REFRESH_TOKEN. Thrown by: RefreshService when the token is unknown, expired, already used
+     * (reuse) or belongs to a deleted account. One error for all of them, so the response does not tell an
+     * attacker which of these cases applied.
+     */
+    static ApiException invalidRefreshToken() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN",
+                "Refresh token is invalid or expired");
+    }
+
+    /** 404 USER_NOT_FOUND. Thrown by: ProfileService when the token is valid but the account no longer exists. */
+    static ApiException userNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User no longer exists");
     }
 }

@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -16,7 +17,10 @@ import com.project.online_platform.pkg.jwtutils.JwtProperties;
 import com.project.online_platform.user.model.RefreshTokenEntity;
 import com.project.online_platform.user.repository.RefreshTokenRepository;
 
-/** Creates refresh tokens and stores their hashes. Used only inside the user module. */
+/**
+ * Creates refresh tokens, stores their hashes, and looks them up or revokes them by their raw value.
+ * Used only inside the user module; the rules (rotation, reuse detection) live in {@link RefreshService}.
+ */
 @Service
 class RefreshTokenService {
 
@@ -53,6 +57,30 @@ class RefreshTokenService {
         entity.setExpiresAt(Instant.now(clock).plus(props.refreshTokenTtl()));
         refreshTokens.save(entity);
         return rawToken;
+    }
+
+    /** Finds the stored row of a raw token: the raw value is hashed first, the database only knows hashes. */
+    Optional<RefreshTokenEntity> findByRawToken(String rawToken) {
+        return refreshTokens.findByTokenHash(hash(rawToken));
+    }
+
+    /**
+     * Revokes one token if it is still active.
+     *
+     * @return {@code true} when this call revoked it, {@code false} when it was already revoked
+     */
+    boolean revokeIfActive(UUID tokenId) {
+        return refreshTokens.revokeIfActive(tokenId, Instant.now(clock)) == 1;
+    }
+
+    /** Revokes every active refresh token of the user, so the user must log in again on every device. */
+    void revokeAllOfUser(UUID userId) {
+        refreshTokens.revokeAllActiveOfUser(userId, Instant.now(clock));
+    }
+
+    /** Revokes the token with this raw value if it is active. Unknown or already revoked tokens are ignored. */
+    void revokeByRawToken(String rawToken) {
+        refreshTokens.revokeActiveByHash(hash(rawToken), Instant.now(clock));
     }
 
     /**

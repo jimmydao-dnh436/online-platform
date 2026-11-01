@@ -205,7 +205,22 @@ Request:
 { "refreshToken": "q3Vx0mN8..." }
 ```
 
+| Field          | Type   | Required | Rules                                   |
+|----------------|--------|----------|-----------------------------------------|
+| `refreshToken` | string | yes      | Not blank. The raw token returned by register, login or a previous refresh. |
+
 Response `200 OK`: a **new** pair (same body as 5.1). The old refresh token can no longer be used.
+The new access token is built exactly like the one issued at login.
+
+Rules, checked in this order:
+
+1. The token is looked up by its SHA-256 hash. Unknown, expired, or belonging to a deleted account:
+   `401 INVALID_REFRESH_TOKEN`.
+2. The token was already revoked: this is **reuse**. All refresh tokens of that user are revoked and the
+   response is `401 INVALID_REFRESH_TOKEN` (the user must log in again on every device).
+3. The account is `LOCKED`: `403 ACCOUNT_LOCKED`. The token is not consumed.
+4. The presented token is revoked and a new pair is issued. If another request revoked the same token first
+   (two simultaneous refreshes), the loser is treated as reuse (rule 2).
 
 Errors: `400 VALIDATION_ERROR`, `401 INVALID_REFRESH_TOKEN`, `403 ACCOUNT_LOCKED`.
 
@@ -220,7 +235,10 @@ Request:
 { "refreshToken": "q3Vx0mN8..." }
 ```
 
-Response `204 No Content`.
+Response `204 No Content`, whether the token was active, already revoked, expired or unknown.
+Logging out does **not** count as reuse and never revokes other sessions.
+
+Errors: `400 VALIDATION_ERROR` (body missing, or `refreshToken` blank).
 
 > Limitation (v0.1): the access token stays valid until it expires (max 15 min).
 > The client must delete it locally. The Redis version will blacklist its `jti`.
@@ -243,7 +261,12 @@ Response `200 OK`:
 }
 ```
 
-Errors: `401` (missing/invalid token), `404 USER_NOT_FOUND`.
+The user is identified by the `sub` claim of the access token and read from the database on every call,
+so the response always shows the current display name, role and status. A `LOCKED` account whose access
+token has not expired yet still gets `200` here, with `"status": "LOCKED"`; it cannot refresh or log in.
+
+Errors: `401` (missing/invalid/expired token, empty body), `404 USER_NOT_FOUND` (valid token, but the
+account was deleted after the token was issued).
 
 ### 5.6 `POST /api/v1/auth/forgot-password` *(planned)*
 
@@ -290,6 +313,24 @@ Errors: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`.
 | `app.jwt.issuer`             | —             | `online-platform`|                                        |
 | `app.jwt.access-token-ttl`   | —             | `15m`            |                                        |
 | `app.jwt.refresh-token-ttl`  | —             | `7d`             |                                        |
+
+### Trying the API in Swagger UI
+
+Swagger UI is served by springdoc at `http://localhost:8080/swagger-ui.html`; the OpenAPI document is at
+`/v3/api-docs`. Both are public so they can be opened before logging in.
+
+1. `POST /api/v1/auth/register` (or `/login`), then copy `accessToken` and `refreshToken` from the response.
+2. Press **Authorize**, paste the `accessToken` (without the word `Bearer`) and confirm.
+3. `GET /api/v1/auth/me` now returns the profile. Without the token it returns 401.
+4. `POST /api/v1/auth/refresh` with the `refreshToken` returns a new pair. Send the same old token again and
+   it returns 401, and the new refresh token is revoked too (reuse detection).
+5. `POST /api/v1/auth/logout` with a refresh token returns 204; refreshing with it afterwards returns 401.
+
+Only `/me` carries the lock icon, so Swagger UI sends the `Authorization` header only there. This matters:
+a bad or expired token on a public endpoint is rejected with 401 before the endpoint runs.
+
+To switch the documentation off on production set `springdoc.api-docs.enabled=false` and
+`springdoc.swagger-ui.enabled=false`.
 
 ## 8. Roadmap
 
@@ -350,6 +391,25 @@ sequenceDiagram
     S-->>C: 201 {accessToken, refreshToken, tokenType, expiresIn}
 ```
 
+Activity diagram:
+
+```mermaid
+flowchart TD
+    Start([POST /register]) --> V{"Body valid? Rules of section 5.1"}
+    V -- no --> E400([400 VALIDATION_ERROR])
+    V -- yes --> EM{"Email already used? Exact match"}
+    EM -- yes --> E409E([409 EMAIL_ALREADY_EXISTS])
+    EM -- no --> UN{"Username already used? Ignoring case"}
+    UN -- yes --> E409U([409 USERNAME_ALREADY_EXISTS])
+    UN -- no --> H["Hash the password with BCrypt"]
+    H --> INS["INSERT the user: role USER, status ACTIVE"]
+    INS --> RACE{"Unique index violated? Another request won the race"}
+    RACE -- "email index" --> E409E
+    RACE -- "username index" --> E409U
+    RACE -- no --> TOK["Issue an access token and a refresh token (only its hash is stored)"]
+    TOK --> OK([201 token pair])
+```
+
 Notes:
 
 - The database never receives the raw password or the raw refresh token, only their hashes.
@@ -406,6 +466,27 @@ sequenceDiagram
     S-->>C: 200 {accessToken, refreshToken, tokenType, expiresIn}
 ```
 
+Activity diagram:
+
+```mermaid
+flowchart TD
+    Start([POST /login]) --> V{"Body valid? identifier and password not blank"}
+    V -- no --> E400([400 VALIDATION_ERROR])
+    V -- yes --> LEN{"Password at most 72 bytes? BCrypt limit"}
+    LEN -- no --> E401([401 INVALID_CREDENTIALS])
+    LEN -- yes --> FIND{"Identifier contains @ ?"}
+    FIND -- yes --> BYE["Load the account by email, exact match"]
+    FIND -- no --> BYU["Load the account by username, ignoring case"]
+    BYE --> CHK
+    BYU --> CHK["AuthenticationManager compares the password with the BCrypt hash. An unknown account still costs one comparison"]
+    CHK --> OKP{"Account found and password matches?"}
+    OKP -- no --> E401
+    OKP -- yes --> LK{"Status LOCKED?"}
+    LK -- yes --> E403([403 ACCOUNT_LOCKED])
+    LK -- no --> TOK["Issue an access token and a new refresh token"]
+    TOK --> OK([200 token pair])
+```
+
 Notes:
 
 - An unknown user and a wrong password return the **same** `401 INVALID_CREDENTIALS`, so the response does not
@@ -413,3 +494,191 @@ Notes:
 - The status is checked **after** the password, so only someone who knows the correct password learns that an
   account is locked.
 - Every login creates a new refresh token, so each device or session has its own and can be revoked alone.
+
+### 9.3 Refresh (`POST /api/v1/auth/refresh`)
+
+Class names are the proposed ones for the new code: `RefreshService` is the use case, `RefreshTokenService`
+(already present) gains the lookup and revoke methods.
+
+```mermaid
+sequenceDiagram
+    participant C as Client (React)
+    participant Ctl as AuthController
+    participant S as RefreshService
+    participant R as RefreshTokenService
+    participant DB as PostgreSQL
+    participant T as TokenIssuer
+    participant J as JwtUtils
+
+    C->>Ctl: POST /refresh {refreshToken}
+    Ctl->>Ctl: @Valid (refreshToken not blank)
+    alt validation fails
+        Ctl-->>C: 400 VALIDATION_ERROR
+    end
+    Ctl->>S: refresh(request)
+    S->>R: findByRawToken(refreshToken)
+    R->>R: hash = SHA-256(raw token)
+    R->>DB: SELECT refresh_tokens WHERE token_hash = hash
+    DB-->>R: row or nothing
+    alt no row
+        S-->>C: 401 INVALID_REFRESH_TOKEN
+    end
+    alt row already revoked (reuse)
+        S->>R: revokeAllOfUser(row.userId)
+        R->>DB: UPDATE refresh_tokens SET revoked_at = now WHERE user_id = row.userId AND revoked_at IS NULL
+        Note over R,DB: RefreshService.refresh is marked noRollbackFor ApiException, so this UPDATE is committed although the 401 below is thrown. Without it the exception would roll the UPDATE back.
+        S-->>C: 401 INVALID_REFRESH_TOKEN
+    end
+    alt row expired
+        S-->>C: 401 INVALID_REFRESH_TOKEN
+    end
+    S->>DB: SELECT users WHERE id = row.userId (live accounts only)
+    alt account missing (deleted)
+        S-->>C: 401 INVALID_REFRESH_TOKEN
+    end
+    alt account status is LOCKED
+        S-->>C: 403 ACCOUNT_LOCKED
+    end
+    S->>R: revoke(row.id)
+    R->>DB: UPDATE refresh_tokens SET revoked_at = now WHERE id = row.id AND revoked_at IS NULL
+    DB-->>R: number of rows updated
+    alt 0 rows (another request revoked it first)
+        S->>R: revokeAllOfUser(row.userId)
+        S-->>C: 401 INVALID_REFRESH_TOKEN
+    end
+    S->>T: issueFor(user)
+    T->>J: generateAccessToken(userId, email, platformRole)
+    J-->>T: access token
+    T->>R: issue(user)
+    R->>DB: INSERT refresh_tokens (SHA-256 hash only)
+    R-->>T: raw refresh token
+    T-->>S: token pair
+    S-->>C: 200 {accessToken, refreshToken, tokenType, expiresIn}
+```
+
+Activity diagram:
+
+```mermaid
+flowchart TD
+    Start([POST /refresh]) --> V{"refreshToken present and not blank?"}
+    V -- no --> E400([400 VALIDATION_ERROR])
+    V -- yes --> L["Hash with SHA-256 and look the row up by hash"]
+    L --> F{"Row found?"}
+    F -- no --> E401([401 INVALID_REFRESH_TOKEN])
+    F -- yes --> RV{"Already revoked?"}
+    RV -- yes --> RA["Revoke all refresh tokens of the user, committed"]
+    RA --> E401
+    RV -- no --> EX{"Expired?"}
+    EX -- yes --> E401
+    EX -- no --> U{"Live account exists?"}
+    U -- no --> E401
+    U -- yes --> LK{"Status LOCKED?"}
+    LK -- yes --> E403([403 ACCOUNT_LOCKED])
+    LK -- no --> RT["Revoke the presented token (conditional UPDATE)"]
+    RT --> ONE{"Exactly one row updated?"}
+    ONE -- no --> RA
+    ONE -- yes --> NEW["Issue a new access token and a new refresh token"]
+    NEW --> OK([200 new token pair])
+```
+
+Notes:
+
+- Rotation: the presented token is revoked in the same transaction that stores the new one, so a client
+  never holds two usable refresh tokens from one refresh.
+- The revoking `UPDATE` is conditional on `revoked_at IS NULL` and the row count is checked. Reading the row and
+  then writing it back would let two simultaneous requests both succeed with the same token.
+- A locked account is rejected **before** the token is consumed, so unlocking the account makes the old
+  token usable again (until it expires).
+
+### 9.4 Logout (`POST /api/v1/auth/logout`)
+
+```mermaid
+sequenceDiagram
+    participant C as Client (React)
+    participant Ctl as AuthController
+    participant S as LogoutService
+    participant R as RefreshTokenService
+    participant DB as PostgreSQL
+
+    C->>Ctl: POST /logout {refreshToken}
+    Ctl->>Ctl: @Valid (refreshToken not blank)
+    alt validation fails
+        Ctl-->>C: 400 VALIDATION_ERROR
+    end
+    Ctl->>S: logout(request)
+    S->>R: revokeByRawToken(refreshToken)
+    R->>R: hash = SHA-256(raw token)
+    R->>DB: UPDATE refresh_tokens SET revoked_at = now WHERE token_hash = hash AND revoked_at IS NULL
+    DB-->>R: 0 or 1 rows updated
+    Note over R: The row count is ignored: unknown, expired and already revoked tokens are not errors
+    R-->>S: done
+    S-->>C: 204 No Content
+```
+
+Activity diagram:
+
+```mermaid
+flowchart TD
+    Start([POST /logout]) --> V{"refreshToken present and not blank?"}
+    V -- no --> E400([400 VALIDATION_ERROR])
+    V -- yes --> H["Hash with SHA-256"]
+    H --> U["Revoke the row with that hash if it is still active"]
+    U --> OK([204 No Content])
+```
+
+Notes:
+
+- The endpoint is public and needs no access token, so a client whose access token has expired can still log out.
+- It never reveals whether the token existed, and it never touches the user's other sessions.
+- The access token stays valid until it expires (see the limitation in 5.4).
+
+### 9.5 Current user (`GET /api/v1/auth/me`)
+
+Unlike the other auth endpoints, this one is protected. The token is checked by Spring Security **before** the
+controller runs, so a missing or bad token never reaches `GlobalExceptionHandler`.
+
+```mermaid
+sequenceDiagram
+    participant C as Client (React)
+    participant F as BearerTokenAuthenticationFilter
+    participant D as JwtDecoder (Nimbus)
+    participant Ctl as AuthController
+    participant S as ProfileService
+    participant DB as PostgreSQL
+
+    C->>F: GET /me with header Authorization Bearer accessToken
+    F->>D: decode(accessToken)
+    Note over D: Checks the HS256 signature, expiry and issuer
+    alt missing, malformed, bad signature or expired
+        F-->>C: 401 empty body, WWW-Authenticate header
+    end
+    D-->>F: Jwt (sub = user id)
+    F->>Ctl: request continues, Jwt available as @AuthenticationPrincipal
+    Ctl->>S: getProfile(UUID.fromString(sub))
+    S->>DB: SELECT users WHERE id = sub (live accounts only)
+    DB-->>S: user or nothing
+    alt no row (account deleted)
+        S-->>C: 404 USER_NOT_FOUND
+    end
+    S-->>Ctl: profile data
+    Ctl-->>C: 200 {id, username, email, displayName, platformRole, status, createdAt}
+```
+
+Activity diagram:
+
+```mermaid
+flowchart TD
+    Start([GET /me]) --> T{"Valid bearer token? Signature, expiry, issuer"}
+    T -- no --> E401([401 empty body])
+    T -- yes --> ID["Read the user id from the sub claim"]
+    ID --> Q["Load the live account from the database"]
+    Q --> X{"Account found?"}
+    X -- no --> E404([404 USER_NOT_FOUND])
+    X -- yes --> OK([200 profile])
+```
+
+Notes:
+
+- The profile is read from the database, not copied from the token, so it is always current.
+- A `LOCKED` account with a still-valid access token gets `200` with `status: LOCKED` until the token expires.
+- Password hash and refresh tokens are never part of the response.
