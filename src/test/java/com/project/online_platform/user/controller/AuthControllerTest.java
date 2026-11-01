@@ -84,16 +84,21 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerReturns201WithTokenPair() throws Exception {
-        when(registerService.register(any(RegisterRequest.class)))
-                .thenReturn(AuthResponse.bearer("access-jwt", "refresh-token", 900));
+    void registerReturns201WithTheProfileAndNoToken() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(registerService.register(any(RegisterRequest.class))).thenReturn(new ProfileResponse(id, "NguyenVanA",
+                "learner@example.com", "Nguyen Van A", PlatformRole.USER, AccountStatus.ACTIVE,
+                Instant.parse("2026-09-30T08:15:00Z")));
 
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(VALID_REGISTER_BODY))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").value("access-jwt"))
-                .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.expiresIn").value(900));
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.username").value("NguyenVanA"))
+                .andExpect(jsonPath("$.platformRole").value("USER"))
+                // Register does not log the user in, and the response never carries a credential.
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
     }
 
     @Test

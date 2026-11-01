@@ -55,8 +55,9 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create an account and log in")
-    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
+    @Operation(summary = "Create an account",
+            description = "Does not log the user in: call /login afterwards to get a token pair.")
+    public ProfileResponse register(@Valid @RequestBody RegisterRequest request) {
         return registerService.register(request);
     }
 

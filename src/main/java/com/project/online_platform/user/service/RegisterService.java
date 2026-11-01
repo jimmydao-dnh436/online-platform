@@ -6,12 +6,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.project.online_platform.user.dto.AuthResponse;
+import com.project.online_platform.user.dto.ProfileResponse;
 import com.project.online_platform.user.dto.RegisterRequest;
 import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.UserRepository;
 
-/** Use case: create an account and log the new user in. */
+/**
+ * Use case: create an account. The new user is not logged in: they sign in through {@code /login}, which is
+ * the only place that issues a session.
+ */
 @Service
 public class RegisterService {
 
@@ -21,23 +24,21 @@ public class RegisterService {
 
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
-    private final TokenIssuer tokenIssuer;
 
-    public RegisterService(UserRepository users, PasswordEncoder passwordEncoder, TokenIssuer tokenIssuer) {
+    public RegisterService(UserRepository users, PasswordEncoder passwordEncoder) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
-        this.tokenIssuer = tokenIssuer;
     }
 
     /**
-     * Creates the account and its first refresh token in one transaction: if anything fails,
-     * no user row is left behind without tokens.
+     * Creates the account in one transaction.
      *
+     * @return the safe fields of the new account (never the password hash)
      * @throws com.project.online_platform.pkg.exception.ApiException {@code 409} when the email or
      *         username is already in use
      */
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public ProfileResponse register(RegisterRequest request) {
         // Cheap checks first, so the common duplicate case fails before any password hashing.
         // ERROR 409 EMAIL_ALREADY_EXISTS
         if (users.existsByEmail(request.email())) {
@@ -63,7 +64,7 @@ public class RegisterService {
             // any other violation is rethrown as is and ends as 500.
             throw toDomainError(e);
         }
-        return tokenIssuer.issueFor(user.getId(), user.getEmail());
+        return ProfileResponse.from(user);
     }
 
     /**

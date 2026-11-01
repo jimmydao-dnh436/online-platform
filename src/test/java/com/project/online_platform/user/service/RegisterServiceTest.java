@@ -20,7 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.project.online_platform.pkg.exception.ApiException;
-import com.project.online_platform.user.dto.AuthResponse;
+import com.project.online_platform.user.dto.ProfileResponse;
 import com.project.online_platform.user.dto.RegisterRequest;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PlatformRole;
@@ -37,22 +37,21 @@ class RegisterServiceTest {
     private UserRepository users;
     @Mock
     private PasswordEncoder passwordEncoder;
-    @Mock
-    private TokenIssuer tokenIssuer;
-
     private RegisterService service() {
-        return new RegisterService(users, passwordEncoder, tokenIssuer);
+        return new RegisterService(users, passwordEncoder);
     }
 
     @Test
-    void savesUserWithDefaultsAndHashedPasswordThenIssuesTokens() {
-        AuthResponse tokens = AuthResponse.bearer("access", "refresh", 900);
+    void savesUserWithDefaultsAndHashedPasswordAndReturnsTheSafeProfile() {
         when(passwordEncoder.encode("S3curePass!")).thenReturn("hashed");
-        when(tokenIssuer.issueFor(any(), any())).thenReturn(tokens);
 
-        AuthResponse result = service().register(REQUEST);
+        ProfileResponse result = service().register(REQUEST);
 
-        assertThat(result).isSameAs(tokens);
+        // The response describes the new account but carries no token: the user logs in separately.
+        assertThat(result.username()).isEqualTo("NguyenVanA");
+        assertThat(result.email()).isEqualTo("learner@example.com");
+        assertThat(result.platformRole()).isEqualTo(PlatformRole.USER);
+        assertThat(result.status()).isEqualTo(AccountStatus.ACTIVE);
         ArgumentCaptor<UserEntity> saved = ArgumentCaptor.forClass(UserEntity.class);
         verify(users).saveAndFlush(saved.capture());
         UserEntity user = saved.getValue();
@@ -89,7 +88,6 @@ class RegisterServiceTest {
         when(users.saveAndFlush(any(UserEntity.class))).thenThrow(violationOf("uq_users_email"));
 
         assertConflict(REQUEST, "EMAIL_ALREADY_EXISTS");
-        verify(tokenIssuer, never()).issueFor(any(), any());
     }
 
     @Test
