@@ -1,88 +1,49 @@
 name: CI
 
-# Runs on every pull request into main and on every push to main (that is, after a merge).
+# Run on every pull request into main and after every merge into main.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
-  workflow_dispatch: # lets you start the workflow by hand from the Actions tab
 
-# A new push to the same branch cancels the run that is still going: only the latest commit matters.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-# The workflow only reads the repository. Keeping the token read-only limits the damage if a step is compromised.
+# The workflow only needs to read the repository.
 permissions:
   contents: read
-
-env:
-  # The version the group agreed on. Keep it equal to <java.version> in pom.xml.
-  JAVA_VERSION: "25"
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
 
-    # A throw-away PostgreSQL next to the build, like `docker compose up db` on a laptop.
-    # Flyway creates the schema in it when the first Spring context starts.
+    # A throw-away PostgreSQL for the tests; Flyway creates the tables when the app starts.
     services:
       postgres:
-        image: postgres:17 # same major version as docker-compose.yml
+        image: postgres:17
         env:
-          POSTGRES_DB: online_platform_ci
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci # a database that exists only during this run
+          POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
-        # Steps start only after this check passes, so Maven never meets a database that is still booting.
-        options: >-
-          --health-cmd "pg_isready -U ci -d online_platform_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+        # Wait until the database accepts connections before the build starts.
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
 
-    # The same variables application.yaml reads on a developer machine.
+    # The variables application.yaml reads.
     env:
-      DB_URL: jdbc:postgresql://localhost:5432/online_platform_ci
-      DB_USERNAME: ci
-      DB_PASSWORD: ci
+      DB_URL: jdbc:postgresql://localhost:5432/postgres
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
 
     steps:
-      - name: Check out the code
-        uses: actions/checkout@v7
-
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
-          cache: maven # restores ~/.m2 between runs, keyed by the hash of pom.xml
+          java-version: 25
+          cache: maven
 
-      # A secret generated for this run only: nothing sensitive is stored in the repository.
-      # 48 random bytes in Base64 satisfy the "Base64, at least 32 bytes" rule of app.jwt.secret.
+      # A secret that exists only for this run; at least 32 bytes, Base64.
       - name: Generate a throw-away JWT secret
-        run: |
-          secret="$(openssl rand -base64 48)"
-          echo "::add-mask::$secret"
-          echo "JWT_SECRET=$secret" >> "$GITHUB_ENV"
+        run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
 
-      # The wrapper is stored in git without the executable bit, so Linux refuses to run it.
-      - name: Make the Maven wrapper executable
-        run: chmod +x mvnw
-
-      # verify = compile + every test (unit, slice and, because DB_URL is set, the database tests) + package.
-      # -B: batch mode (no colours or prompts), -ntp: no download progress lines in the log.
+      # chmod because mvnw is stored in git without the executable bit.
       - name: Build and test
-        run: ./mvnw -B -ntp verify
-
-      # Keeps the test reports of a failed run so you can open them without re-running.
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: surefire-reports
-          path: target/surefire-reports/
-          retention-days: 7
+        run: chmod +x mvnw && ./mvnw -B -ntp verify
