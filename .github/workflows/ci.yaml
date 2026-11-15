@@ -1,0 +1,49 @@
+name: CI
+
+# Run on every pull request into main and after every merge into main.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# The workflow only needs to read the repository.
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    # A throw-away PostgreSQL for the tests; Flyway creates the tables when the app starts.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until the database accepts connections before the build starts.
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+
+    # The variables application.yaml reads.
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/postgres
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      # A secret that exists only for this run; at least 32 bytes, Base64.
+      - name: Generate a throw-away JWT secret
+        run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+
+      # chmod because mvnw is stored in git without the executable bit.
+      - name: Build and test
+        run: chmod +x mvnw && ./mvnw -B -ntp verify
