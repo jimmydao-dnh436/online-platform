@@ -4,8 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -13,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.UUID;
 
+import com.project.online_platform.user.dto.*;
+import com.project.online_platform.user.service.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,18 +31,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.project.online_platform.pkg.exception.ApiException;
 import com.project.online_platform.pkg.exception.GlobalExceptionHandler;
-import com.project.online_platform.user.dto.AuthResponse;
-import com.project.online_platform.user.dto.LoginRequest;
-import com.project.online_platform.user.dto.ProfileResponse;
-import com.project.online_platform.user.dto.RefreshTokenRequest;
-import com.project.online_platform.user.dto.RegisterRequest;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PlatformRole;
-import com.project.online_platform.user.service.LoginService;
-import com.project.online_platform.user.service.LogoutService;
-import com.project.online_platform.user.service.ProfileService;
-import com.project.online_platform.user.service.RefreshService;
-import com.project.online_platform.user.service.RegisterService;
 
 /**
  * Checks the HTTP contract (status codes and JSON shapes) of docs/api/auth-api.md.
@@ -65,13 +56,20 @@ class AuthControllerTest {
     private LogoutService logoutService;
     @Mock
     private ProfileService profileService;
+    @Mock
+    private ChangePasswordService changePasswordService;
+    @Mock
+    private PasswordResetService passwordResetService;
 
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(
-                        new AuthController(registerService, loginService, refreshService, logoutService, profileService))
+                        new AuthController(registerService, loginService,
+                                            refreshService, logoutService,
+                                            profileService, changePasswordService,
+                                            passwordResetService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 // Standalone MockMvc does not register this resolver; it is what fills @AuthenticationPrincipal.
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -267,5 +265,68 @@ class AuthControllerTest {
                 .subject(userId.toString())
                 .build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
+    @Test
+    void changePasswordReturns204NoContent() throws Exception {
+        UUID userId = UUID.randomUUID();
+        authenticateAs(userId);
+
+        mvc.perform(put("/api/v1/auth/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"S3curePass!\",\"newPassword\":\"N3wPass!2\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(changePasswordService).changePassword(userId, new ChangePasswordRequest("S3curePass!", "N3wPass!2"));
+    }
+
+    @Test
+    void changePasswordWithWeakNewPasswordReturns400() throws Exception {
+        UUID userId = UUID.randomUUID();
+        authenticateAs(userId);
+
+        mvc.perform(put("/api/v1/auth/me/password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"S3curePass!\",\"newPassword\":\"weak\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors.newPassword").exists());
+        verifyNoInteractions(changePasswordService);
+    }
+
+    @Test
+    void forgotPasswordReturns202Accepted() throws Exception {
+        mvc.perform(post("/api/v1/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"learner@example.com\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(content().string(""));
+
+        verify(passwordResetService).requestReset(new ForgotPasswordRequest("learner@example.com"));
+    }
+
+    @Test
+    void resetPasswordReturns204NoContent() throws Exception {
+        mvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resetToken\":\"raw-token\",\"newPassword\":\"N3wPass!2\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(passwordResetService).resetPassword(new ResetPasswordRequest("raw-token", "N3wPass!2"));
+    }
+
+    @Test
+    void resetPasswordWithInvalidTokenReturns400() throws Exception {
+        org.mockito.Mockito.doThrow(new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN",
+                        "Reset token is invalid or has expired"))
+                .when(passwordResetService).resetPassword(any(ResetPasswordRequest.class));
+
+        mvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resetToken\":\"bad-token\",\"newPassword\":\"N3wPass!2\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
     }
 }

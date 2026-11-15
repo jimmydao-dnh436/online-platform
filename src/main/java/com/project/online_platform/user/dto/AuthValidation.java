@@ -1,5 +1,7 @@
 package com.project.online_platform.user.dto;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * Validation rules shared by the auth DTOs. Kept in one place so the register endpoint and the planned
  * password endpoints enforce exactly the same limits. The rules are documented in docs/api/auth-api.md.
@@ -30,4 +32,13 @@ public final class AuthValidation {
 
     /** Number of password bytes BCrypt takes into account. */
     public static final int BCRYPT_MAX_PASSWORD_BYTES = 72;
+
+    /**
+     * BCrypt only reads the first 72 bytes and register never accepts a longer password, so a longer one
+     * cannot be correct. Rejecting it early also avoids hashing arbitrarily long input.
+     */
+    public static boolean fitsBcryptLimit(String password) {
+        return password != null
+                && password.getBytes(StandardCharsets.UTF_8).length <= BCRYPT_MAX_PASSWORD_BYTES;
+    }
 }

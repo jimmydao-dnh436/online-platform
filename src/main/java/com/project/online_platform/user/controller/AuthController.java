@@ -2,26 +2,12 @@ package com.project.online_platform.user.controller;
 
 import java.util.UUID;
 
+import com.project.online_platform.user.dto.*;
+import com.project.online_platform.user.service.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.project.online_platform.user.dto.AuthResponse;
-import com.project.online_platform.user.dto.LoginRequest;
-import com.project.online_platform.user.dto.ProfileResponse;
-import com.project.online_platform.user.dto.RefreshTokenRequest;
-import com.project.online_platform.user.dto.RegisterRequest;
-import com.project.online_platform.user.service.LoginService;
-import com.project.online_platform.user.service.LogoutService;
-import com.project.online_platform.user.service.ProfileService;
-import com.project.online_platform.user.service.RefreshService;
-import com.project.online_platform.user.service.RegisterService;
+import org.springframework.web.bind.annotation.*;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -43,14 +29,20 @@ public class AuthController {
     private final RefreshService refreshService;
     private final LogoutService logoutService;
     private final ProfileService profileService;
+    private final ChangePasswordService changePasswordService;
+    private final PasswordResetService passwordResetService;
 
     public AuthController(RegisterService registerService, LoginService loginService,
-            RefreshService refreshService, LogoutService logoutService, ProfileService profileService) {
+                            RefreshService refreshService, LogoutService logoutService,
+                            ProfileService profileService, ChangePasswordService changePasswordService,
+                            PasswordResetService passwordResetService) {
         this.registerService = registerService;
         this.loginService = loginService;
         this.refreshService = refreshService;
         this.logoutService = logoutService;
         this.profileService = profileService;
+        this.changePasswordService = changePasswordService;
+        this.passwordResetService = passwordResetService;
     }
 
     @PostMapping("/register")
@@ -91,5 +83,31 @@ public class AuthController {
     @Operation(summary = "Profile of the logged-in user", security = @SecurityRequirement(name = "bearerAuth"))
     public ProfileResponse me(@AuthenticationPrincipal Jwt jwt) {
         return profileService.getProfile(UUID.fromString(jwt.getSubject()));
+    }
+
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Change password while logged in",
+            description = "Updates the password and revokes all active refresh tokens of the user.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    public void changePassword(@AuthenticationPrincipal Jwt jwt,
+                               @Valid @RequestBody ChangePasswordRequest request) {
+        changePasswordService.changePassword(UUID.fromString(jwt.getSubject()), request);
+    }
+
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Request a password-reset email",
+            description = "Always returns 202 Accepted to prevent email enumeration.")
+    public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.requestReset(request);
+    }
+
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Set a new password with a reset token",
+            description = "Consumes the single-use reset token and revokes all active refresh tokens.")
+    public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request);
     }
 }

@@ -48,4 +48,16 @@ final class AuthErrors {
     static ApiException userNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User no longer exists");
     }
+
+    /** 400 SAME_PASSWORD. Thrown by: ChangePasswordService when the new password matches the current one. */
+    static ApiException samePassword() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "SAME_PASSWORD",
+                "New password must be different from current password");
+    }
+
+    /** 400 INVALID_RESET_TOKEN. Thrown by: PasswordResetService when the reset token is unknown, expired, or already used. */
+    static ApiException invalidResetToken() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN",
+                "Reset token is invalid or has expired");
+    }
 }

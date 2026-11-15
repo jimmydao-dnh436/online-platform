@@ -1,6 +1,7 @@
 package com.project.online_platform.user.service;
 
 import static com.project.online_platform.user.dto.AuthValidation.BCRYPT_MAX_PASSWORD_BYTES;
+import static com.project.online_platform.user.dto.AuthValidation.fitsBcryptLimit;
 
 import java.nio.charset.StandardCharsets;
 
@@ -66,11 +67,5 @@ public class LoginService {
         return tokenIssuer.issueFor(user.id(), user.email(), user.role());
     }
 
-    /**
-     * BCrypt only reads the first 72 bytes and register never accepts a longer password, so a longer one
-     * cannot be correct. Rejecting it early also avoids hashing arbitrarily long input.
-     */
-    private static boolean fitsBcryptLimit(String password) {
-        return password.getBytes(StandardCharsets.UTF_8).length <= BCRYPT_MAX_PASSWORD_BYTES;
-    }
+
 }

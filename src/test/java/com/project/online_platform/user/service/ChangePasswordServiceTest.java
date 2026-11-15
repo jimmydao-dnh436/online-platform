@@ -1,0 +1,111 @@
+package com.project.online_platform.user.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.user.dto.ChangePasswordRequest;
+import com.project.online_platform.user.model.UserEntity;
+import com.project.online_platform.user.repository.UserRepository;
+
+@ExtendWith(MockitoExtension.class)
+class ChangePasswordServiceTest {
+
+    @Mock
+    private UserRepository users;
+    @Mock
+    private PasswordEncoder passwordEncoder;
+    @Mock
+    private RefreshTokenService refreshTokens;
+
+    @InjectMocks
+    private ChangePasswordService service;
+
+    private UUID userId;
+    private UserEntity user;
+
+    @BeforeEach
+    void setUp() {
+        userId = UUID.randomUUID();
+        user = new UserEntity();
+        user.setId(userId);
+        user.setPasswordHash("old-bcrypt-hash");
+    }
+
+    @Test
+    void changesPasswordAndRevokesAllActiveRefreshTokens() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
+
+        service.changePassword(userId, new ChangePasswordRequest("OldPass1!", "NewPass2@"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
+        verify(users).save(user);
+        verify(refreshTokens).revokeAllOfUser(userId);
+    }
+
+    @Test
+    void throws404WhenUserDoesNotExist() {
+        when(users.findById(userId)).thenReturn(Optional.empty());
+
+        assertError(new ChangePasswordRequest("OldPass1!", "NewPass2@"), HttpStatus.NOT_FOUND, "USER_NOT_FOUND");
+        verifyNoInteractions(passwordEncoder, refreshTokens);
+    }
+
+    @Test
+    void throws401WhenCurrentPasswordIsWrong() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("WrongPass1!", "old-bcrypt-hash")).thenReturn(false);
+
+        assertError(new ChangePasswordRequest("WrongPass1!", "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+        verify(users, never()).save(any());
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void throws401WhenCurrentPasswordExceeds72Bytes() {
+        String tooLong = "A1!" + "x".repeat(70);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+
+        assertError(new ChangePasswordRequest(tooLong, "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(users, never()).save(any());
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void throws400WhenNewPasswordMatchesCurrentPassword() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("SamePass1!", "old-bcrypt-hash")).thenReturn(true);
+
+        assertError(new ChangePasswordRequest("SamePass1!", "SamePass1!"), HttpStatus.BAD_REQUEST, "SAME_PASSWORD");
+        verify(users, never()).save(any());
+        verifyNoInteractions(refreshTokens);
+    }
+
+    private void assertError(ChangePasswordRequest request, HttpStatus expectedStatus, String expectedCode) {
+        assertThatThrownBy(() -> service.changePassword(userId, request))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(expectedStatus);
+                    assertThat(e.getCode()).isEqualTo(expectedCode);
+                });
+    }
+}
