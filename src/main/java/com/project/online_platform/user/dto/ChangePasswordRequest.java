@@ -17,6 +17,7 @@ public record ChangePasswordRequest(
     /** Leaves the passwords out so that logging a request can never leak a credential. */
     @Override
     public String toString(){
+
         return "ChangePasswordRequest[]";
     }
 }
