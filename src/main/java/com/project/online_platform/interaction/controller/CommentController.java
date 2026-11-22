@@ -22,22 +22,17 @@ import com.project.online_platform.shared.security.CurrentUserProvider;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 
 /** UC-INT-01 and UC-INT-03 - edit, delete and report comments (FR-INT-04..06). */
 @RestController
 @RequestMapping("/api/v1/comments")
+@RequiredArgsConstructor 
 public class CommentController {
 
     private final DiscussionService discussionService;
     private final ReportService reportService;
     private final CurrentUserProvider currentUser;
-
-    public CommentController(DiscussionService discussionService, ReportService reportService,
-            CurrentUserProvider currentUser) {
-        this.discussionService = discussionService;
-        this.reportService = reportService;
-        this.currentUser = currentUser;
-    }
 
     /** FR-INT-04: the author edits their own comment. */
     @PatchMapping("/{commentId}")

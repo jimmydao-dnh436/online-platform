@@ -8,7 +8,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,9 +26,10 @@ import com.project.online_platform.course.dto.request.CourseSort;
 import com.project.online_platform.course.dto.response.CourseDetail;
 import com.project.online_platform.course.dto.response.CourseSummary;
 import com.project.online_platform.course.dto.response.PageResponse;
-import com.project.online_platform.course.entity.Category;
+import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.ContentType;
 import com.project.online_platform.course.entity.Course;
+import com.project.online_platform.course.entity.CourseLevel;
 import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.entity.Section;
@@ -46,8 +46,8 @@ class CatalogServiceTest {
     private final LessonRepository lessons = mock(LessonRepository.class);
     private final CatalogService service = new CatalogService(courses, sections, lessons);
 
-    private static Category category() {
-        Category category = new Category();
+    private static CategoryEntity category() {
+        CategoryEntity category = new CategoryEntity();
         category.setId(UUID.randomUUID());
         category.setTitle("Programming");
         category.setSlug("programming");
@@ -64,7 +64,7 @@ class CatalogServiceTest {
         course.setCategory(category());
         course.setInstructorId(UUID.randomUUID());
         course.setStatus(status);
-        course.setPrice(new BigDecimal("10.00"));
+        course.setLevel(CourseLevel.BEGINNER);
         return course;
     }
 
@@ -102,11 +102,13 @@ class CatalogServiceTest {
                 .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 50), 1));
 
         PageResponse<CourseSummary> response = service.search(
-                new CourseFilter("java", course.getCategory().getId(), null), CourseSort.NEWEST, -2, 500);
+                new CourseFilter("java", course.getCategory().getId(), CourseLevel.BEGINNER),
+                CourseSort.NEWEST, -2, 500);
 
         assertEquals(1, response.content().size());
         assertEquals("Java", response.content().get(0).title());
         assertEquals("Programming", response.content().get(0).categoryName());
+        assertEquals(CourseLevel.BEGINNER, response.content().get(0).level());
         assertEquals(50, response.page().size());
         assertEquals(0, response.page().number());
 

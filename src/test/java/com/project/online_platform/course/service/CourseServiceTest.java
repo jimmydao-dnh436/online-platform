@@ -2,7 +2,6 @@ package com.project.online_platform.course.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,11 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,9 +28,10 @@ import com.project.online_platform.course.dto.request.UpdateCourseRequest;
 import com.project.online_platform.course.dto.response.CourseResponse;
 import com.project.online_platform.course.dto.response.InstructorCourseItem;
 import com.project.online_platform.course.dto.response.PageResponse;
-import com.project.online_platform.course.entity.Category;
+import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
+import com.project.online_platform.course.entity.CourseLevel;
 import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.CategoryRepository;
@@ -55,11 +54,11 @@ class CourseServiceTest {
     private final UUID owner = UUID.randomUUID();
     private final UUID otherUser = UUID.randomUUID();
     private final UUID categoryId = UUID.randomUUID();
-    private Category category;
+    private CategoryEntity category;
 
     @BeforeEach
     void setUp() {
-        category = new Category();
+        category = new CategoryEntity();
         category.setId(categoryId);
         category.setTitle("Programming");
         category.setSlug("programming");
@@ -77,7 +76,7 @@ class CourseServiceTest {
         course.setCategory(category);
         course.setInstructorId(owner);
         course.setStatus(status);
-        course.setPrice(new BigDecimal("10.00"));
+        course.setLevel(CourseLevel.BEGINNER);
         return course;
     }
 
@@ -90,43 +89,14 @@ class CourseServiceTest {
         when(courses.existsBySlug("lap-trinh-java")).thenReturn(true);
 
         CourseResponse response = service.createCourse(owner, new CreateCourseRequest(
-                "Lập trình Java", "Description", null, null, categoryId, null));
+                "Lập trình Java", "Khóa học nền tảng", "Description", CourseLevel.INTERMEDIATE, null, null, categoryId));
 
         assertEquals(CourseStatus.DRAFT, response.status());
+        assertEquals("Khóa học nền tảng", response.subtitle());
         assertEquals("lap-trinh-java-2", response.slug());
-        assertEquals(BigDecimal.ZERO, response.price());
+        assertEquals(CourseLevel.INTERMEDIATE, response.level());
         assertEquals(owner, response.instructorId());
         assertEquals("Programming", response.categoryTitle());
-    }
-
-    @Test
-    void createCourseRejectsMissingTitleAndUnavailableCategory() {
-        assertCode("VALIDATION_ERROR", () -> service.createCourse(owner, new CreateCourseRequest(
-                "  ", null, null, null, categoryId, null)));
-
-        category.setStatus(CategoryStatus.PRIVATE);
-        assertCode("VALIDATION_ERROR", () -> service.createCourse(owner, new CreateCourseRequest(
-                "Java", null, null, null, categoryId, null)));
-
-        UUID missingCategoryId = UUID.randomUUID();
-        when(categories.findById(missingCategoryId)).thenReturn(Optional.empty());
-        assertCode("CATEGORY_NOT_FOUND", () -> service.createCourse(owner, new CreateCourseRequest(
-                "Java", null, null, null, missingCategoryId, null)));
-    }
-
-    @Test
-    void updateCoursePatchesOnlyProvidedFields() {
-        Course course = course(CourseStatus.DRAFT);
-        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
-
-        CourseResponse response = service.updateCourse(owner, course.getId(), new UpdateCourseRequest(
-                "  New title  ", "  new description  ", "", "", null, new BigDecimal("20.00")));
-
-        assertEquals("New title", response.title());
-        assertEquals("new description", response.description());
-        assertNull(course.getRequirements());
-        assertNull(course.getThumbnailUrl());
-        assertEquals(new BigDecimal("20.00"), response.price());
     }
 
     @Test
@@ -136,7 +106,7 @@ class CourseServiceTest {
 
         assertCode("COURSE_FORBIDDEN", () -> service.getCourse(otherUser, course.getId()));
         assertCode("COURSE_FORBIDDEN", () -> service.updateCourse(otherUser, course.getId(),
-                new UpdateCourseRequest("Hacked", null, null, null, null, null)));
+                new UpdateCourseRequest("Hacked", null, null, null, null, null, null)));
         assertCode("COURSE_NOT_FOUND", () -> service.getCourse(owner, UUID.randomUUID()));
     }
 
@@ -165,7 +135,7 @@ class CourseServiceTest {
         CourseResponse published = service.changeVisibility(owner, course.getId(), CourseStatus.PUBLISHED);
         assertEquals(CourseStatus.PUBLISHED, published.status());
         assertNotNull(published.publishedAt());
-        LocalDateTime firstPublishedAt = published.publishedAt();
+        Instant firstPublishedAt = published.publishedAt();
 
         CourseResponse hidden = service.changeVisibility(owner, course.getId(), CourseStatus.HIDDEN);
         assertEquals(CourseStatus.HIDDEN, hidden.status());

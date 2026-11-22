@@ -19,6 +19,14 @@ management interface instructors use to create and edit content and change the c
 | `PUBLISHED` | Publicly visible in the catalogue. Learners can enrol. |
 | `HIDDEN`    | Previously published but hidden. Enrolled learners can still access it; it does not appear in the catalogue. |
 
+### Course level (CourseLevel)
+
+| Level          | Meaning |
+|----------------|---------|
+| `BEGINNER`     | No prior knowledge required. |
+| `INTERMEDIATE` | Some foundational knowledge is expected. |
+| `ADVANCED`     | Deep prior knowledge and experience are expected. |
+
 ### Valid transitions
 
 ```mermaid
@@ -129,8 +137,8 @@ stateDiagram-v2
 |-----------|------|----------|---------|-------------|
 | `keyword` | string | no | — | Search by title or description (case-insensitive). |
 | `categoryId` | UUID | no | — | Filter by category. Use an `id` returned by `GET /api/v1/categories`. |
-| `priceType` | enum | no | — | `FREE` (price = 0) or `PAID` (price > 0). |
-| `sort` | enum | no | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC`, `PRICE_DESC`. |
+| `level` | enum | no | — | Filter by `BEGINNER`, `INTERMEDIATE` or `ADVANCED`. |
+| `sort` | enum | no | `NEWEST` | `NEWEST` or `LATEST`. |
 | `page` | int | no | `0` | Page (0-based). |
 | `size` | int | no | `20` | Page size, maximum 50. |
 
@@ -145,7 +153,7 @@ stateDiagram-v2
       "title": "Java Programming",
       "thumbnailUrl": "https://example.com/thumb.jpg",
       "categoryName": "Programming",
-      "price": 299000.00
+      "level": "INTERMEDIATE"
     }
   ],
   "page": {
@@ -178,7 +186,7 @@ to protect the content.
   "requirements": "Basic programming knowledge.",
   "categorySlug": "programming",
   "categoryName": "Programming",
-  "price": 299000.00,
+  "level": "INTERMEDIATE",
   "status": "PUBLISHED",
   "instructorId": "uuid-...",
   "publishedAt": "2026-09-01T10:00:00",
@@ -232,7 +240,7 @@ to protect the content.
       "title": "Java Programming",
       "slug": "java-programming",
       "thumbnailUrl": null,
-      "price": 299000.00,
+      "level": "INTERMEDIATE",
       "status": "PUBLISHED",
       "categoryName": "Programming",
       "createdAt": "2026-08-01T09:00:00",
@@ -261,22 +269,24 @@ automatically from the title.
 ```json
 {
   "title": "Java Programming",
+  "subtitle": "From zero to backend developer",
   "description": "Java course from beginner to advanced.",
   "requirements": "Basic programming knowledge.",
   "thumbnailUrl": "https://example.com/thumb.jpg",
   "categoryId": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
-  "price": 299000.00
+  "level": "INTERMEDIATE"
 }
 ```
 
 | Field | Type | Required | Constraint |
 |-------|------|----------|------------|
 | `title` | string | **yes** | 1–200 characters. |
+| `subtitle` | string | no | Maximum 200 characters. |
 | `description` | string | no | Maximum 10000 characters. |
 | `requirements` | string | no | Maximum 5000 characters. |
 | `thumbnailUrl` | string | no | Maximum 500 characters. |
 | `categoryId` | UUID | **yes** | Must be the id of a PUBLIC category from `GET /api/v1/categories`. |
-| `price` | decimal | no | ≥ 0.00; defaults to 0.00 when null. |
+| `level` | enum | **yes** | `BEGINNER`, `INTERMEDIATE` or `ADVANCED`. |
 
 **Response `201 Created`** + header `Location: /api/v1/instructor/courses/{id}`:
 
@@ -284,11 +294,12 @@ automatically from the title.
 {
   "id": "a1b2c3d4-...",
   "title": "Java Programming",
+  "subtitle": "From zero to backend developer",
   "slug": "java-programming",
   "description": "Java course from beginner to advanced.",
   "requirements": "Basic programming knowledge.",
   "thumbnailUrl": "https://example.com/thumb.jpg",
-  "price": 299000.00,
+  "level": "INTERMEDIATE",
   "status": "DRAFT",
   "categoryId": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
   "categoryTitle": "Programming",
@@ -324,22 +335,24 @@ automatically from the title.
 ```json
 {
   "title": "New name",
+  "subtitle": "New subtitle",
   "description": "New description",
   "requirements": "",
   "thumbnailUrl": null,
   "categoryId": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a80",
-  "price": 0.00
+  "level": "INTERMEDIATE"
 }
 ```
 
 | Field | Type | Constraint |
 |-------|------|------------|
 | `title` | string | Maximum 200 characters; must not be blank if provided. |
+| `subtitle` | string | Maximum 200 characters; `""` → clear. |
 | `description` | string | Maximum 10000 characters; `""` → clear. |
 | `requirements` | string | Maximum 5000 characters; `""` → clear. |
 | `thumbnailUrl` | string | Maximum 500 characters; `""` → clear. |
 | `categoryId` | UUID | Must be the id of a PUBLIC category if provided. |
-| `price` | decimal | ≥ 0.00. |
+| `level` | enum | `BEGINNER`, `INTERMEDIATE` or `ADVANCED`; omission keeps the current value. |
 
 **Response `200 OK`:** same structure as `CourseResponse`.
 
@@ -632,5 +645,11 @@ the category filter. The response is a plain JSON array, not a paged response. `
 |-------|------------|
 | `NEWEST` (default) | `publishedAt` descending |
 | `LATEST` | `publishedAt` ascending |
-| `PRICE_ASC` | Price ascending |
-| `PRICE_DESC` | Price descending |
+
+### CourseLevel
+
+| Value | Description |
+|-------|-------------|
+| `BEGINNER` | No prior knowledge required. |
+| `INTERMEDIATE` | Some foundational knowledge is expected. |
+| `ADVANCED` | Deep prior knowledge and experience are expected. |

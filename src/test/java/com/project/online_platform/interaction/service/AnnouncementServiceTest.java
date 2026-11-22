@@ -69,7 +69,7 @@ class AnnouncementServiceTest {
 
     @Test
     void onlyTheCourseTeamPublishes() {
-        doThrow(InteractionErrors.notCourseTeam()).when(access).requireCourseTeam(instructor, courseId);
+        doThrow(InteractionErrors.notCourseManager()).when(access).requireCourseManager(instructor, courseId);
 
         assertCode("NOT_COURSE_TEAM", () -> service.publish(instructor, courseId,
                 new CreateAnnouncementRequest("Title", "Content")));

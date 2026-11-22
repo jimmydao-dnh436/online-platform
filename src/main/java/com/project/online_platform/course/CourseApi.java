@@ -33,8 +33,17 @@ public interface CourseApi {
     /** Batch lookup of lessons by id; unknown ids are absent from the map. */
     Map<UUID, LessonRef> findLessons(Collection<UUID> lessonIds);
 
-    /** True when the user is owner, instructor or teaching assistant of the course (BR-CRS-03). */
+    /** True when the user is the owner or a teaching assistant of the course (BR-CRS-03). */
     boolean isCourseTeamMember(UUID courseId, UUID userId);
+
+    /**
+     * True only for the owner. Announcements, deadlines and discussion moderation use this instead of
+     * {@link #isCourseTeamMember} so a teaching assistant does not inherit management powers.
+     */
+    boolean canManageCourse(UUID courseId, UUID userId);
+
+    /** True for the owner or a teaching assistant whose grading permission is enabled (FR-CRS-14). */
+    boolean canGrade(UUID courseId, UUID userId);
 
     /** FR-ADM-03: every course whatever its visibility; query matches the title; visibility may be null. */
     Page<CourseRef> searchCourses(String query, String visibility, Pageable pageable);

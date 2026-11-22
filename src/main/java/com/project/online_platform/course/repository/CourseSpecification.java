@@ -1,6 +1,5 @@
 package com.project.online_platform.course.repository;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +12,6 @@ import org.springframework.data.jpa.domain.Specification;
 
 import com.project.online_platform.course.dto.request.CourseFilter;
 import com.project.online_platform.course.entity.Course;
-import com.project.online_platform.course.entity.CoursePriceType;
 import com.project.online_platform.course.entity.CourseStatus;
 
 public final class CourseSpecification {
@@ -21,7 +19,7 @@ public final class CourseSpecification {
     private CourseSpecification() {
     }
 
-    /** Public catalogue: keyword, category and price filters plus the requested status. */
+    /** Public catalogue: keyword, category and level filters plus the requested status. */
     public static Specification<Course> byFilter(CourseFilter filter, CourseStatus status) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -36,11 +34,8 @@ public final class CourseSpecification {
                 predicates.add(cb.equal(root.get("category").get("id"), filter.categoryId()));
             }
 
-            if (filter != null && filter.priceType() == CoursePriceType.FREE) {
-                predicates.add(cb.equal(root.get("price"), BigDecimal.ZERO));
-            }
-            if (filter != null && filter.priceType() == CoursePriceType.PAID) {
-                predicates.add(cb.greaterThan(root.get("price"), BigDecimal.ZERO));
+            if (filter != null && filter.level() != null) {
+                predicates.add(cb.equal(root.get("level"), filter.level()));
             }
 
             return cb.and(predicates.toArray(Predicate[]::new));

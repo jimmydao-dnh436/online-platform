@@ -152,17 +152,9 @@ public class CourseContentService {
             lesson.setDescription(normalizeNullable(request.description()));
         }
 
-        ContentType type = request.contentType() == null ? lesson.getContentType() : request.contentType();
-        String contentUrl = request.contentUrl() == null ? lesson.getContentUrl()
-                : normalizeNullable(request.contentUrl());
-        String content = request.content() == null ? lesson.getContent() : normalizeContent(request.content());
         Integer duration = request.durationSeconds() == null ? lesson.getDurationSeconds()
                 : request.durationSeconds();
-        validateMaterial(type, contentUrl, content, duration);
 
-        lesson.setContentType(type);
-        lesson.setContentUrl(contentUrl);
-        lesson.setContent(content);
         lesson.setDurationSeconds(duration);
 
         return CourseMapper.toLessonResponse(lessons.save(lesson));

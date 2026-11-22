@@ -1,7 +1,8 @@
 package com.project.online_platform.course.dto.request;
 
-import java.math.BigDecimal;
 import java.util.UUID;
+
+import com.project.online_platform.course.entity.CourseLevel;
 
 import jakarta.validation.constraints.*;
 
@@ -10,8 +11,14 @@ public record CreateCourseRequest(
     @Size(max = 200)
     String title,
 
+    @Size(max = 200)
+    String subtitle,
+
     @Size(max = 10000)
     String description,
+    
+    @NotNull(message = "Level is required")
+    CourseLevel level,
 
     @Size(max = 5000)
     String requirements,
@@ -20,10 +27,6 @@ public record CreateCourseRequest(
     String thumbnailUrl,
 
     @NotNull(message = "Category is required")
-    UUID categoryId,
-
-    @DecimalMin(value = "0.00", message = "Price must not be negative")
-    @Digits(integer = 10, fraction = 2, message = "Invalid price format")
-    BigDecimal price
+    UUID categoryId
 ) {
 }

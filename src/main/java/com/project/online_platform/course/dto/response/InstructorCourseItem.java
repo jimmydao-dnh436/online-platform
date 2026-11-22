@@ -1,9 +1,9 @@
 package com.project.online_platform.course.dto.response;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
+import com.project.online_platform.course.entity.CourseLevel;
 import com.project.online_platform.course.entity.CourseStatus;
 
 /** Row of the instructor course list (FR-CRS-12). */
@@ -12,11 +12,11 @@ public record InstructorCourseItem(
         String title,
         String slug,
         String thumbnailUrl,
-        BigDecimal price,
+        CourseLevel level,
         CourseStatus status,
         String categoryName,
-        LocalDateTime createdAt,
-        LocalDateTime updatedAt,
-        LocalDateTime publishedAt
+        Instant createdAt,
+        Instant updatedAt,
+        Instant publishedAt
 ) {
 }

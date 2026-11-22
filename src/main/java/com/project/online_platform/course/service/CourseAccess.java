@@ -8,7 +8,9 @@ import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CourseRepository;
 
-/** FR-CRS-13: every instructor action is checked against the course owner. */
+/** 
+ * FR-CRS-13: provide service the to check whether the user is the owner of a given course 
+ */
 @Component
 public class CourseAccess {
 
@@ -18,6 +20,12 @@ public class CourseAccess {
         this.courses = courses;
     }
 
+    /**
+     * Check if the user id matches the course's owner id
+     * @param courseId
+     * @param userId
+     * @return the corresponding Course Entity
+     */
     public Course requireOwned(UUID courseId, UUID userId) {
         Course course = courses.findById(courseId)
                 .orElseThrow(() -> CourseErrors.courseNotFound(courseId));

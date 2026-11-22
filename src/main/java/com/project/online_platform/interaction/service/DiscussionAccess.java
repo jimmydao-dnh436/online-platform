@@ -23,12 +23,14 @@ public class DiscussionAccess {
         this.learningApi = learningApi;
     }
 
+    //* Lấy LessonRef từ Module COURSE */
     public LessonRef requireLesson(UUID lessonId) {
         return Optional.ofNullable(courseApi.findLessons(List.of(lessonId)).get(lessonId))
                 .orElseThrow(() -> InteractionErrors.lessonNotFound(lessonId));
     }
 
-    /** Enrolled learners and the course team take part; an administrator may inspect any discussion. */
+    /** Các học viên đã tham gia khóa học, hoặc course-team member (gồm giảng viên và các trợ giảng)
+     * và admin có quyền xem và tham gia vào discussion (comment) */
     public void requireParticipant(UUID userId, boolean admin, UUID courseId) {
         if (admin || learningApi.isEnrolled(userId, courseId) || courseApi.isCourseTeamMember(courseId, userId)) {
             return;
@@ -36,16 +38,20 @@ public class DiscussionAccess {
         throw InteractionErrors.discussionForbidden();
     }
 
+    /** Kiểm tra người dùng là admin hoặc chủ của khóa học (instructor)
+     * mới có quyền moderate
+     */
     public boolean isModerator(UUID userId, boolean admin, UUID courseId) {
-        return admin || courseApi.isCourseTeamMember(courseId, userId);
+        return admin || courseApi.canManageCourse(courseId, userId);
     }
 
-    public void requireCourseTeam(UUID userId, UUID courseId) {
+    /** Kiểm tra người dùng có phải là chủ khóa học */
+    public void requireCourseManager(UUID userId, UUID courseId) {
         if (courseApi.findCourse(courseId).isEmpty()) {
             throw InteractionErrors.courseNotFound(courseId);
         }
-        if (!courseApi.isCourseTeamMember(courseId, userId)) {
-            throw InteractionErrors.notCourseTeam();
+        if (!courseApi.canManageCourse(courseId, userId)) {
+            throw InteractionErrors.notCourseManager();
         }
     }
 }

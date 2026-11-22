@@ -40,6 +40,36 @@ public final class CourseErrors {
                 "Add at least one chapter and one lesson with material before publishing");
     }
 
+    public static ApiException teamMemberNotFound(UUID userId) {
+        return new ApiException(HttpStatus.NOT_FOUND, "COURSE_TEAM_MEMBER_NOT_FOUND",
+                "Course team member not found: " + userId);
+    }
+
+    public static ApiException teamMemberExists() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_TEAM_MEMBER_EXISTS",
+                "This user is already a teaching assistant of the course");
+    }
+
+    public static ApiException cannotAddOwner() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_ADD_OWNER",
+                "The course owner is already a member of the course team");
+    }
+
+    public static ApiException cannotRemoveOwner() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_REMOVE_OWNER",
+                "The course owner cannot be removed from the course team");
+    }
+
+    public static ApiException cannotChangeOwnerPermission() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_CHANGE_OWNER_PERMISSION",
+                "The course owner always has grading permission");
+    }
+
+    public static ApiException teamLimitReached(int maxMembers) {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_TEAM_LIMIT_REACHED",
+                "A course cannot have more than " + maxMembers + " teaching assistants");
+    }
+
     public static ApiException sectionNotFound(UUID id) {
         return new ApiException(HttpStatus.NOT_FOUND, "SECTION_NOT_FOUND", "Section not found: " + id);
     }

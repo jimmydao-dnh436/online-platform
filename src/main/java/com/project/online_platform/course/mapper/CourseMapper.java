@@ -24,9 +24,11 @@ public class CourseMapper {
     public Course toEntity(CreateCourseRequest request) {
         Course course = new Course();
         course.setTitle(request.title().trim());
+        course.setSubtitle(request.subtitle());
         course.setDescription(request.description());
         course.setRequirements(request.requirements());
         course.setThumbnailUrl(request.thumbnailUrl());
+        course.setLevel(request.level());
         return course;
     }
 
@@ -34,11 +36,12 @@ public class CourseMapper {
         return new CourseResponse(
                 course.getId(),
                 course.getTitle(),
+                course.getSubtitle(),
                 course.getSlug(),
                 course.getDescription(),
                 course.getRequirements(),
                 course.getThumbnailUrl(),
-                course.getPrice(),
+                course.getLevel(),
                 course.getStatus(),
                 course.getCategory().getId(),
                 course.getCategory().getTitle(),
@@ -51,12 +54,12 @@ public class CourseMapper {
 
     public static CourseSummary toSummary(Course course) {
         return new CourseSummary(course.getId(), course.getSlug(), course.getTitle(), course.getThumbnailUrl(),
-                course.getCategory().getTitle(), course.getPrice());
+                course.getCategory().getTitle(), course.getLevel());
     }
 
     public static InstructorCourseItem toInstructorItem(Course course) {
         return new InstructorCourseItem(course.getId(), course.getTitle(), course.getSlug(),
-                course.getThumbnailUrl(), course.getPrice(), course.getStatus(), course.getCategory().getTitle(),
+                course.getThumbnailUrl(), course.getLevel(), course.getStatus(), course.getCategory().getTitle(),
                 course.getCreatedAt(), course.getUpdatedAt(), course.getPublishedAt());
     }
 
@@ -73,9 +76,9 @@ public class CourseMapper {
                                 .toList()))
                 .toList();
 
-        return new CourseDetail(course.getId(), course.getSlug(), course.getTitle(), course.getThumbnailUrl(),
+        return new CourseDetail(course.getId(), course.getSlug(), course.getTitle(), course.getSubtitle(), course.getThumbnailUrl(),
                 course.getDescription(), course.getRequirements(), course.getCategory().getSlug(),
-                course.getCategory().getTitle(), course.getPrice(), course.getStatus(), course.getInstructorId(),
+                course.getCategory().getTitle(), course.getLevel(), course.getStatus(), course.getInstructorId(),
                 course.getPublishedAt(), course.getUpdatedAt(), publicSections);
     }
 

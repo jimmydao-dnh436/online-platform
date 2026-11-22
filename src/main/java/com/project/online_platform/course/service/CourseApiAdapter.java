@@ -1,6 +1,6 @@
 package com.project.online_platform.course.service;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +24,7 @@ import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseSpecification;
+import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 
 /** Implements the public Course contract used by the Learning and Administration modules. */
@@ -32,10 +33,13 @@ public class CourseApiAdapter implements CourseApi {
 
     private final CourseRepository courses;
     private final LessonRepository lessons;
+    private final CourseTeamMemberRepository teamMembers;
 
-    public CourseApiAdapter(CourseRepository courses, LessonRepository lessons) {
+    public CourseApiAdapter(CourseRepository courses, LessonRepository lessons,
+            CourseTeamMemberRepository teamMembers) {
         this.courses = courses;
         this.lessons = lessons;
+        this.teamMembers = teamMembers;
     }
 
     @Override
@@ -73,7 +77,21 @@ public class CourseApiAdapter implements CourseApi {
     @Override
     @Transactional(readOnly = true)
     public boolean isCourseTeamMember(UUID courseId, UUID userId) {
+        return courses.existsByIdAndInstructorId(courseId, userId)
+                || teamMembers.existsByCourseIdAndUserId(courseId, userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean canManageCourse(UUID courseId, UUID userId) {
         return courses.existsByIdAndInstructorId(courseId, userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean canGrade(UUID courseId, UUID userId) {
+        return courses.existsByIdAndInstructorId(courseId, userId)
+                || teamMembers.existsByCourseIdAndUserIdAndCanGradeTrue(courseId, userId);
     }
 
     @Override
@@ -107,7 +125,7 @@ public class CourseApiAdapter implements CourseApi {
 
         course.setStatus(target);
         if (target == CourseStatus.PUBLISHED && course.getPublishedAt() == null) {
-            course.setPublishedAt(LocalDateTime.now());
+            course.setPublishedAt(Instant.now());
         }
         return toRef(courses.save(course));
     }

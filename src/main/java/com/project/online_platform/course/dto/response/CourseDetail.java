@@ -1,11 +1,11 @@
 package com.project.online_platform.course.dto.response;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import com.project.online_platform.course.entity.ContentType;
+import com.project.online_platform.course.entity.CourseLevel;
 import com.project.online_platform.course.entity.CourseStatus;
 
 /** Public course detail (FR-CRS-04). Lesson material URLs are intentionally not exposed. */
@@ -13,16 +13,17 @@ public record CourseDetail(
     UUID id,
     String slug,
     String title,
+    String subTitle,
     String thumbnailUrl,
     String description,
     String requirements,
     String categorySlug,
     String categoryName,
-    BigDecimal price,
+    CourseLevel level,
     CourseStatus status,
     UUID instructorId,
-    LocalDateTime publishedAt,
-    LocalDateTime updatedAt,
+    Instant publishedAt,
+    Instant updatedAt,
     List<PublicSection> sections
 ) {
     public record PublicSection(

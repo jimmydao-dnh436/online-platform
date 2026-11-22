@@ -5,10 +5,11 @@ import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import com.project.online_platform.course.entity.Category;
+import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 
-public interface CategoryRepository extends JpaRepository<Category, UUID> {
+public interface CategoryRepository extends JpaRepository<CategoryEntity, UUID> {
 
-    List<Category> findAllByStatusOrderByTitleAsc(CategoryStatus status);
+    List<CategoryEntity> findAllByStatusOrderByTitleAsc(CategoryStatus status);
+    boolean exexistsBySlug(String slug);
 }

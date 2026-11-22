@@ -30,6 +30,7 @@ import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.entity.Section;
 import com.project.online_platform.course.repository.CourseRepository;
+import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.shared.error.ApiException;
 
@@ -38,7 +39,8 @@ class CourseApiAdapterTest {
 
     private final CourseRepository courses = mock(CourseRepository.class);
     private final LessonRepository lessons = mock(LessonRepository.class);
-    private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons);
+    private final CourseTeamMemberRepository teamMembers = mock(CourseTeamMemberRepository.class);
+    private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons, teamMembers);
 
     private final UUID owner = UUID.randomUUID();
 
@@ -145,12 +147,43 @@ class CourseApiAdapterTest {
     }
 
     @Test
-    void teamMembershipIsOwnership() {
+    void teamMembershipIncludesTheOwnerAndTeachingAssistants() {
         UUID courseId = UUID.randomUUID();
+        UUID assistant = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
         when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
-        when(courses.existsByIdAndInstructorId(courseId, UUID.randomUUID())).thenReturn(false);
+        when(courses.existsByIdAndInstructorId(courseId, assistant)).thenReturn(false);
+        when(teamMembers.existsByCourseIdAndUserId(courseId, assistant)).thenReturn(true);
 
         assertTrue(adapter.isCourseTeamMember(courseId, owner));
+        assertTrue(adapter.isCourseTeamMember(courseId, assistant));
+        assertFalse(adapter.isCourseTeamMember(courseId, outsider));
+    }
+
+    @Test
+    void canManageCourseIsOwnerOnly() {
+        UUID courseId = UUID.randomUUID();
+        UUID assistant = UUID.randomUUID();
+        when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
+        when(courses.existsByIdAndInstructorId(courseId, assistant)).thenReturn(false);
+
+        assertTrue(adapter.canManageCourse(courseId, owner));
+        assertFalse(adapter.canManageCourse(courseId, assistant));
+    }
+
+    @Test
+    void canGradeRequiresTheOwnerOrAnEnabledAssistant() {
+        UUID courseId = UUID.randomUUID();
+        UUID enabled = UUID.randomUUID();
+        UUID disabled = UUID.randomUUID();
+        when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
+        when(courses.existsByIdAndInstructorId(courseId, enabled)).thenReturn(false);
+        when(courses.existsByIdAndInstructorId(courseId, disabled)).thenReturn(false);
+        when(teamMembers.existsByCourseIdAndUserIdAndCanGradeTrue(courseId, enabled)).thenReturn(true);
+
+        assertTrue(adapter.canGrade(courseId, owner));
+        assertTrue(adapter.canGrade(courseId, enabled));
+        assertFalse(adapter.canGrade(courseId, disabled));
     }
 
     @Test

@@ -15,20 +15,16 @@ import com.project.online_platform.shared.security.CurrentUserProvider;
 import com.project.online_platform.shared.web.Pages;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 
 /** FR-INT-11: enrolled learners and the course team read the announcements of a course. */
 @RestController
+@RequiredArgsConstructor 
 @RequestMapping("/api/v1/courses/{courseId}/announcements")
 public class CourseAnnouncementController {
 
     private final AnnouncementService announcementService;
     private final CurrentUserProvider currentUser;
-
-    public CourseAnnouncementController(AnnouncementService announcementService,
-            CurrentUserProvider currentUser) {
-        this.announcementService = announcementService;
-        this.currentUser = currentUser;
-    }
 
     @GetMapping
     public PagedModel<AnnouncementResponse> list(@PathVariable UUID courseId,

@@ -6,9 +6,7 @@ import org.springframework.data.domain.Sort;
 
 public enum CourseSort {
     NEWEST("publishedAt", Sort.Direction.DESC),
-    LATEST("publishedAt", Sort.Direction.ASC),
-    PRICE_ASC("price", Sort.Direction.ASC),
-    PRICE_DESC("price", Sort.Direction.DESC);
+    LATEST("publishedAt", Sort.Direction.ASC);
 
     private final Sort sort;
 
@@ -19,4 +17,3 @@ public enum CourseSort {
     
     public Sort toSort() { return this.sort; }  
 }
-

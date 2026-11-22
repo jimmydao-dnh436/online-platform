@@ -1,7 +1,6 @@
 package com.project.online_platform.course.service;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -16,7 +15,7 @@ import com.project.online_platform.course.dto.request.UpdateCourseRequest;
 import com.project.online_platform.course.dto.response.CourseResponse;
 import com.project.online_platform.course.dto.response.InstructorCourseItem;
 import com.project.online_platform.course.dto.response.PageResponse;
-import com.project.online_platform.course.entity.Category;
+import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
@@ -60,13 +59,15 @@ public class CourseService {
         if (request.title() == null || request.title().isBlank()) {
             throw CourseErrors.invalidField("title", "Title is required");
         }
-        Category category = requirePublicCategory(request.categoryId());
+        if (request.level() == null) {
+            throw CourseErrors.invalidField("level", "Level is required");
+        }
+        CategoryEntity category = requirePublicCategory(request.categoryId());
 
         Course course = courseMapper.toEntity(request);
         course.setCategory(category);
         course.setInstructorId(instructorId);
         course.setStatus(CourseStatus.DRAFT);
-        course.setPrice(request.price() == null ? BigDecimal.ZERO : request.price());
         course.setSlug(generateUniqueSlug(course.getTitle()));
 
         return courseMapper.toResponse(courseRepository.save(course));
@@ -86,6 +87,9 @@ public class CourseService {
             }
             course.setTitle(title);
         }
+        if (request.subtitle() != null) {
+            course.setSubtitle(normalizeNullable(request.subtitle()));
+        }
         if (request.description() != null) {
             course.setDescription(normalizeNullable(request.description()));
         }
@@ -98,8 +102,8 @@ public class CourseService {
         if (request.categoryId() != null) {
             course.setCategory(requirePublicCategory(request.categoryId()));
         }
-        if (request.price() != null) {
-            course.setPrice(request.price());
+        if (request.level() != null) {
+            course.setLevel(request.level());
         }
 
         return courseMapper.toResponse(courseRepository.save(course));
@@ -155,7 +159,7 @@ public class CourseService {
             }
             course.setStatus(CourseStatus.PUBLISHED);
             if (course.getPublishedAt() == null) {
-                course.setPublishedAt(LocalDateTime.now());
+                course.setPublishedAt(Instant.now());
             }
         }
 
@@ -167,11 +171,11 @@ public class CourseService {
                 && lessonRepository.countWithMaterialByCourseId(courseId) > 0;
     }
 
-    private Category requirePublicCategory(UUID categoryId) {
+    private CategoryEntity requirePublicCategory(UUID categoryId) {
         if (categoryId == null) {
             throw CourseErrors.invalidField("categoryId", "is required");
         }
-        Category category = categoryRepository.findById(categoryId)
+        CategoryEntity category = categoryRepository.findById(categoryId)
                 .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
         if (category.getStatus() != CategoryStatus.PUBLIC) {
             throw CourseErrors.invalidField("categoryId", "Category is not available");

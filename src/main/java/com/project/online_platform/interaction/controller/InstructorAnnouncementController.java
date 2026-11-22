@@ -17,20 +17,16 @@ import com.project.online_platform.shared.security.CurrentUserProvider;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 
 /** UC-INT-05 - the course team publishes an announcement (FR-INT-11). */
 @RestController
 @RequestMapping("/api/v1/instructor/courses/{courseId}/announcements")
+@RequiredArgsConstructor 
 public class InstructorAnnouncementController {
 
     private final AnnouncementService announcementService;
     private final CurrentUserProvider currentUser;
-
-    public InstructorAnnouncementController(AnnouncementService announcementService,
-            CurrentUserProvider currentUser) {
-        this.announcementService = announcementService;
-        this.currentUser = currentUser;
-    }
 
     @PostMapping
     public ResponseEntity<AnnouncementResponse> publish(@PathVariable UUID courseId,

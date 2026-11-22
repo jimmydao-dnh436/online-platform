@@ -22,7 +22,7 @@ Endpoints are specified in [docs/api/course-api.md](../api/course-api.md).
 | ID | UC-CRS-01 |
 | Name | Browse and Search Catalogue |
 | Primary actor | Visitor or Learner (no login required) |
-| Goal | Find published courses by keyword, category and price type, sort the results and move through pages |
+| Goal | Find published courses by keyword, category and level, sort the results and move through pages |
 | Related FR | FR-CRS-01, FR-CRS-02, FR-CRS-03 (Could) |
 | Related US | US-04 |
 | Preconditions | None. The catalogue is public and contains only courses with status **PUBLISHED**. |
@@ -31,11 +31,11 @@ Endpoints are specified in [docs/api/course-api.md](../api/course-api.md).
 **Main flow**
 
 1. The user opens the catalogue. The client loads the filter options with `GET /api/v1/categories`, which returns every category with status **PUBLIC**, sorted by title.
-2. The user enters a keyword, or chooses a category, price type, sort option or page.
-3. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `priceType`, `sort`, `page` and `size`.
+2. The user enters a keyword, or chooses a category, level, sort option or page.
+3. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `level`, `sort`, `page` and `size`.
 4. The system applies the defaults and limits: `sort=NEWEST`, `page=0`, `size=20`; a negative page becomes 0, a size below 1 becomes 20 and a size above 50 is capped at 50.
-5. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively, `categoryId` and `priceType` filter the result and `sort` defines the order.
-6. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and price) and builds the page metadata (size, page number, total elements and total pages).
+5. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively, `categoryId` and `level` filter the result and `sort` defines the order.
+6. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and level) and builds the page metadata (size, page number, total elements and total pages).
 7. The system returns **200** with the course page.
 8. The client renders the category options, the course cards and the pagination controls. Selecting a card starts UC-CRS-02.
 9. The user can change the keyword, filter, sort option or page and repeat from step 3.
@@ -46,20 +46,20 @@ Endpoints are specified in [docs/api/course-api.md](../api/course-api.md).
 |---|---|---|---|
 | `keyword` | string | — | Search in title and description, case-insensitive. |
 | `categoryId` | UUID | — | Only courses in this category; the id comes from `GET /api/v1/categories`. |
-| `priceType` | enum | — | `FREE` (price = 0) or `PAID` (price > 0). |
-| `sort` | enum | `NEWEST` | `NEWEST`, `LATEST`, `PRICE_ASC` or `PRICE_DESC`. |
+| `level` | enum | — | `BEGINNER`, `INTERMEDIATE` or `ADVANCED`. |
+| `sort` | enum | `NEWEST` | `NEWEST` or `LATEST`. |
 | `page` | int | `0` | Page number, 0-based. |
 | `size` | int | `20` | Page size, from 1 to 50. |
 
 **Alternate and exception flows**
 
 - 1a. The category request fails: the client keeps the category options it already has and the catalogue remains usable.
-- 1b. No category is **PUBLIC**: the category filter shows an empty list; the keyword and price filters still work.
+- 1b. No category is **PUBLIC**: the category filter shows an empty list; the keyword and level filters still work.
 - 3a. A parameter is omitted: its default is used and no error is returned.
 - 3b. `page` is negative: the system uses page 0. `size` is below 1 or above 50: the system uses 20 or 50 respectively.
 - 5a. No course matches: the system returns **200** with an empty `content` list and `totalElements = 0`; the page shows an empty state.
 - 5b. `categoryId` does not exist: the filter returns no course; this is not an error.
-- 5c. A query value is malformed (for example a `categoryId`, page or size that is not a UUID or integer, or an unknown `priceType` or `sort`): **400 VALIDATION_ERROR**.
+- 5c. A query value is malformed (for example a `categoryId`, page or size that is not a UUID or integer, or an unknown `level` or `sort`): **400 VALIDATION_ERROR**.
 - **Any step.** No authentication is required. A missing or expired token does not block access to the catalogue or the category list.
 
 **Postconditions**
@@ -76,7 +76,7 @@ flowchart TD
     B --> C{"Category list loaded?"}
     C -- no --> D["Keep the previous category options"]
     C -- yes --> E["Show PUBLIC categories sorted by title"]
-    D --> F["Build the query: keyword, categoryId, priceType, sort, page, size"]
+    D --> F["Build the query: keyword, categoryId, level, sort, page, size"]
     E --> F
     F --> G{"Query values valid?"}
     G -- no --> X1["400 VALIDATION_ERROR"]
@@ -114,7 +114,7 @@ sequenceDiagram
     CAT-->>P: 200 list of PUBLIC categories
     P-->>U: show the category filter
     U->>P: enter a keyword and/or choose filters
-    P->>C: GET /api/v1/courses?keyword=&categoryId=&priceType=&sort=&page=&size=
+    P->>C: GET /api/v1/courses?keyword=&categoryId=&level=&sort=&page=&size=
     alt malformed query parameter
         C-->>P: 400 VALIDATION_ERROR
     else valid query
@@ -158,7 +158,7 @@ sequenceDiagram
 3. The system looks up the course by slug and status **PUBLISHED**.
 4. If the course does not exist or is not published, the system returns **404 COURSE_NOT_FOUND** and the page shows a not-found state.
 5. The system loads the course chapters ordered by position and the lessons ordered by chapter position, then by lesson position.
-6. The system groups the lessons under their chapters and builds a `CourseDetail` with the course overview, category, price, status, instructor, publication time, update time and the ordered syllabus.
+6. The system groups the lessons under their chapters and builds a `CourseDetail` with the course overview, category, level, status, instructor, publication time, update time and the ordered syllabus.
 7. The system omits `contentUrl` and `content` from every lesson, so the public response never exposes learning material.
 8. The system returns **200** with the course detail.
 9. The page renders the course overview and syllabus. The user can enrol (UC-LRN-01) or return to the catalogue (UC-CRS-01).
@@ -167,7 +167,7 @@ sequenceDiagram
 
 | Group | Fields |
 |---|---|
-| Course | `id`, `slug`, `title`, `thumbnailUrl`, `description`, `requirements`, `categorySlug`, `categoryName`, `price`, `status`, `instructorId`, `publishedAt`, `updatedAt` |
+| Course | `id`, `slug`, `title`, `thumbnailUrl`, `description`, `requirements`, `categorySlug`, `categoryName`, `level`, `status`, `instructorId`, `publishedAt`, `updatedAt` |
 | Chapter | `id`, `title`, `description`, `position` |
 | Lesson (public) | `id`, `title`, `description`, `contentType`, `durationSeconds`, `position` |
 
@@ -266,17 +266,18 @@ sequenceDiagram
 **Main flow**
 
 1. The instructor selects **Create new course**.
-2. The system displays the course form (title, description, requirements, thumbnail URL, category, price) and the list of PUBLIC categories.
+2. The system displays the course form (title, subtitle, description, requirements, thumbnail URL, category, level) and the list of PUBLIC categories.
 3. The instructor fills in the form and submits it.
 4. The system validates the input (BR-CRS-04):
     - Title is required, at most 200 characters;
+    - Subtitle at most 200 characters;
     - Description at most 10,000 characters;
     - Requirements at most 5,000 characters;
     - Thumbnail URL at most 500 characters;
     - Category is required;
-    - Price is not negative, at most 10 integer digits and 2 decimal digits.
+    - Level is required and must be `BEGINNER`, `INTERMEDIATE` or `ADVANCED`.
 5. The system checks that the selected category exists and has status **PUBLIC**.
-6. The system builds the course from the input and sets the category, the instructor ID (taken from the logged-in account), the status **DRAFT** and the price.
+6. The system builds the course from the input and sets the category, the instructor ID (taken from the logged-in account), the status **DRAFT** and the level.
 7. The system generates a unique slug from the title (BR-CRS-02).
 8. The system saves the course in one transaction.
 9. The system returns **201** with the new course (status **DRAFT**) and the page shows the course.
@@ -284,8 +285,7 @@ sequenceDiagram
 **Alternate and exception flows**
 
 - 3a. The instructor cancels: nothing is saved and the system returns to the previous screen.
-- 4a. The input is invalid (missing title or category, value too long, negative or malformed price): **400 VALIDATION_ERROR** with an `errors` map of invalid fields; the instructor corrects the form and resubmits.
-- 4b. The price is empty: the system sets the price to 0 (free) and continues at step 5.
+- 4a. The input is invalid (missing title, category or level, value too long): **400 VALIDATION_ERROR** with an `errors` map of invalid fields; the instructor corrects the form and resubmits.
 - 5a. The category does not exist: **404 CATEGORY_NOT_FOUND**.
 - 5b. The category exists but is not **PUBLIC**: **400 VALIDATION_ERROR** with `errors.categoryId` = "Category is not available".
 - 7a. The slug already exists: the system appends a number suffix (-2, -3, …) until it is unique, then continues at step 8.
@@ -294,7 +294,7 @@ sequenceDiagram
 
 **Postconditions**
 
-**Success**: a course exists with status **DRAFT**, linked to the instructor and the category, with a unique slug and price (0 if not entered). It does not appear in the public catalogue until it is published (UC-CRS-06).
+**Success**: a course exists with status **DRAFT**, linked to the instructor and the category, with a unique slug and a level. It does not appear in the public catalogue until it is published (UC-CRS-06).
 
 **Failure**: no course is created and no data changes.
 
@@ -315,11 +315,7 @@ flowchart TD
     G -- no --> X3["404 CATEGORY_NOT_FOUND"]
     G -- yes --> H{"Category is PUBLIC?"}
     H -- no --> X4["400 VALIDATION_ERROR (errors.categoryId)"]
-    H -- yes --> I{"Price entered?"}
-    I -- no --> J["Set price to 0"]
-    I -- yes --> K["Use entered price"]
-    J --> L["Set status DRAFT and instructor ID; generate slug from title"]
-    K --> L
+    H -- yes --> L["Set status DRAFT, instructor ID and level; generate slug from title"]
     L --> M{"Slug already used?"}
     M -- yes --> N["Append number suffix"]
     N --> M
@@ -364,7 +360,7 @@ sequenceDiagram
     else category not PUBLIC
         S-->>P: 400 VALIDATION_ERROR (errors.categoryId)
     end
-    S->>S: build course (status DRAFT, price default 0)
+    S->>S: build course (status DRAFT, level from request)
     S->>R: existsBySlug(slug)
     loop slug already used
         S->>S: append number suffix
@@ -400,7 +396,7 @@ sequenceDiagram
 **Main flow**
 1. The instructor selects **Edit course** on one of their courses.
 2. The system loads the course and checks that the caller owns it (BR-CRS-03).
-3. The system displays the edit form filled with the current values (title, description, requirements, thumbnail URL, category, price) and the list of **PUBLIC** categories.
+3. The system displays the edit form filled with the current values (title, subtitle, description, requirements, thumbnail URL, category, level) and the list of **PUBLIC** categories.
 4. The instructor changes the information and submits the form.
 5. The system validates the input with the same rules as UC-CRS-03A (BR-CRS-04); a provided title must not be blank.
 6. If the category was changed, the system checks that the new category exists and has status **PUBLIC**.

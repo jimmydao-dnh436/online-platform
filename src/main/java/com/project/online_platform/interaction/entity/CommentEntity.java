@@ -79,6 +79,7 @@ public class CommentEntity {
         comment.parentId = parentId;
         comment.content = Objects.requireNonNull(content);
         comment.status = CommentStatus.VISIBLE;
+        comment.edited = false;
         comment.createdAt = now;
         comment.updatedAt = now;
         return comment;

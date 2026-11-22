@@ -21,19 +21,16 @@ import com.project.online_platform.shared.web.Pages;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 
 /** UC-INT-01 - view a lesson discussion and post comments or replies (FR-INT-01..03). */
 @RestController
 @RequestMapping("/api/v1/lessons/{lessonId}/discussion")
+@RequiredArgsConstructor 
 public class DiscussionController {
 
     private final DiscussionService discussionService;
     private final CurrentUserProvider currentUser;
-
-    public DiscussionController(DiscussionService discussionService, CurrentUserProvider currentUser) {
-        this.discussionService = discussionService;
-        this.currentUser = currentUser;
-    }
 
     /** FR-INT-03: visible root comments of a lesson, oldest first, each with its replies. */
     @GetMapping

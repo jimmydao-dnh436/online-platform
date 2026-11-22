@@ -109,9 +109,6 @@
         <mxCell id="c59" edge="1" parent="1" source="c58" style="endArrow=none;html=1;rounded=0;" target="c13">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="c61" edge="1" parent="1" source="c60" style="endArrow=none;html=1;rounded=0;" target="c13">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
         <mxCell id="c63" edge="1" parent="1" source="c62" style="endArrow=none;html=1;rounded=0;" target="c13">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
@@ -366,11 +363,14 @@
         <mxCell id="c56" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffffff;strokeColor=#333333;" value="requirements" vertex="1">
           <mxGeometry height="36" width="92" x="1141" y="829" as="geometry" />
         </mxCell>
-        <mxCell id="c58" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffffff;strokeColor=#333333;" value="price" vertex="1">
+        <mxCell id="c58" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffffff;strokeColor=#333333;" value="level" vertex="1">
           <mxGeometry height="36" width="92" x="1049" y="802" as="geometry" />
         </mxCell>
-        <mxCell id="c60" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffffff;strokeColor=#333333;" value="priceType" vertex="1">
-          <mxGeometry height="36" width="92" x="800" y="865" as="geometry" />
+        <mxCell id="c166" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffffff;strokeColor=#333333;" value="subtitle" vertex="1">
+          <mxGeometry height="36" width="92" x="1330" y="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="c167" edge="1" parent="1" source="c166" style="endArrow=none;html=1;rounded=0;" target="c13">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="c62" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;fontStyle=4;fillColor=#ffffff;strokeColor=#333333;" value="id" vertex="1">
           <mxGeometry height="36" width="96" x="1760" y="742" as="geometry" />
@@ -498,7 +498,7 @@
         <mxCell id="c162" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;" value="lastPositionSeconds" vertex="1">
           <mxGeometry height="36" width="120" x="1630" y="1254" as="geometry" />
         </mxCell>
-        <mxCell id="c164" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fillColor=#f5f5f5;strokeColor=#666666;spacingLeft=10;spacingTop=6;fontSize=12;" value="&lt;b&gt;CHÚ GIẢI&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;ENUM&lt;/b&gt;&lt;br&gt;Course.status: DRAFT, PENDING_REVIEW, PUBLISHED, REJECTED, ARCHIVED&lt;br&gt;Course.priceType: FREE, PAID&lt;br&gt;Course.level: BEGINNER, INTERMEDIATE, ADVANCED&lt;br&gt;Enrollment.status: ACTIVE, COMPLETED, DROPPED&lt;br&gt;Lesson.contentType: VIDEO, DOCUMENT, TEXT, SLIDES&lt;br&gt;Category.status: PUBLIC, PRIVATE&lt;br&gt;moderates.decision: APPROVED, REJECTED" vertex="1">
+        <mxCell id="c164" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fillColor=#f5f5f5;strokeColor=#666666;spacingLeft=10;spacingTop=6;fontSize=12;" value="&lt;b&gt;CHÚ GIẢI&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;ENUM&lt;/b&gt;&lt;br&gt;Course.status: DRAFT, PENDING_REVIEW, PUBLISHED, REJECTED, ARCHIVED&lt;br&gt;Course.level: BEGINNER, INTERMEDIATE, ADVANCED&lt;br&gt;Enrollment.status: ACTIVE, COMPLETED, DROPPED&lt;br&gt;Lesson.contentType: VIDEO, DOCUMENT, TEXT, SLIDES&lt;br&gt;Category.status: PUBLIC, PRIVATE&lt;br&gt;moderates.decision: APPROVED, REJECTED" vertex="1">
           <mxGeometry height="190" width="620" x="90" y="1220" as="geometry" />
         </mxCell>
         <mxCell id="c165" parent="1" style="text;html=1;align=left;fontSize=22;fontStyle=1;" value="ERD – Course Data Schema" vertex="1">

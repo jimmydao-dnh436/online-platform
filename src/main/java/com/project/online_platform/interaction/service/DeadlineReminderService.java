@@ -39,7 +39,7 @@ public class DeadlineReminderService {
     }
 
     public DeadlineReminderResponse create(UUID userId, UUID courseId, CreateDeadlineReminderRequest request) {
-        access.requireCourseTeam(userId, courseId);
+        access.requireCourseManager(userId, courseId);
         Instant now = clock.instant();
         if (!request.dueAt().isAfter(now)) {
             throw InteractionErrors.invalidDeadline("must be in the future");

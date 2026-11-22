@@ -40,8 +40,8 @@ public final class InteractionErrors {
                         "must be a visible root comment of the same lesson")));
     }
 
-    public static ApiException notCourseTeam() {
-        return new ApiException(HttpStatus.FORBIDDEN, "NOT_COURSE_TEAM", "Only the course team can do this");
+    public static ApiException notCourseManager() {
+        return new ApiException(HttpStatus.FORBIDDEN, "NOT_COURSE_TEAM", "Only the course owner can do this");
     }
 
     public static ApiException cannotReportOwnComment() {

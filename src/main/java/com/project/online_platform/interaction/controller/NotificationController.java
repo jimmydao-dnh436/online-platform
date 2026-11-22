@@ -18,19 +18,16 @@ import com.project.online_platform.shared.security.CurrentUserProvider;
 import com.project.online_platform.shared.web.Pages;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 
 /** UC-INT-04 - in-app notifications of the current user (FR-INT-07, FR-INT-08). */
 @RestController
 @RequestMapping("/api/v1/notifications")
+@RequiredArgsConstructor 
 public class NotificationController {
 
     private final NotificationService notificationService;
     private final CurrentUserProvider currentUser;
-
-    public NotificationController(NotificationService notificationService, CurrentUserProvider currentUser) {
-        this.notificationService = notificationService;
-        this.currentUser = currentUser;
-    }
 
     /** 1. My notifications, newest first; {@code unreadOnly=true} hides the read ones. */
     @GetMapping

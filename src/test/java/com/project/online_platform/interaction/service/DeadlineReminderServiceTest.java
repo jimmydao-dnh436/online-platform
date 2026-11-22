@@ -66,7 +66,7 @@ class DeadlineReminderServiceTest {
 
     @Test
     void onlyTheCourseTeamCreatesDeadlines() {
-        doThrow(InteractionErrors.notCourseTeam()).when(access).requireCourseTeam(instructor, courseId);
+        doThrow(InteractionErrors.notCourseManager()).when(access).requireCourseManager(instructor, courseId);
 
         assertCode("NOT_COURSE_TEAM", () -> service.create(instructor, courseId,
                 new CreateDeadlineReminderRequest("Final", NOW.plusSeconds(3600))));
