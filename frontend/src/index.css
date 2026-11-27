@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #f4f6fa;
+
+  --font-display: "Inter", sans-serif;
+
+  --breakpoint-3xl: 120rem;
+}
