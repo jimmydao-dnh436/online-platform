@@ -1,0 +1,94 @@
+package com.project.online_platform.course.exception;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+
+import com.project.online_platform.shared.error.ApiException;
+
+/** Error codes of the Course module. */
+public final class CourseErrors {
+
+    private CourseErrors() {
+    }
+
+    public static ApiException courseNotFound(UUID id) {
+        return new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found: " + id);
+    }
+
+    public static ApiException courseNotFoundBySlug(String slug) {
+        return new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found: " + slug);
+    }
+
+    public static ApiException categoryNotFound(UUID id) {
+        return new ApiException(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND", "Category not found: " + id);
+    }
+
+    public static ApiException forbidden() {
+        return new ApiException(HttpStatus.FORBIDDEN, "COURSE_FORBIDDEN",
+                "Only the course team can change this course");
+    }
+
+    public static ApiException invalidVisibility(String from, String to) {
+        return new ApiException(HttpStatus.CONFLICT, "INVALID_VISIBILITY_CHANGE",
+                "A " + from + " course cannot be changed to " + to);
+    }
+
+    public static ApiException notReadyToPublish() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_NOT_READY_TO_PUBLISH",
+                "Add at least one chapter and one lesson with material before publishing");
+    }
+
+    public static ApiException teamMemberNotFound(UUID userId) {
+        return new ApiException(HttpStatus.NOT_FOUND, "COURSE_TEAM_MEMBER_NOT_FOUND",
+                "Course team member not found: " + userId);
+    }
+
+    public static ApiException teamMemberExists() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_TEAM_MEMBER_EXISTS",
+                "This user is already a teaching assistant of the course");
+    }
+
+    public static ApiException cannotAddOwner() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_ADD_OWNER",
+                "The course owner is already a member of the course team");
+    }
+
+    public static ApiException cannotRemoveOwner() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_REMOVE_OWNER",
+                "The course owner cannot be removed from the course team");
+    }
+
+    public static ApiException cannotChangeOwnerPermission() {
+        return new ApiException(HttpStatus.CONFLICT, "CANNOT_CHANGE_OWNER_PERMISSION",
+                "The course owner always has grading permission");
+    }
+
+    public static ApiException teamLimitReached(int maxMembers) {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_TEAM_LIMIT_REACHED",
+                "A course cannot have more than " + maxMembers + " teaching assistants");
+    }
+
+    public static ApiException sectionNotFound(UUID id) {
+        return new ApiException(HttpStatus.NOT_FOUND, "SECTION_NOT_FOUND", "Section not found: " + id);
+    }
+
+    public static ApiException lessonNotFound(UUID id) {
+        return new ApiException(HttpStatus.NOT_FOUND, "LESSON_NOT_FOUND", "Lesson not found: " + id);
+    }
+
+    public static ApiException sectionNotEmpty() {
+        return new ApiException(HttpStatus.CONFLICT, "SECTION_NOT_EMPTY",
+                "Delete the lessons of this section first");
+    }
+
+    public static ApiException invalidField(String field, String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
+                Map.of("errors", Map.of(field, detail)));
+    }
+
+    public static ApiException invalidMaterial(String detail) {
+        return invalidField("material", detail);
+    }
+}
