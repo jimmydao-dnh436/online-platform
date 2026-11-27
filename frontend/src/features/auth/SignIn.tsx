@@ -9,7 +9,7 @@ const SignIn = () => {
             <label htmlFor="username" className="font-bold">Username</label>
             <input id="username" type="text" placeholder="JohnDoe2006" className="border rounded-lg p-3"/>
             <label htmlFor="password" className="font-bold">Password</label>
-            <input id="password" type="password" placeholder="sample123" className="border rounded-lg p-3"/>
+            <input id="password" type="password" placeholder="Sample123*" className="border rounded-lg p-3"/>
             <button className="bg-blue-600 text-white rounded-lg p-3 mt-3">Sign In</button>
           </form>
         </AuthCard>

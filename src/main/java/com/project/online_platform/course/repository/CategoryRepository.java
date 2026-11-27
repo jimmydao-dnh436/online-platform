@@ -11,5 +11,5 @@ import com.project.online_platform.course.entity.CategoryStatus;
 public interface CategoryRepository extends JpaRepository<CategoryEntity, UUID> {
 
     List<CategoryEntity> findAllByStatusOrderByTitleAsc(CategoryStatus status);
-    boolean exexistsBySlug(String slug);
+    boolean existsBySlug(String slug); //it was exexistsBySlug
 }

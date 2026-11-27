@@ -9,6 +9,7 @@ const SignUp = () => {
     const [displayName, setDisplayName] = useState("");
 
     const submit = async () => {
+        alert("submitted");
         const formData = {
             username,
             email,
@@ -30,6 +31,8 @@ const SignUp = () => {
                 if (response.ok) {
                     console.log("Registration successful!");
                 } else {
+                    const text = await response.text();
+                    console.log("Registration failed:", response.status, text);
                     console.log("Registration failed!");
                 }
 
@@ -49,7 +52,7 @@ const SignUp = () => {
                         <label htmlFor="email" className="font-bold">Email</label>
                         <input id="email" type="email" placeholder="JohnDoeHacker@gmail.com" className="border rounded-lg p-3" value={email} onChange={(e) => setEmail(e.target.value)}/>
                         <label htmlFor="password" className="font-bold">Password</label>
-                        <input id="password" type="password" placeholder="sample123" className="border rounded-lg p-3" value={password} onChange={(e) => setPassword(e.target.value)}/>
+                        <input id="password" type="password" placeholder="Sample123*" className="border rounded-lg p-3" value={password} onChange={(e) => setPassword(e.target.value)}/>
                         <button type="submit" className="bg-blue-600 text-white rounded-lg p-3 mt-3">Sign Up</button>
                     </form>
                 </AuthCard>

@@ -107,4 +107,18 @@ class DemoCourseApi implements CourseApi {
         courses.put(courseId, updated);
         return updated;
     }
+
+
+    /*
+    canManageCourse and canGrade are not really implemented in this demo version, it automatically returns true.
+    */
+    @Override 
+    public boolean canManageCourse(UUID courseId, UUID userId) {
+        return true;
+    }
+
+    @Override 
+    public boolean canGrade(UUID courseId, UUID userId) {
+        return true; 
+    }
 }

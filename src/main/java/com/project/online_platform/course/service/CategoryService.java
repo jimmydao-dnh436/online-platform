@@ -76,7 +76,7 @@ public class CategoryService {
         }
         String slug = base;
         int suffix = 2;
-        while (categoryRepository.exexistsBySlug(slug)) {
+        while (categoryRepository.existsBySlug(slug)) { //fixed here as well
             slug = base + "-" + suffix++;
         }
         return slug;
