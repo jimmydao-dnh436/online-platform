@@ -4,13 +4,13 @@
 POST /learning/courses/00000000-0000-000c-0000-000000000001/enrolment  (X-User-Id: 00000000-0000-0000-0000-000000000001)
 HTTP 201
 {
-    "id":  "7dc24656-2e9a-4c3d-9de3-4fc54b9e882f",
+    "id":  "f34acc41-0cd0-48b5-9066-bcb09c788fd3",
     "courseId":  "00000000-0000-000c-0000-000000000001",
     "status":  "ACTIVE",
     "progressPercent":  0,
     "completedLessons":  0,
     "totalLessons":  4,
-    "enrolledAt":  "2026-11-01T11:45:56.414631300Z",
+    "enrolledAt":  "2026-11-29T10:38:54.046166500Z",
     "completedAt":  null,
     "lastLessonId":  null,
     "lastAccessedAt":  null
@@ -48,7 +48,7 @@ HTTP 200
 {
     "content":  [
                     {
-                        "enrolmentId":  "7dc24656-2e9a-4c3d-9de3-4fc54b9e882f",
+                        "enrolmentId":  "f34acc41-0cd0-48b5-9066-bcb09c788fd3",
                         "courseId":  "00000000-0000-000c-0000-000000000001",
                         "courseTitle":  "Introduction to Databases",
                         "thumbnailUrl":  null,
@@ -155,7 +155,7 @@ HTTP 200
 PUT /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/position  (X-User-Id: 00000000-0000-0000-0000-000000000001)
 Body: {
     "positionSeconds":  300,
-    "recordedAt":  "2026-11-01T11:45:56.3105878Z"
+    "recordedAt":  "2026-11-29T10:38:53.9905995Z"
 }
 HTTP 200
 {
@@ -177,7 +177,7 @@ HTTP 200
 ### 8. Mark lesson 1 completed too early (expect COMPLETION_THRESHOLD_NOT_MET)
 POST /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/complete  (X-User-Id: 00000000-0000-0000-0000-000000000001)
 Body: {
-    "recordedAt":  "2026-11-01T11:45:56.3105878Z"
+    "recordedAt":  "2026-11-29T10:38:53.9905995Z"
 }
 PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (422)."
 HTTP 422
@@ -195,7 +195,7 @@ HTTP 422
 PUT /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/position  (X-User-Id: 00000000-0000-0000-0000-000000000001)
 Body: {
     "positionSeconds":  570,
-    "recordedAt":  "2026-11-01T11:45:56.8917243Z"
+    "recordedAt":  "2026-11-29T10:38:54.4646096Z"
 }
 HTTP 200
 {
@@ -203,7 +203,7 @@ HTTP 200
     "state":  "COMPLETED",
     "positionSeconds":  570,
     "positionPercent":  null,
-    "completedAt":  "2026-11-01T11:45:56.891724300Z",
+    "completedAt":  "2026-11-29T10:38:54.464609600Z",
     "applied":  true,
     "courseProgress":  {
                            "courseId":  "00000000-0000-000c-0000-000000000001",
@@ -245,13 +245,13 @@ Body: {
                            "courseId":  "00000000-0000-000c-0000-000000000001",
                            "lessonId":  "00000000-0000-0001-0000-000000000002",
                            "type":  "SAVE_POSITION",
-                           "recordedAt":  "2026-11-01T11:45:56.3105878Z",
-                           "operationId":  "c16f8fff-fda6-46eb-9d9f-6208bd780cc8",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
                            "positionPercent":  40
                        },
                        {
-                           "operationId":  "3e938747-fdc9-4418-a044-27722c887296",
-                           "recordedAt":  "2026-11-01T11:45:56.3105878Z",
+                           "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
                            "lessonId":  "00000000-0000-0001-0000-000000000002",
                            "type":  "COMPLETE_LESSON",
                            "courseId":  "00000000-0000-000c-0000-000000000001"
@@ -262,13 +262,13 @@ HTTP 200
 {
     "results":  [
                     {
-                        "operationId":  "c16f8fff-fda6-46eb-9d9f-6208bd780cc8",
+                        "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
                         "status":  "APPLIED",
                         "previousStatus":  null,
                         "code":  null
                     },
                     {
-                        "operationId":  "3e938747-fdc9-4418-a044-27722c887296",
+                        "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
                         "status":  "APPLIED",
                         "previousStatus":  null,
                         "code":  null
@@ -293,13 +293,13 @@ Body: {
                            "courseId":  "00000000-0000-000c-0000-000000000001",
                            "lessonId":  "00000000-0000-0001-0000-000000000002",
                            "type":  "SAVE_POSITION",
-                           "recordedAt":  "2026-11-01T11:45:56.3105878Z",
-                           "operationId":  "c16f8fff-fda6-46eb-9d9f-6208bd780cc8",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
                            "positionPercent":  40
                        },
                        {
-                           "operationId":  "3e938747-fdc9-4418-a044-27722c887296",
-                           "recordedAt":  "2026-11-01T11:45:56.3105878Z",
+                           "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
                            "lessonId":  "00000000-0000-0001-0000-000000000002",
                            "type":  "COMPLETE_LESSON",
                            "courseId":  "00000000-0000-000c-0000-000000000001"
@@ -310,13 +310,13 @@ HTTP 200
 {
     "results":  [
                     {
-                        "operationId":  "c16f8fff-fda6-46eb-9d9f-6208bd780cc8",
+                        "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
                         "status":  "DUPLICATE",
                         "previousStatus":  "APPLIED",
                         "code":  null
                     },
                     {
-                        "operationId":  "3e938747-fdc9-4418-a044-27722c887296",
+                        "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
                         "status":  "DUPLICATE",
                         "previousStatus":  "APPLIED",
                         "code":  null
@@ -340,8 +340,8 @@ HTTP 200
                         "progressPercent":  50,
                         "completedLessons":  2,
                         "totalLessons":  4,
-                        "enrolledAt":  "2026-11-01T11:45:56.414631Z",
-                        "lastAccessedAt":  "2026-11-01T11:45:56.891724Z",
+                        "enrolledAt":  "2026-11-29T10:38:54.046167Z",
+                        "lastAccessedAt":  "2026-11-29T10:38:54.464610Z",
                         "completedAt":  null
                     }
                 ],
@@ -568,7 +568,7 @@ HTTP 200
     "reason":  "Spam",
     "status":  "RESOLVED",
     "createdAt":  "2026-10-30T09:00:00Z",
-    "resolvedAt":  "2026-11-01T11:45:57.174418600Z"
+    "resolvedAt":  "2026-11-29T10:38:54.761127400Z"
 }
 
 ### 24. Resolve it again (expect REPORT_ALREADY_RESOLVED)
@@ -591,7 +591,7 @@ HTTP 409
 GET /admin/dashboard  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
 HTTP 200
 {
-    "generatedAt":  "2026-11-01T11:45:57.195215600Z",
+    "generatedAt":  "2026-11-29T10:38:54.782908Z",
     "figures":  {
                     "totalEnrolments":  1,
                     "newEnrolmentsLast30Days":  1,
@@ -620,21 +620,21 @@ HTTP 200
 {
     "content":  [
                     {
-                        "id":  "60fdb6b0-d4af-4658-920e-362c2aa019e4",
-                        "occurredAt":  "2026-11-01T11:45:57.174419Z",
+                        "id":  "1646b0fa-be64-4478-86f9-93bc1ca1b603",
+                        "occurredAt":  "2026-11-29T10:38:54.761127Z",
                         "actorId":  "00000000-0000-0000-0000-0000000000a1",
                         "action":  "REPORT_RESOLVED",
                         "targetType":  "REPORT",
                         "targetId":  "00000000-0000-0005-0000-000000000001",
                         "reason":  "Spam",
                         "details":  {
-                                        "commentId":  "00000000-0000-0007-0000-000000000001",
-                                        "after":  "RESOLVED"
+                                        "after":  "RESOLVED",
+                                        "commentId":  "00000000-0000-0007-0000-000000000001"
                                     }
                     },
                     {
-                        "id":  "faa58ba4-3112-48c9-9dde-95d6db2f2814",
-                        "occurredAt":  "2026-11-01T11:45:57.144781Z",
+                        "id":  "ebf7f0b0-79c6-4920-bd60-bafaa193b5fc",
+                        "occurredAt":  "2026-11-29T10:38:54.730991Z",
                         "actorId":  "00000000-0000-0000-0000-0000000000a1",
                         "action":  "COURSE_RESTORED",
                         "targetType":  "COURSE",
@@ -646,8 +646,8 @@ HTTP 200
                                     }
                     },
                     {
-                        "id":  "48af7655-1b3f-4f62-9c7d-72ccd491ecd0",
-                        "occurredAt":  "2026-11-01T11:45:57.123783Z",
+                        "id":  "f35d0036-791c-4714-9c63-b06cfd346a04",
+                        "occurredAt":  "2026-11-29T10:38:54.707017Z",
                         "actorId":  "00000000-0000-0000-0000-0000000000a1",
                         "action":  "COURSE_HIDDEN",
                         "targetType":  "COURSE",
@@ -659,8 +659,8 @@ HTTP 200
                                     }
                     },
                     {
-                        "id":  "f99bbcfb-cff0-4f92-8651-a85e28634a59",
-                        "occurredAt":  "2026-11-01T11:45:57.106705Z",
+                        "id":  "f3832f5b-4142-45a3-b216-7989cc4834e8",
+                        "occurredAt":  "2026-11-29T10:38:54.689547Z",
                         "actorId":  "00000000-0000-0000-0000-0000000000a1",
                         "action":  "ACCOUNT_UNLOCKED",
                         "targetType":  "ACCOUNT",
@@ -672,8 +672,8 @@ HTTP 200
                                     }
                     },
                     {
-                        "id":  "58ec4248-5f33-448b-a4e9-fb57356a350f",
-                        "occurredAt":  "2026-11-01T11:45:57.069721Z",
+                        "id":  "e18dbe11-2d40-49c9-a190-696402513c5c",
+                        "occurredAt":  "2026-11-29T10:38:54.650227Z",
                         "actorId":  "00000000-0000-0000-0000-0000000000a1",
                         "action":  "ACCOUNT_LOCKED",
                         "targetType":  "ACCOUNT",
