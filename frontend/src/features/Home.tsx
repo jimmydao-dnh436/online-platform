@@ -1,4 +1,5 @@
 import Navbar from "../components/Navbar"
+import Footer from "../components/Footer"
 
 
 function Home() {
@@ -6,7 +7,10 @@ function Home() {
   return (
     <>
       <Navbar />
-      <div className='text-[50px]'>Hello World</div>
+      <main className="bg-background min-h-screen pt-6">
+        <div className='text-[50px]'>Hello Guest</div>
+      </main>
+      <Footer/>
     </>
   )
 }

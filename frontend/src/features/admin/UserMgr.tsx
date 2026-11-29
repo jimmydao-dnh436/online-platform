@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../services/api";
 
-function Users() {
+function UserMgr() {
   const [users, setUsers] = useState<unknown>(null);
   const [error, setError] = useState("");
 
@@ -25,8 +25,16 @@ function Users() {
   }, []);
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-bold mb-4">Registered Users</h1>
+    <div>
+      <div className="space-y-6">
+          <p className="text-sm text-muted-foreground">Admin &gt; Users</p>
+          <div>
+              <h1 className="text-3xl font-bold">Users</h1>
+              <p className="text-muted-foreground mt-1">
+              Find an account and lock or unlock access to the platform.
+              </p>
+          </div>
+      </div>
 
       {error && <p className="text-red-600">{error}</p>}
 
@@ -41,4 +49,4 @@ function Users() {
   );
 }
 
-export default Users;
+export default UserMgr;
