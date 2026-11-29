@@ -81,7 +81,7 @@ export const refreshToken = async (): Promise<AuthResponse> => {
 
   if (!response.ok) {
     clearTokens();
-    throw new Error("Session expired. Please sign in again.");
+    throw new Error("Session expired. Please log in again.");
   }
 
   sessionStorage.setItem("accessToken", data.accessToken);

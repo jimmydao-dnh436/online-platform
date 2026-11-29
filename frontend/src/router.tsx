@@ -1,6 +1,6 @@
 import Home from './features/Home.tsx'
-import SignIn from './features/auth/SignIn.tsx' 
-import SignUp from './features/auth/SignUp.tsx'
+import LogIn from './features/auth/LogIn.tsx' 
+import Register from './features/auth/Register.tsx'
 import AdminHome from './features/admin/AdminHome.tsx'
 import UserHome from './features/user/UserHome.tsx'
 import Barrier from './services/barrier.tsx'
@@ -11,8 +11,8 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <>
       <Route path="/" element={<Home/>} />
-      <Route path="/auth/signin" element={<SignIn/>}/>
-      <Route path="auth/signup" element={<SignUp/>}/>
+      <Route path="/auth/login" element={<LogIn/>}/>
+      <Route path="auth/register" element={<Register/>}/>
       <Route element={<Barrier requiredRole='USER'/>}>
         <Route path="/user" element={<UserHome/>}/>
       </Route>

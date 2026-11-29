@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../Context";
 
-const SignIn = () => {
+const LogIn = () => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -40,7 +40,7 @@ const SignIn = () => {
             <input id="password" type="password" placeholder="Sample123*" className="border rounded-lg p-3" value={password} onChange={(e) => setPassword(e.target.value)}/>
 
             {error && (<p className="text-red-500 text-sm">{error}</p>)}
-            <button className="bg-blue-600 text-white rounded-lg p-3 mt-3">Sign In</button>
+            <button className="bg-blue-600 text-white rounded-lg p-3 mt-3">Log In</button>
 
 
           </form>
@@ -51,4 +51,4 @@ const SignIn = () => {
   );
 };
 
-export default SignIn;
+export default LogIn;

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { NavLink } from "react-router-dom";
 
 
-const SignUp = () => {
+const Register = () => {
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -70,12 +70,12 @@ const SignUp = () => {
                             <div className="flex flex-col gap-3 mt-3">
                                 <p className="text-green-600 text-center">{successMessage}</p>
                                 <NavLink to="/auth/signin" className="bg-blue-600 text-white rounded-lg p-3 text-center cursor-pointer">
-                                    Go to Sign In
+                                    Go to Log In
                                 </NavLink>
                             </div>
                         ) : (
                             <button type="submit" className="bg-blue-600 text-white rounded-lg p-3 mt-3 cursor-pointer">
-                                Sign Up
+                                Register
                             </button>
                         )}
                     </form>
@@ -85,4 +85,4 @@ const SignUp = () => {
     );
 };
 
-export default SignUp;
+export default Register;

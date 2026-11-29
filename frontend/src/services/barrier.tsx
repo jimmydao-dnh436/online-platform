@@ -11,7 +11,7 @@ const Barrier = ({
   if (isLoading) return <div>Loading...</div>;
 
   if (!isAuthenticated) {
-    return <Navigate to="/auth/signin" replace />;
+    return <Navigate to="/" replace />;
   }
 
   if (requiredRole && user?.platformRole !== requiredRole) {

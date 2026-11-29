@@ -33,7 +33,6 @@ export const AuthProvider = ({
   const [user, setUser] = useState<ProfileResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore the session when the application starts.
   useEffect(() => {
     const restoreSession = async () => {
       const accessToken = sessionStorage.getItem("accessToken");
@@ -64,7 +63,6 @@ export const AuthProvider = ({
     restoreSession();
   }, []);
 
-  // Log in and retrieve the user's profile.
   const login = async (
     identifier: string,
     password: string
@@ -88,7 +86,6 @@ export const AuthProvider = ({
     }
   };
 
-  // Log out and clear the authentication state.
   const logout = async () => {
     try {
       await logoutRequest();
