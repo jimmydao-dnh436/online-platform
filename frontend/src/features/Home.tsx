@@ -1,5 +1,5 @@
 import Navbar from "../components/Navbar"
-import Users from "./admin/Users"
+
 
 function Home() {
 
@@ -7,7 +7,6 @@ function Home() {
     <>
       <Navbar />
       <div className='text-[50px]'>Hello World</div>
-      <Users />
     </>
   )
 }

@@ -2,7 +2,7 @@ import { NavLink } from "react-router-dom"
 import { useState } from "react";
 import { ChevronDown } from 'lucide-react'
 import Logo from "./Logo"
-
+import { useAuth } from "../Context";
 
 const Dropdown = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -40,24 +40,39 @@ const SignUp = () => {
 }
 
 const Navbar = () => {
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
+
   return (
     <header>
-        <nav className="bg-white flex h-20 gap-7 mx-12 my-5">
-            <Logo/>
-            <div className="flex items-center">
-              <Dropdown />
-            </div>
-            <div className="ml-auto flex items-center justify-end gap-6">
-              <div className="flex">
-                <LogIn />
-              </div>
-              <div className="flex">
-                <SignUp />
-              </div>
-            </div>
-        </nav>
+      <nav className="bg-white flex h-20 gap-7 mx-12 my-5">
+        <Logo />
+
+        <div className="flex items-center">
+          <Dropdown />
+        </div>
+
+        <div className="ml-auto flex items-center justify-end gap-6">
+          {isLoading ? (
+            <span>Loading...</span>
+          ) : isAuthenticated ? (
+            <>
+              <span>{user?.displayName}</span>
+
+              <NavLink to="/" onClick={logout}>
+                Sign out
+              </NavLink>
+            </>
+          ) : (
+            <>
+              <LogIn />
+              <SignUp />
+            </>
+          )}
+        </div>
+      </nav>
     </header>
-  )
-}
+  );
+};
+
 
 export default Navbar;

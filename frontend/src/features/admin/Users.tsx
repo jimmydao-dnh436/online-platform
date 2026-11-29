@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiFetch } from "../../services/api";
 
 function Users() {
   const [users, setUsers] = useState<unknown>(null);
@@ -7,16 +8,7 @@ function Users() {
   useEffect(() => {
     const fetchUsers = async () => {
       try {
-        const response = await fetch(
-          "http://localhost:8080/api/v1/admin/users?page=0&size=50",
-          {
-            method: "GET",
-            headers: {
-              "Accept": "application/json"
-            },
-            credentials: "include"
-          }
-        );
+        const response = await apiFetch("/admin/users");
 
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
