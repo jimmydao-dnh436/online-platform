@@ -20,7 +20,7 @@ DB_PASSWORD=quynhan2006
 DB_URL=jdbc:postgresql://localhost:5432/online_platform 
 DB_USERNAME=postgres
 JWT_SECRET=nHffCgucddgBAJkT8RUzUYUnAwqsoqi6mTBrtW+d0DQ=
-ADMIN_EMAIL=danghoangquynhan321@gamil.com
+ADMIN_EMAIL=danghoangquynhan321@gmail.com
 ADMIN_USERNAME=quynhan
 ADMIN_PASSWORD=Hackingtothegate2000*
 

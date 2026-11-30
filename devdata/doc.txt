@@ -1,8 +1,7 @@
-Config .env (in this directory) like this: example:
 DB_URL=jdbc:postgresql://localhost:5432/online_platform
 DB_USER=postgres
 DB_PASSWORD=quynhan2006
-EXCLUDED_TABLES=flyway_schema_history
+EXCLUDED_TABLES=flyway_schema_history,refresh_tokens,password_reset_tokens,audit_entries,audit_entry_details
 DB_NAME=online_platform
 DB_HOST=localhost
 DB_PORT=5432
@@ -20,7 +19,7 @@ Recommendation: install rainbow csv extension to view csv files.
 
 To use ultility insertor.py, run "py -m pip install "psycopg[binary]" python-dotenv" first
 then "py ./devdata/insertor.py". insertor.py does not comply with backend insertion rule, so make sure the data is correct by itself.
-For example, you cannot insert data of audit_entry_details without audit_entries.
+For example, you cannot insert data of courses without categories.
 In case you want the edge set of the dependency graph, try running this query (in pgAdmin):
 
 SELECT DISTINCT
