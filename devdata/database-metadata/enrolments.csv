@@ -1,0 +1,10 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,,,,
+user_id,uuid,NO,,,,
+course_id,uuid,NO,,,,
+status,character varying,NO,,16,,
+last_lesson_id,uuid,YES,,,,
+last_accessed_at,timestamp with time zone,YES,,,,
+enrolled_at,timestamp with time zone,NO,,,,
+completed_at,timestamp with time zone,YES,,,,
+version,bigint,NO,0,,64,0

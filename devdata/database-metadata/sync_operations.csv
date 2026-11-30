@@ -1,0 +1,7 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+operation_id,uuid,NO,,,,
+user_id,uuid,NO,,,,
+type,character varying,NO,,32,,
+result,character varying,NO,,16,,
+code,character varying,YES,,64,,
+processed_at,timestamp with time zone,NO,,,,

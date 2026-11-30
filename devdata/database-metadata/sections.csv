@@ -1,0 +1,6 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,,,,
+course_id,uuid,NO,,,,
+title,character varying,NO,,200,,
+description,text,YES,,,,
+position,integer,NO,,,32,0
