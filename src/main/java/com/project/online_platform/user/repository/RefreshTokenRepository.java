@@ -1,0 +1,44 @@
+package com.project.online_platform.user.repository;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.project.online_platform.user.model.RefreshTokenEntity;
+
+/**
+ * Storage of refresh-token hashes.
+ * <p>
+ * The three {@code update} queries run as one SQL statement each and bypass the persistence context, so an
+ * entity loaded earlier in the same transaction keeps its old {@code revokedAt}. Callers must not read that
+ * entity again after revoking.
+ */
+public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity, UUID> {
+
+    /** Lookup by the SHA-256 hash of the raw token; served by the unique index {@code uq_refresh_tokens_hash}. */
+    Optional<RefreshTokenEntity> findByTokenHash(String tokenHash);
+
+    /**
+     * Revokes one token, but only if nobody revoked it already.
+     *
+     * @return 1 when this call revoked it, 0 when the token was already revoked (another request won the race)
+     */
+    @Modifying
+    @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")
+    int revokeIfActive(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** Revokes every token of a user that is still usable (reuse detected). Returns how many rows changed. */
+    @Modifying
+    @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.userId = :userId and t.revokedAt is null")
+    int revokeAllActiveOfUser(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    /** Revokes the token with this hash if it is still usable (logout). Returns 0 or 1. */
+    @Modifying
+    @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.tokenHash = :hash and t.revokedAt is null")
+    int revokeActiveByHash(@Param("hash") String hash, @Param("now") Instant now);
+}
