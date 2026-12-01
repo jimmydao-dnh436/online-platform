@@ -6,6 +6,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+    tags:
+      - "v*.*.*"
 
 # The workflow only needs to read the repository.
 permissions:

@@ -17,6 +17,7 @@ import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import com.project.online_platform.user.service.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -46,11 +47,6 @@ import com.project.online_platform.user.controller.AuthController;
 import com.project.online_platform.user.dto.ProfileResponse;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PlatformRole;
-import com.project.online_platform.user.service.LoginService;
-import com.project.online_platform.user.service.LogoutService;
-import com.project.online_platform.user.service.ProfileService;
-import com.project.online_platform.user.service.RefreshService;
-import com.project.online_platform.user.service.RegisterService;
 
 /**
  * The real security filter chain with real JWT verification, in front of the auth controller. Only the use
@@ -119,6 +115,10 @@ class SecurityConfigTest {
     private LogoutService logoutService;
     @MockitoBean
     private ProfileService profileService;
+    @MockitoBean
+    private ChangePasswordService changePasswordService;
+    @MockitoBean
+    private PasswordResetService passwordResetService;
 
     @Test
     void aProtectedEndpointWithoutATokenIsRefused() throws Exception {
