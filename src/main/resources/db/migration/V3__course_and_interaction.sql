@@ -6,7 +6,7 @@ CREATE TABLE categories (
     status      VARCHAR(20),
     slug        VARCHAR(200) NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL,
-    created_by  UUID NOT NULL,
+    created_by  UUID NOT NULL REFERENCES users (id),
     CONSTRAINT uk_categories_slug UNIQUE (slug)
 );
 
