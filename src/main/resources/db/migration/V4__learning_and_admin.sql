@@ -7,8 +7,8 @@
 
 CREATE TABLE enrolments (
     id               UUID        PRIMARY KEY,
-    user_id          UUID        NOT NULL,
-    course_id        UUID        NOT NULL,
+    user_id          UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    course_id        UUID        NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
     status           VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE', 'COMPLETED', 'DROPPED')),
     last_lesson_id   UUID,
     last_accessed_at TIMESTAMPTZ,
@@ -24,7 +24,7 @@ CREATE INDEX idx_enrolments_course_status ON enrolments (course_id, status);
 CREATE TABLE lesson_progress (
     id                   UUID        PRIMARY KEY,
     enrolment_id         UUID        NOT NULL REFERENCES enrolments (id) ON DELETE CASCADE,
-    lesson_id            UUID        NOT NULL,
+    lesson_id            UUID        NOT NULL REFERENCES lessons (id) ON DELETE CASCADE,
     position_seconds     INTEGER CHECK (position_seconds >= 0),
     position_percent     INTEGER CHECK (position_percent BETWEEN 0 AND 100),
     furthest_seconds     INTEGER CHECK (furthest_seconds >= 0),
@@ -37,7 +37,7 @@ CREATE TABLE lesson_progress (
 
 CREATE TABLE sync_operations (
     operation_id UUID        PRIMARY KEY,
-    user_id      UUID        NOT NULL,
+    user_id      UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     type         VARCHAR(32) NOT NULL CHECK (type IN ('SAVE_POSITION', 'COMPLETE_LESSON')),
     result       VARCHAR(16) NOT NULL CHECK (result IN ('APPLIED', 'IGNORED', 'REJECTED')),
     code         VARCHAR(64),
@@ -47,12 +47,12 @@ CREATE INDEX idx_sync_operations_user ON sync_operations (user_id, processed_at)
 
 CREATE TABLE audit_entries (
     id          UUID        PRIMARY KEY,
-    actor_id    UUID        NOT NULL,
+    actor_id    UUID        NOT NULL REFERENCES users (id),
     action      VARCHAR(32) NOT NULL
                 CHECK (action IN ('ACCOUNT_LOCKED', 'ACCOUNT_UNLOCKED', 'COURSE_HIDDEN', 'COURSE_RESTORED',
                                   'REPORT_RESOLVED', 'REPORT_DISMISSED')),
     target_type VARCHAR(16) NOT NULL CHECK (target_type IN ('ACCOUNT', 'COURSE', 'REPORT')),
-    target_id   UUID        NOT NULL,
+    target_id   UUID        NOT NULL, --various target, no references required
     reason      VARCHAR(500),
     occurred_at TIMESTAMPTZ NOT NULL
 );
