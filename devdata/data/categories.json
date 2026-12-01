@@ -1,1 +1,92 @@
-[]
+[
+  {
+    "id": "f2a7c914-3b68-4e05-9c1d-8a4e6b0d5f31",
+    "title": "Lap trinh web",
+    "description": "Cac khoa hoc ve HTML, CSS, JavaScript va cac framework pho bien de xay dung website va ung dung web.",
+    "status": "PUBLIC",
+    "slug": "lap-trinh-web",
+    "created_at": "2025-01-20T10:30:00+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "4c8e1d73-a5f2-4b96-8d07-e3b9a2c6f158",
+    "title": "Tieng Anh giao tiep",
+    "description": "Luyen nghe noi tieng Anh trong cong viec va doi song hang ngay, tu co ban den nang cao.",
+    "status": "PUBLIC",
+    "slug": "tieng-anh-giao-tiep",
+    "created_at": "2025-02-03T15:12:48+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "9d3b6f20-7e41-4a85-b2c9-5f1a8d4e0c67",
+    "title": "Khoa hoc du lieu",
+    "description": "Phan tich du lieu, thong ke, SQL, Python va nhap mon hoc may danh cho nguoi moi bat dau.",
+    "status": "PUBLIC",
+    "slug": "khoa-hoc-du-lieu",
+    "created_at": "2025-03-15T08:45:21+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "b5e0a8c3-d916-4f27-a3b4-1c7e9d2f6a80",
+    "title": "Thiet ke do hoa",
+    "description": null,
+    "status": "PUBLIC",
+    "slug": "thiet-ke-do-hoa",
+    "created_at": "2025-04-22T19:20:05+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "27f9d4b1-c380-4e6a-9a15-b8d3e7a0c492",
+    "title": "Marketing so",
+    "description": "SEO, quang cao Facebook va Google, content marketing va do luong hieu qua chien dich.",
+    "status": "PUBLIC",
+    "slug": "marketing-so",
+    "created_at": "2025-06-10T13:05:37+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "e8a1c5d6-4f72-4b30-8e9d-6a2b0f7c3d15",
+    "title": "Ky nang mem",
+    "description": "Giao tiep, lam viec nhom, quan ly thoi gian va tu duy phan bien trong moi truong cong so.",
+    "status": "PRIVATE",
+    "slug": "ky-nang-mem",
+    "created_at": "2025-07-30T09:50:14+07:00",
+    "created_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74"
+  },
+  {
+    "id": "6a4d2e97-b0c5-4183-a7f6-d9e1c8b5324f",
+    "title": "Tieng Nhat so cap",
+    "description": "Bang chu cai, ngu phap va tu vung co ban, huong toi chung chi JLPT N5.",
+    "status": "PUBLIC",
+    "slug": "tieng-nhat-so-cap",
+    "created_at": "2025-09-18T11:25:42+07:00",
+    "created_by": "d18e4f07-b3a5-4c29-87e6-6a1b9c0d3f84"
+  },
+  {
+    "id": "c1f7b3a0-8d29-4e64-b5c8-0a3d9e6f7b21",
+    "title": "Tai chinh ca nhan",
+    "description": null,
+    "status": "PUBLIC",
+    "slug": "tai-chinh-ca-nhan",
+    "created_at": "2025-11-05T20:08:56+07:00",
+    "created_by": "d18e4f07-b3a5-4c29-87e6-6a1b9c0d3f84"
+  },
+  {
+    "id": "0e5c9a42-f6d1-47b8-9c30-a7b2d4e8f163",
+    "title": "An ninh mang",
+    "description": "Khoa hoc noi bo ve bao mat he thong, ma hoa va quy trinh ung pho su co.",
+    "status": "PRIVATE",
+    "slug": "an-ninh-mang",
+    "created_at": "2026-01-12T16:40:09+07:00",
+    "created_by": "d18e4f07-b3a5-4c29-87e6-6a1b9c0d3f84"
+  },
+  {
+    "id": "7b3d8f15-2a9e-4c60-8d47-e5f1a0c9b684",
+    "title": "Luyen thi dai hoc",
+    "description": null,
+    "status": "PRIVATE",
+    "slug": "luyen-thi-dai-hoc",
+    "created_at": "2026-03-08T07:15:30+07:00",
+    "created_by": "d18e4f07-b3a5-4c29-87e6-6a1b9c0d3f84"
+  }
+]

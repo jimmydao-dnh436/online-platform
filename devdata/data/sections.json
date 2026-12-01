@@ -1,1 +1,86 @@
-[]
+[
+  {
+    "id": "3b8e1f62-a4d7-4c09-9e53-7d0a2c6b8f14",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "title": "Lam quen voi HTML",
+    "description": "Cau truc mot trang web, cac the co ban, hinh anh, lien ket va bieu mau.",
+    "position": 1
+  },
+  {
+    "id": "e4a70c95-1b36-4d82-b8f1-5c9e3a7d0b26",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "title": "CSS co ban",
+    "description": "Selector, mau sac, font chu, box model va cach dat style cho trang.",
+    "position": 2
+  },
+  {
+    "id": "08c9d2b7-6e51-4a34-a7f0-d1b4e8c35a97",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "title": "Bo cuc voi Flexbox va responsive",
+    "description": null,
+    "position": 3
+  },
+  {
+    "id": "9f1d5a38-c7e2-4b60-8a94-2e6b0d7c1f53",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "title": "Nen tang React",
+    "description": "Component, props, state va cach render danh sach.",
+    "position": 1
+  },
+  {
+    "id": "5c6b0e84-d319-4f27-b5a8-a9e1c3d72f08",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "title": "Hook va quan ly state",
+    "description": "useState, useEffect, useContext va xay dung custom hook.",
+    "position": 2
+  },
+  {
+    "id": "d27a9c13-4f85-4e60-9b0d-e8c5a1f36b74",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "title": "Routing, goi API va trien khai",
+    "description": null,
+    "position": 3
+  },
+  {
+    "id": "a6e3f850-b1c9-4d72-8e46-0f7d2b9c5a31",
+    "course_id": "b04c8e52-9d17-4a36-a5f1-2e7b3d6c9a84",
+    "title": "Tieng Anh trong cuoc hop",
+    "description": "Mau cau mo dau, phat bieu y kien, dong y va phan doi lich su.",
+    "position": 1
+  },
+  {
+    "id": "71d4b09e-8a52-4c36-a1f7-c3e9d6b05f82",
+    "course_id": "b04c8e52-9d17-4a36-a5f1-2e7b3d6c9a84",
+    "title": "Viet email cong viec",
+    "description": "Cach viet tieu de, noi dung va loi ket cho email chuyen nghiep.",
+    "position": 2
+  },
+  {
+    "id": "c0f85e27-3d14-4b69-9a8c-6b1e7a4d2f90",
+    "course_id": "5e8d2b17-a6c3-4f90-b7e4-0c1a9d3f5826",
+    "title": "Truy van du lieu voi SQL",
+    "description": "SELECT, JOIN, GROUP BY va cac ham tong hop tren bo du lieu ban hang.",
+    "position": 1
+  },
+  {
+    "id": "2e9a6c41-f7b0-4d85-b3e2-8d5c0a1f7b63",
+    "course_id": "5e8d2b17-a6c3-4f90-b7e4-0c1a9d3f5826",
+    "title": "Lam sach va truc quan hoa voi Python",
+    "description": null,
+    "position": 2
+  },
+  {
+    "id": "b5d1e873-0c29-4a46-8f1b-e7a3c9d46b05",
+    "course_id": "4d92f1a8-c5e3-4706-b9a2-3f8e1c7b5d60",
+    "title": "Hiragana va Katakana",
+    "description": "Hoc doc, hoc viet hai bang chu cai va luyen phat am.",
+    "position": 1
+  },
+  {
+    "id": "6a0c4f92-e8d3-4b17-a5c6-1d9b7e3f8a24",
+    "course_id": "e60a3c85-7d1f-4b92-a4e8-b2d9f5c17a03",
+    "title": "Nghien cuu tu khoa",
+    "description": null,
+    "position": 1
+  }
+]

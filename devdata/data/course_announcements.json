@@ -1,1 +1,82 @@
-[]
+[
+  {
+    "id": "2c6e9a14-b7d3-4f58-a091-5e8c3d7b1f26",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "author_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "title": "Chao mung cac ban den voi khoa hoc",
+    "content": "Chao cac ban, minh la Khoa. Cam on cac ban da dang ky khoa HTML CSS cho nguoi moi bat dau. Hay bat dau tu bai 1 va hoan thanh bai tap cuoi moi chuong nhe. Neu gap kho khan, cu dat cau hoi o phan binh luan cua bai hoc.",
+    "created_at": "2025-05-05T19:00:12+07:00"
+  },
+  {
+    "id": "f81b3d57-0a2e-4c96-8d14-e7a5c9b60328",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "author_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "title": "Bo sung bai tap thuc hanh Flexbox",
+    "content": "Minh vua them 3 bai tap thuc hanh ve Flexbox o chuong 4, kem file bai mau de doi chieu. Cac ban da hoc xong chuong nay nen lam lai de nam chac hon.",
+    "created_at": "2025-11-18T20:35:41+07:00"
+  },
+  {
+    "id": "a5d07c92-4e18-4b63-9f2a-1c6b8e3d7054",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "author_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "title": "Cap nhat bai giang React Router",
+    "content": "Chuong ve React Router da duoc quay lai theo phien ban moi nhat. Cac bai cu duoc thay the, noi dung va ma nguon di kem da duoc cap nhat tuong ung.",
+    "created_at": "2025-09-10T21:15:30+07:00"
+  },
+  {
+    "id": "63e9b1c8-d2f5-4a70-b384-9a0e5c7d1f42",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "author_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "title": "Lich hoi dap truc tuyen thang 2",
+    "content": "Buoi hoi dap truc tuyen se dien ra vao toi thu Bay tuan thu hai cua thang, luc 20h. Cac ban hay gui cau hoi truoc o phan binh luan de minh chuan bi cau tra loi ky hon.",
+    "created_at": "2026-02-12T18:20:05+07:00"
+  },
+  {
+    "id": "d0c47a63-8b19-4e25-a6f1-3e7d9b5c2084",
+    "course_id": "b04c8e52-9d17-4a36-a5f1-2e7b3d6c9a84",
+    "author_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "title": "Tai lieu bo tro cho tuan 1",
+    "content": "Minh da dinh kem danh sach mau cau thuong dung trong cuoc hop o bai 2. Cac ban nen doc to thanh tieng moi ngay khoang 10 phut de quen mieng.",
+    "created_at": "2025-04-10T08:40:27+07:00"
+  },
+  {
+    "id": "4b2f8e06-c1a7-4d39-8e50-b7c3a9d16f75",
+    "course_id": "5e8d2b17-a6c3-4f90-b7e4-0c1a9d3f5826",
+    "author_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "title": "Bo du lieu thuc hanh da san sang",
+    "content": "Bo du lieu ban hang dung cho cac bai thuc hanh da duoc dua len muc tai lieu cua bai 3. Cac ban tai ve truoc khi bat dau phan truy van SQL nhe.",
+    "created_at": "2025-06-15T09:25:48+07:00"
+  },
+  {
+    "id": "97a1d5c3-6e40-4b82-93f7-0d8b2e5a4c19",
+    "course_id": "c3f6a049-1b85-4e72-9d28-e7a4b0c6d915",
+    "author_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "title": "Thong bao ve cac bai giang sap phat hanh",
+    "content": "Ba bai ve toi uu sieu tham so va dong goi mo hinh se duoc phat hanh trong vai tuan toi. Cac ban hay hoan thanh phan mang no-ron truoc de theo kip noi dung.",
+    "created_at": "2025-11-20T21:50:33+07:00"
+  },
+  {
+    "id": "e3b6c029-5d84-4f17-a2c8-8f1a7d0b3e65",
+    "course_id": "18b7d4e3-f259-4c06-a8b1-9e3c5a7d0f42",
+    "author_id": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "title": "Thong bao nop bai tap poster",
+    "content": "Bai tap cuoi khoa la thiet ke mot poster su kien kich thuoc A3. Cac ban nop file anh xuat ra cung file nguon trong vong 2 tuan. Minh se nhan xet tung bai mot.",
+    "created_at": "2025-08-12T10:10:19+07:00"
+  },
+  {
+    "id": "18f4a7d5-b290-4c63-8e1b-6a3c9d5e0f47",
+    "course_id": "4d92f1a8-c5e3-4706-b9a2-3f8e1c7b5d60",
+    "author_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "title": "Lich thi thu JLPT N5",
+    "content": "Cuoi thang nay se co mot bai thi thu N5 gom phan tu vung, ngu phap va nghe hieu. Cac ban nen on lai Hiragana, Katakana va 50 tu vung dau tien truoc khi lam bai.",
+    "created_at": "2025-11-03T19:30:55+07:00"
+  },
+  {
+    "id": "c7d2e981-3a56-4b04-b9f8-d4e1a6c0359b",
+    "course_id": "93e1b6d4-0a78-4c25-9f3e-5b8c2a7d1e06",
+    "author_id": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "title": "Luu y khi thuc hanh tren moi truong thu nghiem",
+    "content": "Cac ky thuat trong khoa nay chi duoc thuc hanh tren ung dung mau da cung cap. Tuyet doi khong thu tren he thong that khi chua duoc cho phep bang van ban.",
+    "created_at": "2026-03-05T14:15:08+07:00"
+  }
+]

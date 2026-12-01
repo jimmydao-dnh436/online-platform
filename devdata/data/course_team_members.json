@@ -1,1 +1,92 @@
-[]
+[
+  {
+    "id": "8e3a5c71-2d94-4b06-a1f8-c7e0d9b36a52",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "user_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "can_grade": false,
+    "added_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "added_at": "2025-04-08T20:10:15+07:00",
+    "updated_at": "2025-04-08T20:10:15+07:00"
+  },
+  {
+    "id": "1f7d4b92-c6a0-4e35-9b81-5a2e8d3c7f04",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "user_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "can_grade": true,
+    "added_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "added_at": "2025-04-15T09:45:30+07:00",
+    "updated_at": "2025-06-02T14:20:08+07:00"
+  },
+  {
+    "id": "b60c9e28-5f13-4a74-8d07-e1a4c3f92b85",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "user_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "can_grade": true,
+    "added_by": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "added_at": "2025-08-10T19:30:42+07:00",
+    "updated_at": "2025-08-10T19:30:42+07:00"
+  },
+  {
+    "id": "47a2e8d5-0b79-4c16-a3f4-9d6b1c5e8027",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "user_id": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "can_grade": false,
+    "added_by": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "added_at": "2025-09-02T11:05:20+07:00",
+    "updated_at": "2025-09-02T11:05:20+07:00"
+  },
+  {
+    "id": "d95b1a36-8c42-4f07-b6e9-3a0f7d2c4e18",
+    "course_id": "b04c8e52-9d17-4a36-a5f1-2e7b3d6c9a84",
+    "user_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "can_grade": true,
+    "added_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "added_at": "2025-05-06T08:25:55+07:00",
+    "updated_at": "2025-05-06T08:25:55+07:00"
+  },
+  {
+    "id": "6c0e7f43-a1d8-4b92-8e35-f2b9c4d70a61",
+    "course_id": "5e8d2b17-a6c3-4f90-b7e4-0c1a9d3f5826",
+    "user_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "can_grade": true,
+    "added_by": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "added_at": "2025-05-25T16:40:12+07:00",
+    "updated_at": "2025-07-14T10:15:47+07:00"
+  },
+  {
+    "id": "e28d3b60-7f95-4a14-9c0a-b5e1d8f36c79",
+    "course_id": "c3f6a049-1b85-4e72-9d28-e7a4b0c6d915",
+    "user_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "can_grade": false,
+    "added_by": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "added_at": "2025-10-25T21:00:36+07:00",
+    "updated_at": "2025-10-25T21:00:36+07:00"
+  },
+  {
+    "id": "93f6a0c7-4e21-4d58-a8b3-1c7d5e9f2b40",
+    "course_id": "18b7d4e3-f259-4c06-a8b1-9e3c5a7d0f42",
+    "user_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "can_grade": true,
+    "added_by": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "added_at": "2025-07-15T13:55:09+07:00",
+    "updated_at": "2025-07-15T13:55:09+07:00"
+  },
+  {
+    "id": "5a1d8e34-b7c9-4f60-8e12-d0a3f6c95b87",
+    "course_id": "e60a3c85-7d1f-4b92-a4e8-b2d9f5c17a03",
+    "user_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "can_grade": false,
+    "added_by": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "added_at": "2025-12-10T17:30:44+07:00",
+    "updated_at": "2025-12-10T17:30:44+07:00"
+  },
+  {
+    "id": "c4e9b2d1-3a56-4807-b9f0-6e8a1d7c3f25",
+    "course_id": "93e1b6d4-0a78-4c25-9f3e-5b8c2a7d1e06",
+    "user_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "can_grade": true,
+    "added_by": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "added_at": "2026-02-10T10:20:18+07:00",
+    "updated_at": "2026-03-20T15:05:33+07:00"
+  }
+]

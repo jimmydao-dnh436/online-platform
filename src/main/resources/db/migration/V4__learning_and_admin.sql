@@ -39,8 +39,8 @@ CREATE TABLE sync_operations (
     operation_id UUID        PRIMARY KEY,
     user_id      UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     type         VARCHAR(32) NOT NULL CHECK (type IN ('SAVE_POSITION', 'COMPLETE_LESSON')),
-    result       VARCHAR(16) NOT NULL CHECK (result IN ('APPLIED', 'IGNORED', 'REJECTED')),
-    code         VARCHAR(64),
+    result       VARCHAR(16) NOT NULL CHECK (result IN ('APPLIED', 'DUPLICATE', 'IGNORED', 'REJECTED')),
+    code         VARCHAR(64), --Mostly SAVE_POSITION and COMPLETE_LESSON, see docs/api/leaning-api.md
     processed_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_sync_operations_user ON sync_operations (user_id, processed_at);

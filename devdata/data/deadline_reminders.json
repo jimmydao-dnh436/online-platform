@@ -1,1 +1,92 @@
-[]
+[
+  {
+    "id": "7d2f9b41-c836-4a05-b1e7-3e8a5c0d6f92",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "created_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "title": "Nop bai tap du an trang gioi thieu ca nhan",
+    "due_at": "2025-06-30T23:59:00+07:00",
+    "created_at": "2025-06-10T20:15:00+07:00",
+    "reminded_at": "2025-06-29T08:00:00+07:00"
+  },
+  {
+    "id": "a18c5e03-9b74-4d26-8f0a-d6b2e7c14a58",
+    "course_id": "d92e5a71-3c08-4f64-b1a7-6e0c8f2d4b13",
+    "created_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "title": "Nop du an cuoi khoa: trang bao",
+    "due_at": "2026-12-20T23:59:00+07:00",
+    "created_at": "2026-11-25T20:00:00+07:00",
+    "reminded_at": null
+  },
+  {
+    "id": "4e9b7a62-d0c1-4f38-a5e4-8c3f1b9d2e07",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "created_by": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "title": "Hoan thanh bai tap React Router",
+    "due_at": "2025-10-20T23:59:00+07:00",
+    "created_at": "2025-09-12T21:30:00+07:00",
+    "reminded_at": "2025-10-19T08:00:00+07:00"
+  },
+  {
+    "id": "c5a03d78-1e96-4b24-9f8b-0a7d4e6c3b15",
+    "course_id": "7a1f9c36-e4b8-4d25-8a03-c5d7e2b91f60",
+    "created_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "title": "Nop ung dung quan ly cong viec",
+    "due_at": "2026-03-31T23:59:00+07:00",
+    "created_at": "2026-02-15T20:00:00+07:00",
+    "reminded_at": "2026-03-30T08:00:00+07:00"
+  },
+  {
+    "id": "e0d6b9f2-5a38-4c71-a4d9-7b1e8c2f6035",
+    "course_id": "b04c8e52-9d17-4a36-a5f1-2e7b3d6c9a84",
+    "created_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "title": "Nop bai ghi am thuyet trinh bang tieng Anh",
+    "due_at": "2025-05-25T23:59:00+07:00",
+    "created_at": "2025-04-12T18:45:00+07:00",
+    "reminded_at": "2025-05-24T08:00:00+07:00"
+  },
+  {
+    "id": "29f4c1a7-b6e3-4d80-8a52-c9d0e5b73f64",
+    "course_id": "5e8d2b17-a6c3-4f90-b7e4-0c1a9d3f5826",
+    "created_by": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "title": "Nop bao cao phan tich du lieu ban hang",
+    "due_at": "2025-08-15T23:59:00+07:00",
+    "created_at": "2025-07-01T10:20:00+07:00",
+    "reminded_at": "2025-08-14T08:00:00+07:00"
+  },
+  {
+    "id": "b83e6d05-f1a9-4c47-9d30-2e5a7c8b4f19",
+    "course_id": "c3f6a049-1b85-4e72-9d28-e7a4b0c6d915",
+    "created_by": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "title": "Nop mo hinh phan loai cuoi khoa",
+    "due_at": "2026-01-31T23:59:00+07:00",
+    "created_at": "2025-12-05T21:10:00+07:00",
+    "reminded_at": null
+  },
+  {
+    "id": "56c2a8e1-d749-4b03-b6f5-9a1d3e0c7f82",
+    "course_id": "18b7d4e3-f259-4c06-a8b1-9e3c5a7d0f42",
+    "created_by": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "title": "Nop poster su kien kho A3",
+    "due_at": "2025-08-26T23:59:00+07:00",
+    "created_at": "2025-08-12T10:30:00+07:00",
+    "reminded_at": "2025-08-25T08:00:00+07:00"
+  },
+  {
+    "id": "f7a1d94b-3c60-4e25-8b78-e4c2a0d6b913",
+    "course_id": "4d92f1a8-c5e3-4706-b9a2-3f8e1c7b5d60",
+    "created_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "title": "Thi thu JLPT N5 vong 1",
+    "due_at": "2025-11-30T23:59:00+07:00",
+    "created_at": "2025-11-03T19:45:00+07:00",
+    "reminded_at": "2025-11-29T08:00:00+07:00"
+  },
+  {
+    "id": "0b5e3c87-a2d4-4f19-9c61-d8f7b1e5a246",
+    "course_id": "4d92f1a8-c5e3-4706-b9a2-3f8e1c7b5d60",
+    "created_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "title": "Thi thu JLPT N5 vong 2",
+    "due_at": "2027-01-10T23:59:00+07:00",
+    "created_at": "2026-11-20T19:45:00+07:00",
+    "reminded_at": null
+  }
+]
