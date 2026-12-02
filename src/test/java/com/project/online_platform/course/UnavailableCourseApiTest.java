@@ -20,7 +20,8 @@ import com.project.online_platform.shared.error.ApiException;
 /** The stand-in used while the Course module is not merged yet. */
 class UnavailableCourseApiTest {
 
-    private final CourseApi api = new UnavailableCourseApi();
+    // The concrete type, so the two methods that CourseApi gets later can be called too.
+    private final UnavailableCourseApi api = new UnavailableCourseApi();
     private final UUID id = UUID.randomUUID();
 
     @Test
@@ -32,7 +33,9 @@ class UnavailableCourseApiTest {
                 () -> api.findLessons(List.of(id)),
                 () -> api.isCourseTeamMember(id, id),
                 () -> api.searchCourses("java", null, Pageable.unpaged()),
-                () -> api.changeVisibilityByAdmin(id, "HIDDEN"));
+                () -> api.changeVisibilityByAdmin(id, "HIDDEN"),
+                () -> api.canManageCourse(id, id),
+                () -> api.canGrade(id, id));
         for (Executable call : calls) {
             ApiException error = assertThrows(ApiException.class, call);
             assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatus());

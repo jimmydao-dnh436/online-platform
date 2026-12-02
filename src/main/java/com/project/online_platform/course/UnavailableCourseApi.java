@@ -68,4 +68,15 @@ class UnavailableCourseApi implements CourseApi {
     public CourseRef changeVisibilityByAdmin(UUID courseId, String newVisibility) {
         throw notReady();
     }
+
+    // TODO(after merge): add @Override to the next two methods. The Course module adds them to CourseApi;
+    // they are declared here already so that this class still compiles once that module is merged.
+
+    public boolean canManageCourse(UUID courseId, UUID userId) {
+        throw notReady();
+    }
+
+    public boolean canGrade(UUID courseId, UUID userId) {
+        throw notReady();
+    }
 }
