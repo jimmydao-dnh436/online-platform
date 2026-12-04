@@ -32,7 +32,10 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
     @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")
     int revokeIfActive(@Param("id") UUID id, @Param("now") Instant now);
 
-    /** Revokes every token of a user that is still usable (reuse detected). Returns how many rows changed. */
+    /**
+     * Revokes every token of a user that is still usable (reuse detected, or the account was locked by an
+     * administrator). Returns how many rows changed.
+     */
     @Modifying
     @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.userId = :userId and t.revokedAt is null")
     int revokeAllActiveOfUser(@Param("userId") UUID userId, @Param("now") Instant now);

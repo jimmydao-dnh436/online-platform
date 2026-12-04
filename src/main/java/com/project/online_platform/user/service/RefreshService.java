@@ -68,7 +68,8 @@ public class RefreshService {
                 // ERROR 401 INVALID_REFRESH_TOKEN: the account was deleted.
                 .orElseThrow(AuthErrors::invalidRefreshToken);
         if (user.getStatus() == AccountStatus.LOCKED) {
-            // ERROR 403 ACCOUNT_LOCKED: rejected before the token is consumed, so an unlock makes it usable again.
+            // ERROR 403 ACCOUNT_LOCKED; the token is not consumed. A lock by an administrator also revokes every
+            // token (FR-ACC-12), so those fail above as reuse instead, and stay revoked after an unlock.
             throw AuthErrors.accountLocked();
         }
 
