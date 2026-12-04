@@ -1,0 +1,11 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+installed_rank,integer,NO,,,32,0
+version,character varying,YES,,50,,
+description,character varying,NO,,200,,
+type,character varying,NO,,20,,
+script,character varying,NO,,1000,,
+checksum,integer,YES,,,32,0
+installed_by,character varying,NO,,100,,
+installed_on,timestamp without time zone,NO,now(),,,
+execution_time,integer,NO,,,32,0
+success,boolean,NO,,,,

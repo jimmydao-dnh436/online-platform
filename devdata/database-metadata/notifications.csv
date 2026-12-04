@@ -1,0 +1,10 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,,,,
+user_id,uuid,NO,,,,
+type,character varying,NO,,32,,
+title,character varying,NO,,200,,
+message,character varying,YES,,1000,,
+link,character varying,YES,,500,,
+reference_id,uuid,YES,,,,
+created_at,timestamp with time zone,NO,,,,
+read_at,timestamp with time zone,YES,,,,

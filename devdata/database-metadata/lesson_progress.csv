@@ -1,0 +1,11 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,,,,
+enrolment_id,uuid,NO,,,,
+lesson_id,uuid,NO,,,,
+position_seconds,integer,YES,,,32,0
+position_percent,integer,YES,,,32,0
+furthest_seconds,integer,YES,,,32,0
+furthest_percent,integer,YES,,,32,0
+position_recorded_at,timestamp with time zone,YES,,,,
+completed_at,timestamp with time zone,YES,,,,
+version,bigint,NO,0,,64,0
