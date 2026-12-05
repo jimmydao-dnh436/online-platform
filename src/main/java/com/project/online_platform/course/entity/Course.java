@@ -34,7 +34,7 @@ public class Course {
     @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(length = 200)
+    @Column(name = "sub_title",length = 200)
     private String subtitle;
 
     @Column(nullable = false, unique = true, length = 200)

@@ -30,7 +30,7 @@ const LogIn = () => {
     }
   };
   return (
-    <div className="min-h-screen w-full bg-background flex justify-center">
+    <main className="min-h-screen w-full bg-background flex justify-center">
       <div className="mx-auto mt-40 w-full max-w-md">
         <AuthCard title="Welcome Back! 👋">
           <form className="mt-6 flex flex-col gap-4" onSubmit={(e) => {e.preventDefault();submit();}}>
@@ -46,7 +46,7 @@ const LogIn = () => {
           </form>
         </AuthCard>
       </div>
-    </div>
+    </main>
 
   );
 };
