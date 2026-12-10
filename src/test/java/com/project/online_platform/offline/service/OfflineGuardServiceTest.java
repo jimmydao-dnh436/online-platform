@@ -36,7 +36,7 @@ import com.project.online_platform.assessment.repository.AssessmentQuestionRepos
 import com.project.online_platform.assessment.repository.AssessmentRepository;
 import com.project.online_platform.offline.dto.OfflineSyncRequest;
 import com.project.online_platform.offline.dto.OfflineSyncResponse;
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.UserRepository;

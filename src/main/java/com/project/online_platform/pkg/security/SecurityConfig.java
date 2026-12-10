@@ -42,6 +42,27 @@ public class SecurityConfig {
     };
 
     /**
+     * The public catalog (FR-CRS browse): a guest may list published courses, open one by slug and list the
+     * categories. Exactly these three routes are opened, never {@code /api/v1/courses/**}: every deeper route
+     * (sections, lessons, instructor tools) stays protected. In a {@code PathPattern}, {@code {slug}} matches
+     * ONE path segment, so {@code /api/v1/courses/abc/sections} does not match it.
+     * <p>
+     * Caveat for the Course module: {@code {slug}} matches ANY single segment, so a future
+     * {@code GET /api/v1/courses/mine} (or {@code /drafts}) would also be public. Put such routes under another
+     * prefix (the instructor tools already live under {@code /api/v1/instructor/courses}).
+     * <p>
+     * "Public" only means "no token required". A request that does carry a bad, forged or expired bearer token
+     * is still answered 401 by {@code BearerTokenAuthenticationFilter}, which runs before the authorization
+     * rules (the same behaviour as the public auth endpoints), so a client with a stale token learns it must
+     * refresh instead of silently being treated as a guest.
+     */
+    private static final String[] PUBLIC_GET_ENDPOINTS = {
+            "/api/v1/courses",
+            "/api/v1/courses/{slug}",
+            "/api/v1/categories"
+    };
+
+    /**
      * GET endpoints of the API documentation (Swagger UI and the OpenAPI JSON it reads). Public so the
      * documentation can be opened before logging in; switch them off on production with
      * {@code springdoc.api-docs.enabled=false} and {@code springdoc.swagger-ui.enabled=false}.
@@ -121,6 +142,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST_ENDPOINTS).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_DOCS_ENDPOINTS).permitAll()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_GET_ENDPOINTS).permitAll()
                         // Spring forwards unhandled errors to /error; blocking it would hide the real status.
                         .requestMatchers("/error").permitAll()
                         // Every other endpoint needs a valid token; finer rules use @PreAuthorize on the endpoint.

@@ -2,7 +2,11 @@ package com.project.online_platform.pkg.security;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +40,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -55,7 +60,7 @@ import com.project.online_platform.user.model.PlatformRole;
  */
 @WebMvcTest(AuthController.class)
 @Import({ SecurityConfig.class, JwtConfig.class, ClockConfig.class, JwtUtils.class,
-        SecurityConfigTest.AdminOnlyController.class })
+        SecurityConfigTest.AdminOnlyController.class, SecurityConfigTest.CatalogStandIn.class })
 @TestPropertySource(properties = {
         // 32 bytes of Base64: the minimum JwtConfig accepts. A fixed test key, never used outside tests.
         "app.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
@@ -93,6 +98,34 @@ class SecurityConfigTest {
         @PreAuthorize("hasRole('ADMIN')")
         String ping() {
             return "pong";
+        }
+    }
+
+    /**
+     * Stand-in for the Course module's catalog routes (the web slice loads no Course controller), plus one
+     * deeper route that must stay protected. Only the URL pattern matters to the security rules under test.
+     */
+    @RestController
+    static class CatalogStandIn {
+
+        @GetMapping("/api/v1/courses")
+        String list() {
+            return "list";
+        }
+
+        @GetMapping("/api/v1/courses/{slug}")
+        String bySlug(@PathVariable String slug) {
+            return slug;
+        }
+
+        @GetMapping("/api/v1/categories")
+        String categories() {
+            return "categories";
+        }
+
+        @GetMapping("/api/v1/courses/{id}/sections")
+        String sections(@PathVariable String id) {
+            return "sections";
         }
     }
 
@@ -202,6 +235,67 @@ class SecurityConfigTest {
             mvc.perform(post("/api/v1/auth/" + path).contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    @Test
+    void theThreePublicCatalogRoutesAnswerAGuestWith200() throws Exception {
+        mvc.perform(get("/api/v1/courses")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/courses/java-basics")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/categories")).andExpect(status().isOk());
+    }
+
+    @Test
+    void aValidTokenOnAPublicCatalogRouteIsAccepted() throws Exception {
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+
+        mvc.perform(get("/api/v1/courses").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aBadTokenOnAPublicCatalogRouteIsStill401() throws Exception {
+        for (String path : new String[] { "/api/v1/courses", "/api/v1/courses/java-basics", "/api/v1/categories" }) {
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void anExpiredTokenOnAPublicCatalogRouteIsStill401() throws Exception {
+        Clock yesterday = Clock.fixed(Instant.now().minusSeconds(86_400), ZoneOffset.UTC);
+        String expired = new JwtUtils(jwtEncoder, props, yesterday)
+                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+
+        mvc.perform(get("/api/v1/categories").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void theOtherCourseRoutesAreNotOpenedByTheCatalogRule() throws Exception {
+        // Two segments after /courses, and a non-GET method on a public path: both still need a token.
+        mvc.perform(get("/api/v1/courses/java-basics/sections")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/courses").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void onlyGetIsOpenOnThePublicCatalogPaths() throws Exception {
+        // The rule is bound to HttpMethod.GET: writes (and HEAD/OPTIONS) on the same paths still need a token.
+        mvc.perform(put("/api/v1/courses/java-basics").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(patch("/api/v1/courses/java-basics").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/courses/java-basics")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/categories").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(head("/api/v1/courses")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void aTrailingSlashDoesNotOpenAPublicCatalogPath() throws Exception {
+        mvc.perform(get("/api/v1/courses/")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/courses/java-basics/")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/categories/")).andExpect(status().isUnauthorized());
     }
 
     @Test

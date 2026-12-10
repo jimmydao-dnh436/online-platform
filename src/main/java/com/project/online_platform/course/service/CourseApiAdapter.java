@@ -26,6 +26,9 @@ import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseSpecification;
 import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.Permission;
 
 /** Implements the public Course contract used by the Learning and Administration modules. */
 @Service
@@ -35,11 +38,14 @@ public class CourseApiAdapter implements CourseApi {
     private final LessonRepository lessons;
     private final CourseTeamMemberRepository teamMembers;
 
+    private final AccessPolicy policy;
+
     public CourseApiAdapter(CourseRepository courses, LessonRepository lessons,
-            CourseTeamMemberRepository teamMembers) {
+            CourseTeamMemberRepository teamMembers, AccessPolicy policy) {
         this.courses = courses;
         this.lessons = lessons;
         this.teamMembers = teamMembers;
+        this.policy = policy;
     }
 
     @Override
@@ -74,24 +80,47 @@ public class CourseApiAdapter implements CourseApi {
                 .collect(Collectors.toMap(Lesson::getId, this::toLessonRef));
     }
 
+    /**
+     * COURSE_ADMIN is the creator ({@code courses.instructor_id}); INSTRUCTOR is a {@code course_team_members} row
+     * and carries that row's {@code can_grade} flag. Two cheap lookups at most, both by key.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public CourseRoles courseRolesOf(UUID courseId, UUID userId) {
+        if (courseId == null || userId == null) {
+            return CourseRoles.NONE;
+        }
+        if (courses.existsByIdAndInstructorId(courseId, userId)) {
+            return CourseRoles.courseAdmin();
+        }
+        return teamMembers.findByCourseIdAndUserId(courseId, userId)
+                .map(member -> CourseRoles.instructor(member.isCanGrade()))
+                .orElse(CourseRoles.NONE);
+    }
+
+    /** Owner or teaching assistant: any role held in the course. Membership is not a permission. */
     @Override
     @Transactional(readOnly = true)
     public boolean isCourseTeamMember(UUID courseId, UUID userId) {
-        return courses.existsByIdAndInstructorId(courseId, userId)
-                || teamMembers.existsByCourseIdAndUserId(courseId, userId);
+        return courseRolesOf(courseId, userId).isTeamMember();
     }
 
+    /**
+     * Owner only (a teaching assistant does not inherit management powers). Asked as the permission
+     * {@code course:update}, which the default matrix gives to COURSE_ADMIN alone (also guarding Interaction's
+     * announcements, deadline reminders and moderation until dedicated interaction permissions exist).
+     */
     @Override
     @Transactional(readOnly = true)
     public boolean canManageCourse(UUID courseId, UUID userId) {
-        return courses.existsByIdAndInstructorId(courseId, userId);
+        return policy.allows(courseRolesOf(courseId, userId), Permission.COURSE_UPDATE);
     }
 
+    /** Owner, or a teaching assistant whose {@code can_grade} flag is on: the permission {@code assessment:grade}. */
     @Override
     @Transactional(readOnly = true)
     public boolean canGrade(UUID courseId, UUID userId) {
-        return courses.existsByIdAndInstructorId(courseId, userId)
-                || teamMembers.existsByCourseIdAndUserIdAndCanGradeTrue(courseId, userId);
+        return policy.allows(courseRolesOf(courseId, userId), Permission.ASSESSMENT_GRADE);
     }
 
     @Override

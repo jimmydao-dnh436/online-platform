@@ -33,6 +33,12 @@ import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.RbacTables;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
+import com.project.online_platform.course.entity.CourseTeamMember;
+import com.project.online_platform.shared.security.rbac.RolePermissionRegistry;
 
 /** The Course contract consumed by the Learning and Administration modules. */
 class CourseApiAdapterTest {
@@ -40,7 +46,8 @@ class CourseApiAdapterTest {
     private final CourseRepository courses = mock(CourseRepository.class);
     private final LessonRepository lessons = mock(LessonRepository.class);
     private final CourseTeamMemberRepository teamMembers = mock(CourseTeamMemberRepository.class);
-    private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons, teamMembers);
+    private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons, teamMembers,
+            RbacTestPolicies.seededPolicy());
 
     private final UUID owner = UUID.randomUUID();
 
@@ -153,7 +160,8 @@ class CourseApiAdapterTest {
         UUID outsider = UUID.randomUUID();
         when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
         when(courses.existsByIdAndInstructorId(courseId, assistant)).thenReturn(false);
-        when(teamMembers.existsByCourseIdAndUserId(courseId, assistant)).thenReturn(true);
+        when(teamMembers.findByCourseIdAndUserId(courseId, assistant))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, assistant, false, owner)));
 
         assertTrue(adapter.isCourseTeamMember(courseId, owner));
         assertTrue(adapter.isCourseTeamMember(courseId, assistant));
@@ -179,11 +187,32 @@ class CourseApiAdapterTest {
         when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
         when(courses.existsByIdAndInstructorId(courseId, enabled)).thenReturn(false);
         when(courses.existsByIdAndInstructorId(courseId, disabled)).thenReturn(false);
-        when(teamMembers.existsByCourseIdAndUserIdAndCanGradeTrue(courseId, enabled)).thenReturn(true);
+        when(teamMembers.findByCourseIdAndUserId(courseId, enabled))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, enabled, true, owner)));
+        when(teamMembers.findByCourseIdAndUserId(courseId, disabled))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, disabled, false, owner)));
 
         assertTrue(adapter.canGrade(courseId, owner));
         assertTrue(adapter.canGrade(courseId, enabled));
         assertFalse(adapter.canGrade(courseId, disabled));
+    }
+
+    @Test
+    void courseRolesOfDistinguishesTheCreatorAnAssistantAndAnOutsider() {
+        UUID courseId = UUID.randomUUID();
+        UUID grader = UUID.randomUUID();
+        UUID assistant = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
+        when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
+        when(teamMembers.findByCourseIdAndUserId(courseId, grader))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, grader, true, owner)));
+        when(teamMembers.findByCourseIdAndUserId(courseId, assistant))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, assistant, false, owner)));
+
+        assertEquals(CourseRoles.courseAdmin(), adapter.courseRolesOf(courseId, owner));
+        assertEquals(CourseRoles.instructor(true), adapter.courseRolesOf(courseId, grader));
+        assertEquals(CourseRoles.instructor(false), adapter.courseRolesOf(courseId, assistant));
+        assertEquals(CourseRoles.NONE, adapter.courseRolesOf(courseId, outsider));
     }
 
     @Test
@@ -252,5 +281,38 @@ class CourseApiAdapterTest {
         CourseRef ref = adapter.changeVisibilityByAdmin(course.getId(), "PUBLISHED");
 
         assertEquals("PUBLISHED", ref.visibility());
+    }
+
+    @Test
+    void canManageCourseAndCanGradeFollowPolicyChangesWithoutChangingAdapterCode() {
+        UUID courseId = UUID.randomUUID();
+        UUID assistant = UUID.randomUUID();
+        when(courses.existsByIdAndInstructorId(courseId, owner)).thenReturn(true);
+        when(courses.existsByIdAndInstructorId(courseId, assistant)).thenReturn(false);
+        when(teamMembers.findByCourseIdAndUserId(courseId, assistant))
+                .thenReturn(Optional.of(new CourseTeamMember(courseId, assistant, false, owner)));
+
+        RbacTables seed = RbacTestPolicies.seededTables();
+        List<RbacTables.Grant> modifiedGrants = new java.util.ArrayList<>();
+        for (RbacTables.Grant grant : seed.grants()) {
+            boolean revokeOwner = grant.roleCode().equals("COURSE_ADMIN")
+                    && (grant.permissionCode().equals("course:update")
+                            || grant.permissionCode().equals("assessment:grade"));
+            if (!revokeOwner) {
+                modifiedGrants.add(grant);
+            }
+        }
+        modifiedGrants.add(new RbacTables.Grant("INSTRUCTOR", "course:update"));
+        modifiedGrants.add(new RbacTables.Grant("INSTRUCTOR", "assessment:grade"));
+        AccessPolicy customPolicy = new AccessPolicy(RolePermissionRegistry.fromTables(
+                new RbacTables(seed.roles(), seed.permissions(), modifiedGrants)));
+        CourseApiAdapter customAdapter = new CourseApiAdapter(courses, lessons, teamMembers, customPolicy);
+
+        assertFalse(customAdapter.canManageCourse(courseId, owner));
+        assertFalse(customAdapter.canGrade(courseId, owner));
+        assertTrue(customAdapter.canManageCourse(courseId, assistant));
+        assertTrue(customAdapter.canGrade(courseId, assistant));
+        assertEquals(CourseRoles.NONE, customAdapter.courseRolesOf(null, owner));
+        assertEquals(CourseRoles.NONE, customAdapter.courseRolesOf(courseId, null));
     }
 }

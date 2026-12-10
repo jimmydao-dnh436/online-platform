@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+
 /**
  * Public API of the Course module for other modules (CON-10: modules use public interfaces only).
  * <p>
@@ -39,11 +41,38 @@ public interface CourseApi {
     /**
      * True only for the owner. Announcements, deadlines and discussion moderation use this instead of
      * {@link #isCourseTeamMember} so a teaching assistant does not inherit management powers.
+     * <p>
+     * Backed by {@code Permission.COURSE_UPDATE}: granting {@code course:update} to another course role in
+     * {@code role_permissions} also grants those management powers unless dedicated interaction permissions are split out.
      */
     boolean canManageCourse(UUID courseId, UUID userId);
 
     /** True for the owner or a teaching assistant whose grading permission is enabled (FR-CRS-14). */
     boolean canGrade(UUID courseId, UUID userId);
+
+    /**
+     * The course roles the user holds in the course: COURSE_ADMIN for the creator, INSTRUCTOR for a teaching
+     * assistant (with the per-assistant {@code can_grade} flag), {@link CourseRoles#NONE} for anybody else. It is
+     * the input of {@code AccessPolicy}: callers ask the policy for a {@code Permission} instead of testing a role.
+     * STUDENT is not returned here; it comes from the Learning module (enrolment).
+     * <p>
+     * The default derives the answer from the three methods above so implementations that only define those booleans
+     * (such as test stubs or {@code DemoCourseApi}) compile without changes, while {@code UnavailableCourseApi}
+     * continues to propagate {@code 503 FEATURE_NOT_READY} through {@link #canManageCourse}; the real adapter overrides
+     * it with a direct lookup.
+     */
+    default CourseRoles courseRolesOf(UUID courseId, UUID userId) {
+        if (courseId == null || userId == null) {
+            return CourseRoles.NONE;
+        }
+        if (canManageCourse(courseId, userId)) {
+            return CourseRoles.courseAdmin();
+        }
+        if (isCourseTeamMember(courseId, userId)) {
+            return CourseRoles.instructor(canGrade(courseId, userId));
+        }
+        return CourseRoles.NONE;
+    }
 
     /** FR-ADM-03: every course whatever its visibility; query matches the title; visibility may be null. */
     Page<CourseRef> searchCourses(String query, String visibility, Pageable pageable);

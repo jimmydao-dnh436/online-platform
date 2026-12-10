@@ -31,7 +31,7 @@ import com.project.online_platform.assessment.repository.AssessmentAttemptReposi
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
 import com.project.online_platform.assessment.repository.AttemptAnswerRepository;
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 
 @Service
 public class AssessmentExecutionService {

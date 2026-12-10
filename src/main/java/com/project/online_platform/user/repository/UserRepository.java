@@ -1,5 +1,7 @@
 package com.project.online_platform.user.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +31,14 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     @Query("select u from UserEntity u where lower(u.username) = lower(:username)")
     Optional<UserEntity> findByUsernameCaseInsensitive(@Param("username") String username);
+
+    /**
+     * The subset of {@code ids} whose live account has the given status. Only ids are selected, so no entity is
+     * loaded. Soft-deleted rows never match because of the entity's {@code @SQLRestriction}. The caller must keep
+     * {@code ids} small enough for the PostgreSQL bind-parameter limit (see UserApiAdapter).
+     */
+    @Query("select u.id from UserEntity u where u.id in :ids and u.status = :status")
+    List<UUID> findIdsByIdInAndStatus(@Param("ids") Collection<UUID> ids, @Param("status") AccountStatus status);
 
     /**
      * Accounts for the administrator's list (FR-ADM-01), newest first. An account matches when its username,
