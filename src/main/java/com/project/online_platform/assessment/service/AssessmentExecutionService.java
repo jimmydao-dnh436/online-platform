@@ -2,22 +2,33 @@ package com.project.online_platform.assessment.service;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.assessment.dto.AssessmentResponse;
+import com.project.online_platform.assessment.dto.AttemptDetailResponse;
 import com.project.online_platform.assessment.dto.AttemptResponse;
 import com.project.online_platform.assessment.dto.AttemptResultResponse;
+import com.project.online_platform.assessment.dto.AttemptSummaryResponse;
 import com.project.online_platform.assessment.dto.GradeEssayRequest;
+import com.project.online_platform.assessment.dto.PageResponse;
 import com.project.online_platform.assessment.dto.SubmitAttemptRequest;
 import com.project.online_platform.assessment.model.AssessmentAttemptEntity;
 import com.project.online_platform.assessment.model.AssessmentEntity;
@@ -31,33 +42,70 @@ import com.project.online_platform.assessment.repository.AssessmentAttemptReposi
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
 import com.project.online_platform.assessment.repository.AttemptAnswerRepository;
+import com.project.online_platform.course.CourseApi;
+import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.Permission;
+import com.project.online_platform.shared.security.rbac.RoleCode;
 
 @Service
 public class AssessmentExecutionService {
+
+    private static final int MAX_PAGE_SIZE = 50;
 
     private final AssessmentRepository assessments;
     private final AssessmentQuestionRepository questions;
     private final AssessmentAttemptRepository attempts;
     private final AttemptAnswerRepository answers;
+    private final CourseApi courseApi;
+    private final LearningApi learningApi;
+    private final AccessPolicy accessPolicy;
     private final Clock clock;
 
     public AssessmentExecutionService(AssessmentRepository assessments,
                                       AssessmentQuestionRepository questions,
                                       AssessmentAttemptRepository attempts,
                                       AttemptAnswerRepository answers,
+                                      CourseApi courseApi,
+                                      LearningApi learningApi,
+                                      AccessPolicy accessPolicy,
                                       Clock clock) {
         this.assessments = assessments;
         this.questions = questions;
         this.attempts = attempts;
         this.answers = answers;
+        this.courseApi = courseApi;
+        this.learningApi = learningApi;
+        this.accessPolicy = accessPolicy;
         this.clock = clock;
     }
 
-    /** 1. Học viên bắt đầu làm bài (kiểm tra maxAttempts và ẩn đáp án nếu là GRADED). */
     @Transactional
     public AttemptResponse startAttempt(UUID assessmentId, UUID studentId) {
-        AssessmentEntity assessment = findPublishedAssessment(assessmentId);
+        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
+        }
+        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
+
+        if (assessment.getMode() == AssessmentMode.GRADED && assessment.isGradesPublished()) {
+            throw new ApiException(HttpStatus.CONFLICT, "GRADES_ALREADY_PUBLISHED",
+                    "Cannot start a new attempt after grades have been published");
+        }
+
+        Instant now = Instant.now(clock);
+        Optional<AssessmentAttemptEntity> activeOpt = attempts
+                .findFirstByAssessmentIdAndStudentIdAndStatusOrderByStartedAtDesc(
+                        assessmentId, studentId, AttemptStatus.IN_PROGRESS);
+        if (activeOpt.isPresent()) {
+            AssessmentAttemptEntity active = activeOpt.get();
+            if (active.getDeadlineAt() == null || !now.isAfter(active.getDeadlineAt())) {
+                return AttemptResponse.from(active, loadQuestionDtos(assessment));
+            }
+        }
 
         if (assessment.getMaxAttempts() != null) {
             long used = attempts.countByAssessmentIdAndStudentId(assessmentId, studentId);
@@ -71,20 +119,86 @@ public class AssessmentExecutionService {
         attempt.setAssessmentId(assessmentId);
         attempt.setStudentId(studentId);
         attempt.setStatus(AttemptStatus.IN_PROGRESS);
+        if (assessment.getTimeLimitMinutes() != null) {
+            attempt.setDeadlineAt(now.plus(Duration.ofMinutes(assessment.getTimeLimitMinutes())));
+        }
         AssessmentAttemptEntity saved = attempts.save(attempt);
 
-        List<AssessmentResponse.QuestionDto> questionDtos = questions
-                .findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)
-                .stream()
-                .map(q -> assessment.getMode() == AssessmentMode.PRACTICE
-                        ? AssessmentResponse.QuestionDto.withAnswer(q)
-                        : AssessmentResponse.QuestionDto.withoutAnswer(q))
-                .toList();
-
-        return AttemptResponse.from(saved, questionDtos);
+        return AttemptResponse.from(saved, loadQuestionDtos(assessment));
     }
 
-    /** 2. Học viên nộp bài: Tự động chấm câu trắc nghiệm; nếu có tự luận thì giữ SUBMITTED chờ chấm. */
+    @Transactional(readOnly = true)
+    public AttemptDetailResponse getAttemptForResume(UUID attemptId, UUID studentId) {
+        AssessmentAttemptEntity attempt = attempts.findById(attemptId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+        if (!attempt.getStudentId().equals(studentId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_ATTEMPT", "This attempt belongs to another student");
+        }
+
+        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
+
+        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+        Map<UUID, String> savedAnswerMap = answers.findByAttemptId(attemptId).stream()
+                .filter(a -> a.getAnswerText() != null)
+                .collect(Collectors.toMap(AttemptAnswerEntity::getQuestionId, AttemptAnswerEntity::getAnswerText, (a, b) -> b));
+
+        List<AttemptDetailResponse.QuestionWithSavedAnswerDto> items = questionList.stream()
+                .map(q -> new AttemptDetailResponse.QuestionWithSavedAnswerDto(
+                        q.getId(),
+                        q.getQuestionOrder(),
+                        q.getQuestionType(),
+                        q.getContent(),
+                        q.getOptionsJson(),
+                        q.getPoints(),
+                        savedAnswerMap.get(q.getId())))
+                .toList();
+
+        return new AttemptDetailResponse(
+                attempt.getId(),
+                attempt.getAssessmentId(),
+                attempt.getStatus(),
+                attempt.getStartedAt(),
+                attempt.getDeadlineAt(),
+                attempt.getSubmittedAt(),
+                items);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AttemptSummaryResponse> listAttemptsForGrading(UUID assessmentId,
+                                                                       UUID graderId,
+                                                                       AttemptStatus status,
+                                                                       int page,
+                                                                       int size) {
+        AssessmentEntity assessment = assessments.findById(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
+
+        Pageable pageable = PageRequest.of(
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
+                Sort.by(Sort.Direction.DESC, "submittedAt", "startedAt"));
+
+        Page<AssessmentAttemptEntity> attemptPage = (status != null)
+                ? attempts.findByAssessmentIdAndStatus(assessmentId, status, pageable)
+                : attempts.findByAssessmentId(assessmentId, pageable);
+
+        return PageResponse.from(attemptPage.map(AttemptSummaryResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public AttemptResultResponse getAttemptForGrading(UUID attemptId, UUID graderId) {
+        AssessmentAttemptEntity attempt = attempts.findById(attemptId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
+
+        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+        return buildResultInternal(assessment, attempt, questionList, true);
+    }
+
     @Transactional
     public AttemptResultResponse submitAttempt(UUID attemptId, UUID studentId, SubmitAttemptRequest req) {
         AssessmentAttemptEntity attempt = attempts.findById(attemptId)
@@ -93,17 +207,39 @@ public class AssessmentExecutionService {
         if (!attempt.getStudentId().equals(studentId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_ATTEMPT", "This attempt belongs to another student");
         }
+
+        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
+        }
+        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
+
+        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ATTEMPT_ALREADY_SUBMITTED", "Attempt has already been submitted");
+            return buildResult(assessment, attempt, questionList);
         }
 
-        AssessmentEntity assessment = findPublishedAssessment(attempt.getAssessmentId());
-        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
-        Map<UUID, String> submittedMap = req.answers().stream()
-                .collect(Collectors.toMap(
-                        SubmitAttemptRequest.AnswerItem::questionId,
-                        a -> a.answerText() == null ? "" : a.answerText(),
-                        (a, b) -> b));
+        Instant now = Instant.now(clock);
+        if (attempt.getDeadlineAt() != null && now.isAfter(attempt.getDeadlineAt())) {
+            throw new ApiException(HttpStatus.CONFLICT, "ATTEMPT_EXPIRED",
+                    "The time limit for this attempt has expired");
+        }
+
+        Map<UUID, AssessmentQuestionEntity> questionMap = questionList.stream()
+                .collect(Collectors.toMap(AssessmentQuestionEntity::getId, Function.identity()));
+        Map<UUID, String> submittedMap = new HashMap<>();
+        for (SubmitAttemptRequest.AnswerItem item : req.answers()) {
+            if (!questionMap.containsKey(item.questionId())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION",
+                        "Question does not belong to this assessment: " + item.questionId());
+            }
+            if (submittedMap.putIfAbsent(item.questionId(), item.answerText() == null ? "" : item.answerText()) != null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_QUESTION_ANSWER",
+                        "Duplicate answer submitted for question: " + item.questionId());
+            }
+        }
 
         boolean hasEssay = false;
         BigDecimal totalEarned = BigDecimal.ZERO;
@@ -123,12 +259,12 @@ public class AssessmentExecutionService {
                 totalEarned = totalEarned.add(earned);
             } else {
                 hasEssay = true;
-                ansEntity.setEarnedPoints(BigDecimal.ZERO);
+                ansEntity.setEarnedPoints(null);
             }
             answers.save(ansEntity);
         }
 
-        attempt.setSubmittedAt(Instant.now(clock));
+        attempt.setSubmittedAt(now);
         attempt.setScore(totalEarned);
         attempt.setStatus(hasEssay ? AttemptStatus.SUBMITTED : AttemptStatus.GRADED);
         attempts.save(attempt);
@@ -136,18 +272,19 @@ public class AssessmentExecutionService {
         return buildResult(assessment, attempt, questionList);
     }
 
-    /** 3. Giảng viên / TA chấm điểm câu tự luận (UC-ASM-06). */
     @Transactional
-    public AttemptResultResponse gradeEssayQuestions(UUID attemptId, GradeEssayRequest req) {
+    public AttemptResultResponse gradeEssayQuestions(UUID attemptId, UUID graderId, GradeEssayRequest req) {
         AssessmentAttemptEntity attempt = attempts.findById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+
+        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
 
         if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ATTEMPT_NOT_SUBMITTED", "Cannot grade an in-progress attempt");
         }
 
-        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
         Map<UUID, AssessmentQuestionEntity> questionMap = questionList.stream()
                 .collect(Collectors.toMap(AssessmentQuestionEntity::getId, Function.identity()));
@@ -161,6 +298,10 @@ public class AssessmentExecutionService {
             if (q == null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION", "Question does not belong to this assessment");
             }
+            if (q.getQuestionType() != QuestionType.ESSAY) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_AN_ESSAY_QUESTION",
+                        "Only ESSAY questions can be manually graded");
+            }
             if (g.earnedPoints().compareTo(q.getPoints()) > 0) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "SCORE_EXCEEDS_MAX",
                         "Earned points cannot exceed question max points (" + q.getPoints() + ")");
@@ -173,34 +314,44 @@ public class AssessmentExecutionService {
             }
         }
 
+        boolean allGraded = existingAnswers.stream().allMatch(a -> a.getEarnedPoints() != null);
         BigDecimal recalculatedTotal = existingAnswers.stream()
                 .map(AttemptAnswerEntity::getEarnedPoints)
+                .filter(p -> p != null)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         attempt.setScore(recalculatedTotal);
-        attempt.setStatus(AttemptStatus.GRADED);
+        attempt.setStatus(allGraded ? AttemptStatus.GRADED : AttemptStatus.SUBMITTED);
         attempts.save(attempt);
 
-        return buildResult(assessment, attempt, questionList);
+        return buildResultInternal(assessment, attempt, questionList, true);
     }
 
-    /** 4. Giảng viên công bố điểm chính thức (UC-ASM-06). */
     @Transactional
-    public AssessmentResponse publishGrades(UUID assessmentId) {
-        AssessmentEntity assessment = assessments.findById(assessmentId)
+    public AssessmentResponse publishGrades(UUID assessmentId, UUID callerId) {
+        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        CourseRoles roles = requireCoursePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_GRADES_PUBLISH);
+
+        if (attempts.existsByAssessmentIdAndStatus(assessmentId, AttemptStatus.SUBMITTED)) {
+            throw new ApiException(HttpStatus.CONFLICT, "UNGRADED_ATTEMPTS_REMAIN",
+                    "Cannot publish grades while submitted attempts still have ungraded essay questions");
+        }
+
         assessment.setGradesPublished(true);
         assessments.save(assessment);
 
+        boolean canAuthor = accessPolicy.allows(roles, Permission.ASSESSMENT_UPDATE);
         List<AssessmentResponse.QuestionDto> questionDtos = questions
                 .findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)
                 .stream()
-                .map(AssessmentResponse.QuestionDto::withAnswer)
+                .map(q -> canAuthor
+                        ? AssessmentResponse.QuestionDto.withAnswer(q)
+                        : AssessmentResponse.QuestionDto.withoutAnswer(q))
                 .toList();
         return AssessmentResponse.from(assessment, questionDtos);
     }
 
-    /** 5. Học viên xem kết quả: Giấu điểm và đáp án đúng nếu GRADED chưa công bố điểm. */
     @Transactional(readOnly = true)
     public AttemptResultResponse getAttemptResult(UUID attemptId, UUID studentId) {
         AssessmentAttemptEntity attempt = attempts.findById(attemptId)
@@ -210,16 +361,52 @@ public class AssessmentExecutionService {
         }
         AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
 
+        List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
         return buildResult(assessment, attempt, questionList);
+    }
+
+    private List<AssessmentResponse.QuestionDto> loadQuestionDtos(AssessmentEntity assessment) {
+        return questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId())
+                .stream()
+                .map(q -> assessment.getMode() == AssessmentMode.PRACTICE
+                        ? AssessmentResponse.QuestionDto.withAnswer(q)
+                        : AssessmentResponse.QuestionDto.withoutAnswer(q))
+                .toList();
+    }
+
+    private CourseRoles requireCoursePermission(UUID courseId, UUID userId, Permission permission) {
+        CourseRoles roles = courseApi.courseRolesOf(courseId, userId);
+        if (!accessPolicy.allows(roles, permission)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ASSESSMENT_FORBIDDEN",
+                    "You do not have permission to perform this action on this assessment");
+        }
+        return roles;
+    }
+
+    private void requireStudentPermission(UUID courseId, UUID userId, Permission permission) {
+        CourseRoles roles = courseApi.courseRolesOf(courseId, userId);
+        Set<RoleCode> extraRoles = learningApi.isEnrolled(userId, courseId)
+                ? Set.of(RoleCode.STUDENT)
+                : Set.of();
+        if (!accessPolicy.allows(roles, extraRoles, permission)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ASSESSMENT_FORBIDDEN",
+                    "You do not have permission to perform this action on this assessment");
+        }
     }
 
     private AttemptResultResponse buildResult(AssessmentEntity assessment,
                                               AssessmentAttemptEntity attempt,
                                               List<AssessmentQuestionEntity> questionList) {
         boolean revealGrades = assessment.getMode() == AssessmentMode.PRACTICE || assessment.isGradesPublished();
+        return buildResultInternal(assessment, attempt, questionList, revealGrades);
+    }
 
+    private AttemptResultResponse buildResultInternal(AssessmentEntity assessment,
+                                                      AssessmentAttemptEntity attempt,
+                                                      List<AssessmentQuestionEntity> questionList,
+                                                      boolean revealGrades) {
         Map<UUID, AttemptAnswerEntity> ansMap = answers.findByAttemptId(attempt.getId()).stream()
                 .collect(Collectors.toMap(AttemptAnswerEntity::getQuestionId, Function.identity()));
 
@@ -248,14 +435,5 @@ public class AssessmentExecutionService {
                 assessment.getTotalPoints(),
                 attempt.getSubmittedAt(),
                 detailDtos);
-    }
-
-    private AssessmentEntity findPublishedAssessment(UUID assessmentId) {
-        AssessmentEntity assessment = assessments.findById(assessmentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
-        }
-        return assessment;
     }
 }

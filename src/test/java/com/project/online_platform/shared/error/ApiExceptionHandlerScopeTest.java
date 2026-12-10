@@ -37,19 +37,13 @@ import com.project.online_platform.assessment.controller.AssessmentAuthoringCont
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
 import com.project.online_platform.assessment.service.AssessmentAuthoringService;
+import com.project.online_platform.course.CourseApi;
+import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.offline.controller.OfflineSyncController;
 import com.project.online_platform.offline.service.OfflineGuardService;
 import com.project.online_platform.pkg.exception.GlobalExceptionHandler;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 
-/**
- * Checks which error advice answers for which controller package, using the real controllers (and the real
- * assessment service) in a standalone MockMvc. Both advices are registered, as in the application, so the
- * tests also show that the unscoped {@link GlobalExceptionHandler} does not compete with the scoped
- * {@link ApiExceptionHandler} (in Go terms: two error middlewares, the narrower one wins by order).
- * <p>
- * The signal that the scoped advice answered is a handler the pkg advice does not have: a shared
- * {@link ApiException} and {@link DataIntegrityViolationException} are only mapped by {@link ApiExceptionHandler}.
- */
 @ExtendWith(MockitoExtension.class)
 class ApiExceptionHandlerScopeTest {
 
@@ -61,17 +55,22 @@ class ApiExceptionHandlerScopeTest {
     private OfflineGuardService offlineGuard;
     @Mock
     private PreferenceService preferences;
+    @Mock
+    private CourseApi courseApi;
+    @Mock
+    private LearningApi learningApi;
 
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(
-                        new AssessmentAuthoringController(new AssessmentAuthoringService(assessments, questions)),
+                        new AssessmentAuthoringController(
+                                new AssessmentAuthoringService(
+                                        assessments, questions, courseApi, learningApi, RbacTestPolicies.seededPolicy())),
                         new OfflineSyncController(offlineGuard),
                         new PreferenceController(preferences),
                         new OutOfScopeController())
-                // Same two advices the application has; their relative order comes from @Order, not from this list.
                 .setControllerAdvice(new GlobalExceptionHandler(), new ApiExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
@@ -87,9 +86,9 @@ class ApiExceptionHandlerScopeTest {
     @Test
     void assessmentBusinessErrorIsProblemDetailsWithCode() throws Exception {
         UUID assessmentId = UUID.randomUUID();
-        when(assessments.findById(assessmentId)).thenReturn(Optional.empty());
+        authenticateAs(UUID.randomUUID());
+        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.empty());
 
-        // The real service throws the shared ApiException: 404, code and message are unchanged.
         mvc.perform(post("/api/v1/assessments/{id}/publish", assessmentId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("about:blank"))
@@ -103,19 +102,21 @@ class ApiExceptionHandlerScopeTest {
     @Test
     void assessmentDataIntegrityViolationIsConflictConcurrentUpdate() throws Exception {
         UUID assessmentId = UUID.randomUUID();
-        when(assessments.findById(assessmentId))
+        authenticateAs(UUID.randomUUID());
+        when(assessments.findByIdForUpdate(assessmentId))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
         mvc.perform(post("/api/v1/assessments/{id}/publish", assessmentId))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"))
-                // The driver message must not leak to the client.
                 .andExpect(jsonPath("$.detail").value("The data was changed by another request, please retry"));
     }
 
     @Test
     void assessmentValidationErrorListsTheInvalidFields() throws Exception {
+        authenticateAs(UUID.randomUUID());
+
         mvc.perform(post("/api/v1/assessments/{id}/questions", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"questionOrder\":1,\"questionType\":\"ESSAY\",\"content\":\"\",\"points\":1}"))
@@ -145,7 +146,6 @@ class ApiExceptionHandlerScopeTest {
     void offlineMalformedPathIdIsValidationError() throws Exception {
         authenticateAs(UUID.randomUUID());
 
-        // Only the scoped advice maps a path variable that is not a UUID to 400 VALIDATION_ERROR.
         mvc.perform(get("/api/v1/offline/practice-packages/not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -159,7 +159,6 @@ class ApiExceptionHandlerScopeTest {
     void accessibilityDataIntegrityViolationIsConflictConcurrentUpdate() throws Exception {
         UUID userId = UUID.randomUUID();
         authenticateAs(userId);
-        // Two first-time saves of the same user's preferences race on the primary key.
         when(preferences.updatePreferences(any(), any()))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
@@ -182,12 +181,8 @@ class ApiExceptionHandlerScopeTest {
 
     @Test
     void controllerOutsideTheScopeIsNotMappedByTheScopedAdvice() throws Exception {
-        // The scoped advice must not leak into other modules: a shared.error.ApiException thrown outside the
-        // scoped packages is not handled by GlobalExceptionHandler, so MockMvc rethrows it.
         assertThatThrownBy(() -> mvc.perform(get("/test-only/shared-api-exception")))
                 .hasRootCauseInstanceOf(ApiException.class);
-        // Meanwhile, DataIntegrityViolationException outside the scope is now mapped to 409 CONCURRENT_UPDATE
-        // by GlobalExceptionHandler (unified in P3b).
         mvc.perform(get("/test-only/data-integrity"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
@@ -198,10 +193,6 @@ class ApiExceptionHandlerScopeTest {
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
     }
 
-    /**
-     * Stands in for a controller of the {@code user} module: this class lives in
-     * {@code com.project.online_platform.shared.error}, which is not one of the scoped packages.
-     */
     @RestController
     static class OutOfScopeController {
 

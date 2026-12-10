@@ -7,8 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.accessibility.dto.PreferenceResponse;
 import com.project.online_platform.accessibility.dto.UpdatePreferenceRequest;
-import com.project.online_platform.accessibility.model.ThemeMode;
-import com.project.online_platform.accessibility.model.UserPreferenceEntity;
 import com.project.online_platform.accessibility.repository.UserPreferenceRepository;
 
 @Service
@@ -20,38 +18,30 @@ public class PreferenceService {
         this.repository = repository;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public PreferenceResponse getPreferences(UUID userId) {
-        UserPreferenceEntity entity = repository.findById(userId)
-                .orElseGet(() -> createDefault(userId));
-        return PreferenceResponse.from(entity);
+        return repository.findById(userId)
+                .map(PreferenceResponse::from)
+                .orElseGet(PreferenceResponse::defaults);
     }
 
     @Transactional
     public PreferenceResponse updatePreferences(UUID userId, UpdatePreferenceRequest request) {
-        UserPreferenceEntity entity = repository.findById(userId)
-                .orElseGet(() -> createDefault(userId));
-        entity.setFontScale(request.fontScale());
-        entity.setTheme(request.theme());
-        entity.setHighContrast(request.highContrast());
-        entity.setRevision(entity.getRevision() + 1);
-        return PreferenceResponse.from(repository.save(entity));
+        repository.upsert(
+                userId,
+                request.fontScale(),
+                request.theme().name(),
+                request.highContrast());
+        return PreferenceResponse.from(repository.findById(userId).orElseThrow());
     }
 
     @Transactional
     public PreferenceResponse resetPreferences(UUID userId) {
-        UserPreferenceEntity entity = repository.findById(userId)
-                .orElseGet(() -> createDefault(userId));
-        entity.setFontScale(100);
-        entity.setTheme(ThemeMode.LIGHT);
-        entity.setHighContrast(false);
-        entity.setRevision(entity.getRevision() + 1);
-        return PreferenceResponse.from(repository.save(entity));
-    }
-
-    private UserPreferenceEntity createDefault(UUID userId) {
-        UserPreferenceEntity entity = new UserPreferenceEntity();
-        entity.setUserId(userId);
-        return repository.save(entity);
+        repository.upsert(
+                userId,
+                PreferenceResponse.DEFAULT_FONT_SCALE,
+                PreferenceResponse.DEFAULT_THEME.name(),
+                PreferenceResponse.DEFAULT_HIGH_CONTRAST);
+        return PreferenceResponse.from(repository.findById(userId).orElseThrow());
     }
 }

@@ -13,6 +13,7 @@ public record AttemptResponse(
         UUID assessmentId,
         AttemptStatus status,
         Instant startedAt,
+        Instant deadlineAt,
         Instant submittedAt,
         BigDecimal score,
         List<AssessmentResponse.QuestionDto> questions) {
@@ -24,6 +25,7 @@ public record AttemptResponse(
                 attempt.getAssessmentId(),
                 attempt.getStatus(),
                 attempt.getStartedAt(),
+                attempt.getDeadlineAt(),
                 attempt.getSubmittedAt(),
                 attempt.getScore(),
                 questions);

@@ -35,8 +35,8 @@ public class AttemptAnswerEntity {
     @Column(name = "answer_text")
     private String answerText;
 
-    @Column(name = "earned_points", nullable = false, precision = 6, scale = 2)
-    private BigDecimal earnedPoints = BigDecimal.ZERO;
+    @Column(name = "earned_points", precision = 6, scale = 2)
+    private BigDecimal earnedPoints;
 
     @Column(name = "instructor_feedback")
     private String instructorFeedback;

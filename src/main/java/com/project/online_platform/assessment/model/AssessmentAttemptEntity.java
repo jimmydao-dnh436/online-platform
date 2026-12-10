@@ -14,6 +14,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -43,6 +44,9 @@ public class AssessmentAttemptEntity {
     @Column(name = "is_offline_sync", nullable = false)
     private boolean offlineSync = false;
 
+    @Column(name = "local_attempt_id")
+    private UUID localAttemptId;
+
     @Column(name = "score", precision = 6, scale = 2)
     private BigDecimal score;
 
@@ -50,6 +54,13 @@ public class AssessmentAttemptEntity {
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
+    @Column(name = "deadline_at")
+    private Instant deadlineAt;
+
     @Column(name = "submitted_at")
     private Instant submittedAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 }

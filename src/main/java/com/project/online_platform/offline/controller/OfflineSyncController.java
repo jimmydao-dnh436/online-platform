@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.project.online_platform.assessment.dto.AssessmentResponse;
+import com.project.online_platform.assessment.PracticePackageView;
 import com.project.online_platform.offline.dto.OfflineSyncRequest;
 import com.project.online_platform.offline.dto.OfflineSyncResponse;
 import com.project.online_platform.offline.service.OfflineGuardService;
@@ -35,13 +35,13 @@ public class OfflineSyncController {
 
     @GetMapping("/practice-packages/{assessmentId}")
     @Operation(summary = "Download a PRACTICE assessment package with answers for offline self-grading")
-    public AssessmentResponse getPracticePackage(@AuthenticationPrincipal Jwt jwt,
-                                                 @PathVariable UUID assessmentId) {
+    public PracticePackageView getPracticePackage(@AuthenticationPrincipal Jwt jwt,
+                                                  @PathVariable UUID assessmentId) {
         return offlineGuardService.getPracticePackage(UUID.fromString(jwt.getSubject()), assessmentId);
     }
 
     @PostMapping("/sync")
-    @Operation(summary = "Sync offline PRACTICE attempts (blocks GRADED submissions and LOCKED accounts)")
+    @Operation(summary = "Sync offline PRACTICE attempts")
     public OfflineSyncResponse syncOfflineAttempts(@AuthenticationPrincipal Jwt jwt,
                                                    @Valid @RequestBody OfflineSyncRequest request) {
         return offlineGuardService.syncOfflineAttempts(UUID.fromString(jwt.getSubject()), request);

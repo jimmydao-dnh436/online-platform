@@ -12,6 +12,19 @@ public record PreferenceResponse(
         int revision,
         Instant updatedAt) {
 
+    public static final int DEFAULT_FONT_SCALE = 100;
+    public static final ThemeMode DEFAULT_THEME = ThemeMode.LIGHT;
+    public static final boolean DEFAULT_HIGH_CONTRAST = false;
+
+    public static PreferenceResponse defaults() {
+        return new PreferenceResponse(
+                DEFAULT_FONT_SCALE,
+                DEFAULT_THEME,
+                DEFAULT_HIGH_CONTRAST,
+                0,
+                null);
+    }
+
     public static PreferenceResponse from(UserPreferenceEntity entity) {
         return new PreferenceResponse(
                 entity.getFontScale(),

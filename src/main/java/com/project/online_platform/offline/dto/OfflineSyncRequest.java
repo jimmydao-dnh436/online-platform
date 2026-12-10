@@ -8,10 +8,14 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
-public record OfflineSyncRequest(@NotEmpty @Valid List<SyncItem> items) {
+public record OfflineSyncRequest(
+        @NotEmpty @Size(max = 100, message = "Maximum 100 offline items per sync request")
+        @Valid List<SyncItem> items) {
 
     public record SyncItem(
+            UUID localAttemptId,
             @NotNull UUID assessmentId,
             BigDecimal score,
             @NotNull Instant startedAt,
