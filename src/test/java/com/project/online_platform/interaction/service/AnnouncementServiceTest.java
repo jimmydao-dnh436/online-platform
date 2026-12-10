@@ -63,8 +63,8 @@ class AnnouncementServiceTest {
         assertEquals("Midterm", response.title());
         assertEquals("Room 101", response.content());
         assertEquals(instructor, response.authorId());
-        verify(notifications).notifyCourseAnnouncement(eq(first), any(CourseAnnouncementEntity.class));
-        verify(notifications).notifyCourseAnnouncement(eq(second), any(CourseAnnouncementEntity.class));
+        // One call with every recipient, so the notifications can be written as a single batch.
+        verify(notifications).notifyCourseAnnouncement(eq(List.of(first, second)), any(CourseAnnouncementEntity.class));
     }
 
     @Test

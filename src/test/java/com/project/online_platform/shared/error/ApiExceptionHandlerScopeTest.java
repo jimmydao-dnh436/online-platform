@@ -181,11 +181,16 @@ class ApiExceptionHandlerScopeTest {
     }
 
     @Test
-    void controllerOutsideTheScopeIsNotMappedByTheScopedAdvice() {
-        // The scoped advice must not leak into other modules: this exception is not handled by anyone here,
-        // so MockMvc rethrows it instead of answering 409.
-        assertThatThrownBy(() -> mvc.perform(get("/test-only/data-integrity")))
-                .hasRootCauseInstanceOf(DataIntegrityViolationException.class);
+    void controllerOutsideTheScopeIsNotMappedByTheScopedAdvice() throws Exception {
+        // The scoped advice must not leak into other modules: a shared.error.ApiException thrown outside the
+        // scoped packages is not handled by GlobalExceptionHandler, so MockMvc rethrows it.
+        assertThatThrownBy(() -> mvc.perform(get("/test-only/shared-api-exception")))
+                .hasRootCauseInstanceOf(ApiException.class);
+        // Meanwhile, DataIntegrityViolationException outside the scope is now mapped to 409 CONCURRENT_UPDATE
+        // by GlobalExceptionHandler (unified in P3b).
+        mvc.perform(get("/test-only/data-integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
     }
 
     private static void authenticateAs(UUID userId) {
@@ -209,6 +214,11 @@ class ApiExceptionHandlerScopeTest {
         @GetMapping("/test-only/data-integrity")
         String dataIntegrity() {
             throw new DataIntegrityViolationException("duplicate key");
+        }
+
+        @GetMapping("/test-only/shared-api-exception")
+        String sharedApiException() {
+            throw new ApiException(HttpStatus.FORBIDDEN, "SCOPED_ONLY", "Only scoped advice handles shared ApiException");
         }
     }
 }

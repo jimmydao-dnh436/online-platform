@@ -10,15 +10,28 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
-/** One in-app notification of a user (FR-INT-07, FR-INT-08). */
+import org.springframework.data.domain.Persistable;
+
+/**
+ * One in-app notification of a user (FR-INT-07, FR-INT-08).
+ * <p>
+ * The id is assigned in {@link #create}, not by the database. Spring Data's {@code save()} decides between INSERT
+ * and {@code merge()} by asking "is this entity new?", and for an assigned id without a {@code @Version} it
+ * guesses "not new" and calls {@code merge()}, which first SELECTs the row. That costs one extra query per
+ * notification and stops Hibernate from batching the INSERTs. Implementing {@link Persistable} lets the entity
+ * answer the question itself, so {@code saveAll} on new notifications is a plain batched INSERT.
+ */
 @Entity
 @Table(name = "notifications", indexes = {
         @Index(name = "idx_notifications_user_created", columnList = "user_id, created_at"),
         @Index(name = "idx_notifications_user_unread", columnList = "user_id, read_at")
 })
-public class NotificationEntity {
+public class NotificationEntity implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -50,6 +63,10 @@ public class NotificationEntity {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** True from {@link #create} until the row is stored or loaded; never persisted. */
+    @Transient
+    private boolean isNew;
+
     protected NotificationEntity() {
         // JPA
     }
@@ -65,6 +82,7 @@ public class NotificationEntity {
         notification.link = link;
         notification.referenceId = referenceId;
         notification.createdAt = now;
+        notification.isNew = true;
         return notification;
     }
 
@@ -78,8 +96,20 @@ public class NotificationEntity {
         return readAt != null;
     }
 
+    @Override
     public UUID getId() {
         return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        isNew = false;
     }
 
     public UUID getUserId() {

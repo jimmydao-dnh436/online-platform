@@ -26,10 +26,11 @@ class TokenIssuer {
 
     /**
      * Must run inside the caller's transaction: it inserts a refresh-token row for the given user.
-     * The role is read from the account by the caller and copied into the access token's {@code roles} claim.
+     * The role and the session version are read from the account by the caller and copied into the access token's
+     * {@code roles} and {@code ver} claims.
      */
-    AuthResponse issueFor(UUID userId, String email, PlatformRole role) {
-        String accessToken = jwtUtils.generateAccessToken(userId, email, List.of(role.name()));
+    AuthResponse issueFor(UUID userId, String email, PlatformRole role, int authVersion) {
+        String accessToken = jwtUtils.generateAccessToken(userId, email, List.of(role.name()), authVersion);
         String refreshToken = refreshTokenService.issue(userId);
         return AuthResponse.bearer(accessToken, refreshToken, jwtUtils.accessTokenTtlSeconds());
     }

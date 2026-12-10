@@ -64,4 +64,39 @@ class DiscussionAccessTest {
         assertTrue(access.isModerator(owner, false, courseId));
         assertDoesNotThrow(() -> access.requireCourseManager(owner, courseId));
     }
+
+    @Test
+    void writingNeedsParticipationAndAVisibleCourse() {
+        UUID learner = UUID.randomUUID();
+        when(learningApi.isEnrolled(learner, courseId)).thenReturn(true);
+        when(courseApi.findCourse(courseId)).thenReturn(Optional.of(
+                new CourseRef(courseId, "Java", "PUBLISHED", owner, "Owner", null)));
+
+        assertDoesNotThrow(() -> access.requireWritableParticipant(learner, false, courseId));
+    }
+
+    @Test
+    void writingIsRefusedWhenTheCourseIsHidden() {
+        UUID learner = UUID.randomUUID();
+        when(learningApi.isEnrolled(learner, courseId)).thenReturn(true);
+        when(courseApi.findCourse(courseId)).thenReturn(Optional.of(
+                new CourseRef(courseId, "Java", CourseRef.HIDDEN, owner, "Owner", null)));
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> access.requireWritableParticipant(learner, false, courseId));
+
+        assertEquals("COURSE_HIDDEN", error.getCode());
+    }
+
+    @Test
+    void writingIsRefusedForSomeoneWhoIsNoLongerEnrolled() {
+        UUID former = UUID.randomUUID();
+        when(learningApi.isEnrolled(former, courseId)).thenReturn(false);
+        when(courseApi.isCourseTeamMember(courseId, former)).thenReturn(false);
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> access.requireWritableParticipant(former, false, courseId));
+
+        assertEquals("DISCUSSION_FORBIDDEN", error.getCode());
+    }
 }

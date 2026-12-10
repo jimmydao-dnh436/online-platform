@@ -2,6 +2,8 @@ package com.project.online_platform.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -85,12 +87,15 @@ class AccountAdministrationServiceTest {
     void lockingRevokesEveryRefreshTokenOfTheAccount() {
         UserEntity user = account(PlatformRole.USER, AccountStatus.ACTIVE);
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        when(users.bumpAuthVersion(user.getId())).thenReturn(1);
 
         UserAccountView view = service.changeStatus(user.getId(), "LOCKED");
 
         assertThat(user.getStatus()).isEqualTo(AccountStatus.LOCKED);
         assertThat(view.status()).isEqualTo("LOCKED");
         verify(refreshTokenService).revokeAllOfUser(user.getId());
+        // The access token the account already holds dies with the version bump.
+        verify(users).bumpAuthVersion(user.getId());
     }
 
     @Test
@@ -102,6 +107,8 @@ class AccountAdministrationServiceTest {
 
         assertThat(view.status()).isEqualTo("ACTIVE");
         verifyNoInteractions(refreshTokenService);
+        // Unlocking must not bump or restore anything: the lock already invalidated the old tokens.
+        verify(users, never()).bumpAuthVersion(any());
     }
 
     @Test
@@ -115,6 +122,7 @@ class AccountAdministrationServiceTest {
                     assertThat(e.getCode()).isEqualTo("USER_NOT_FOUND");
                 });
         verifyNoInteractions(refreshTokenService);
+        verify(users, never()).bumpAuthVersion(any());
     }
 
     private static UserEntity account(PlatformRole role, AccountStatus status) {

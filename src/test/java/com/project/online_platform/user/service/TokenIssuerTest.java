@@ -25,14 +25,14 @@ class TokenIssuerTest {
     private RefreshTokenService refreshTokenService;
 
     @Test
-    void putsTheRoleOfTheAccountIntoTheAccessTokenAndIssuesARefreshToken() {
+    void putsTheRoleAndTheSessionVersionOfTheAccountIntoTheAccessTokenAndIssuesARefreshToken() {
         UUID userId = UUID.randomUUID();
-        when(jwtUtils.generateAccessToken(userId, "admin@example.com", List.of("ADMIN"))).thenReturn("access-jwt");
+        when(jwtUtils.generateAccessToken(userId, "admin@example.com", List.of("ADMIN"), 4)).thenReturn("access-jwt");
         when(refreshTokenService.issue(userId)).thenReturn("refresh-token");
         when(jwtUtils.accessTokenTtlSeconds()).thenReturn(900L);
 
         AuthResponse pair = new TokenIssuer(jwtUtils, refreshTokenService)
-                .issueFor(userId, "admin@example.com", PlatformRole.ADMIN);
+                .issueFor(userId, "admin@example.com", PlatformRole.ADMIN, 4);
 
         assertThat(pair.accessToken()).isEqualTo("access-jwt");
         assertThat(pair.refreshToken()).isEqualTo("refresh-token");

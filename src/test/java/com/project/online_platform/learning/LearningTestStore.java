@@ -23,6 +23,7 @@ import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.learning.entity.EnrolmentEntity;
 import com.project.online_platform.learning.entity.LessonProgressEntity;
 import com.project.online_platform.learning.entity.SyncOperationEntity;
+import com.project.online_platform.learning.entity.SyncOperationKey;
 import com.project.online_platform.learning.repository.EnrolmentRepository;
 import com.project.online_platform.learning.repository.LessonProgressRepository;
 import com.project.online_platform.learning.repository.SyncOperationRepository;
@@ -55,7 +56,7 @@ public final class LearningTestStore {
 
     public final List<EnrolmentEntity> enrolmentRows = new ArrayList<>();
     public final List<LessonProgressEntity> progressRows = new ArrayList<>();
-    public final Map<UUID, SyncOperationEntity> syncRows = new HashMap<>();
+    public final Map<SyncOperationKey, SyncOperationEntity> syncRows = new HashMap<>();
     public final List<Object> events = new ArrayList<>();
 
     public final EnrolmentRepository enrolments = mock(EnrolmentRepository.class);
@@ -87,7 +88,8 @@ public final class LearningTestStore {
                     .forEach(p -> rows.add(new Object[] { p.getEnrolmentId(), p.getLessonId() }));
             return rows;
         });
-        when(syncOperations.findById(any())).thenAnswer(inv -> Optional.ofNullable(syncRows.get(inv.<UUID>getArgument(0))));
+        when(syncOperations.findById(any()))
+                .thenAnswer(inv -> Optional.ofNullable(syncRows.get(inv.<SyncOperationKey>getArgument(0))));
         when(syncOperations.save(any())).thenAnswer(inv -> {
             SyncOperationEntity s = inv.getArgument(0);
             syncRows.put(s.getId(), s);

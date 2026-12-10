@@ -17,4 +17,8 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Modifying
     @Query("update PasswordResetTokenEntity t set t.usedAt = :now where t.id = :id and t.usedAt is null")
     int markAsUsedIfActive(@Param("id") UUID id, @Param("now") Instant now);
+
+    @Modifying
+    @Query("update PasswordResetTokenEntity t set t.usedAt = :now where t.userId = :userId and t.usedAt is null")
+    int invalidateActiveOfUser(@Param("userId") UUID userId, @Param("now") Instant now);
 }

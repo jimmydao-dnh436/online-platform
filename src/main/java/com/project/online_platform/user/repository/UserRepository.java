@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -39,6 +40,36 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
      */
     @Query("select u.id from UserEntity u where u.id in :ids and u.status = :status")
     List<UUID> findIdsByIdInAndStatus(@Param("ids") Collection<UUID> ids, @Param("status") AccountStatus status);
+
+    /** Only what the per-request session check needs; no entity is loaded or tracked. */
+    interface SessionRow {
+        AccountStatus getStatus();
+
+        int getAuthVersion();
+    }
+
+    /** Status and session version of a live account, by primary key. Soft-deleted rows are not returned. */
+    @Query("select u.status as status, u.authVersion as authVersion from UserEntity u where u.id = :id")
+    Optional<SessionRow> findSessionRowById(@Param("id") UUID id);
+
+    /**
+     * Increments the session version of the account, which invalidates every access token issued before.
+     * <p>
+     * This is a single SQL {@code set auth_version = auth_version + 1} on purpose, not
+     * {@code user.setAuthVersion(user.getAuthVersion() + 1)} followed by {@code save}: that would be a stale
+     * read-modify-write (two concurrent bumps could both write the same value, losing one), and Hibernate writes
+     * every column of the entity, so it would also overwrite columns changed by someone else in between. The
+     * database applies the increment under the row lock, so concurrent bumps add up.
+     * <p>
+     * {@code flushAutomatically} writes the pending changes of the same transaction (new password hash, new
+     * status) first, and {@code clearAutomatically} drops the now outdated entity from the persistence context;
+     * do not use a {@code UserEntity} loaded before this call to read the version afterwards.
+     *
+     * @return 1 when the account was updated, 0 when no live account has this id
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update UserEntity u set u.authVersion = u.authVersion + 1 where u.id = :id")
+    int bumpAuthVersion(@Param("id") UUID id);
 
     /**
      * Accounts for the administrator's list (FR-ADM-01), newest first. An account matches when its username,

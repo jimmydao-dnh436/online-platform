@@ -1,5 +1,6 @@
 package com.project.online_platform.pkg.security;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,11 +11,10 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
-import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.rbac.JwtPermissionAuthoritiesConverter;
 
 //CORS handling
 import java.util.List;
@@ -31,8 +31,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @EnableMethodSecurity
 public class SecurityConfig {
 
-    /** POST endpoints that must be reachable without an access token. */
-    private static final String[] PUBLIC_POST_ENDPOINTS = {
+    /**
+     * POST endpoints that must be reachable without an access token. Package-visible so that
+     * {@link AccountStateFilter} skips exactly these routes: a client holding a revoked token must still be able
+     * to log in, refresh or log out.
+     */
+    static final String[] PUBLIC_POST_ENDPOINTS = {
             "/api/v1/auth/register",
             "/api/v1/auth/login",
             "/api/v1/auth/refresh",
@@ -75,9 +79,11 @@ public class SecurityConfig {
     };
 
     private final RateLimitFilter rateLimitFilter;
+    private final AccountStateFilter accountStateFilter;
 
-    public SecurityConfig(RateLimitFilter rateLimitFilter) {
+    public SecurityConfig(RateLimitFilter rateLimitFilter, AccountStateFilter accountStateFilter) {
         this.rateLimitFilter = rateLimitFilter;
+        this.accountStateFilter = accountStateFilter;
     }
 
     /**
@@ -94,17 +100,15 @@ public class SecurityConfig {
     }
 
     /**
-     * Turns the {@code roles} claim of a verified token into authorities {@code ROLE_USER} or {@code ROLE_ADMIN},
-     * so that {@code @PreAuthorize("hasRole('ADMIN')")} works. Without this, Spring reads the {@code scope}
-     * claim and the token's roles would be ignored.
+     * Turns the {@code roles} claim of a verified token into both {@code ROLE_<name>} authorities and the
+     * platform-scoped RBAC permission authorities (from {@link JwtPermissionAuthoritiesConverter}), so endpoints
+     * can check {@code @PreAuthorize("hasAuthority('category:manage')")} as well as {@code hasRole('ADMIN')}.
      */
     @Bean
-    JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
-        authorities.setAuthoritiesClaimName(JwtUtils.ROLES_CLAIM);
-        authorities.setAuthorityPrefix("ROLE_");
+    JwtAuthenticationConverter jwtAuthenticationConverter(
+            JwtPermissionAuthoritiesConverter jwtPermissionAuthoritiesConverter) {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(authorities);
+        converter.setJwtGrantedAuthoritiesConverter(jwtPermissionAuthoritiesConverter);
         return converter;
     }
 
@@ -119,10 +123,23 @@ public class SecurityConfig {
         return registration;
     }
 
+    /** Same reason as for the rate limiter: the account check belongs inside the security chain only. */
     @Bean
-    CorsConfigurationSource corsConfigurationSource() {
+    FilterRegistrationBean<AccountStateFilter> accountStateFilterRegistration(AccountStateFilter filter) {
+        FilterRegistrationBean<AccountStateFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${app.cors.allowed-origins:http://localhost:5173}") List<String> allowedOrigins) {
+        List<String> origins = allowedOrigins.stream()
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173"));
+        config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
 
@@ -155,7 +172,10 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
                 // Runs before token verification, so that attempts are counted even when the token is bad.
-                .addFilterBefore(rateLimitFilter, BearerTokenAuthenticationFilter.class);
+                .addFilterBefore(rateLimitFilter, BearerTokenAuthenticationFilter.class)
+                // Runs once the token is verified and the Authentication is in the SecurityContext: rejects a
+                // valid signature whose account was locked, deleted or had its session version bumped.
+                .addFilterAfter(accountStateFilter, BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 }

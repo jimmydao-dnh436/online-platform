@@ -78,6 +78,7 @@ public class InstructorCourseController {
     @PatchMapping("/{courseId}/visibility")
     public CourseResponse changeVisibility(@PathVariable UUID courseId,
             @Valid @RequestBody ChangeCourseVisibilityRequest body, HttpServletRequest request) {
-        return courseService.changeVisibility(currentUser.requireUserId(request), courseId, body.visibility());
+        return courseService.changeVisibility(currentUser.requireUserId(request), courseId, body.visibility(),
+                body.expectedVersion());
     }
 }

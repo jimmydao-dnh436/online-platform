@@ -64,6 +64,19 @@ public class Course {
     private Instant updatedAt;
     private Instant publishedAt;
 
+    /**
+     * Optimistic-lock counter. Hibernate adds {@code AND version = ?} to every UPDATE and increments the value
+     * when the row really changes, so an UPDATE built from a stale copy matches 0 rows and fails.
+     * Go equivalent: {@code UPDATE ... SET version = version + 1 WHERE id = ? AND version = ?} checked for
+     * {@code RowsAffected == 1}.
+     */
+    @Version
+    private long version;
+
+    /** Set by the administrator moderation flow (hide) and cleared on restore; the owner flow only reads it. */
+    @Column(name = "hidden_by_admin", nullable = false)
+    private boolean hiddenByAdmin;
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

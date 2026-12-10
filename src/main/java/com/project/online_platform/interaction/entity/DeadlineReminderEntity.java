@@ -42,6 +42,10 @@ public class DeadlineReminderEntity {
     @Column(name = "reminded_at")
     private Instant remindedAt;
 
+    /** Set by the reminder job's atomic claim (see DeadlineReminderClaims); the job never loads this entity. */
+    @Column(name = "claimed_at")
+    private Instant claimedAt;
+
     protected DeadlineReminderEntity() {
         // JPA
     }
@@ -56,10 +60,6 @@ public class DeadlineReminderEntity {
         reminder.dueAt = Objects.requireNonNull(dueAt);
         reminder.createdAt = now;
         return reminder;
-    }
-
-    public void markReminded(Instant now) {
-        remindedAt = now;
     }
 
     public UUID getId() {
@@ -88,5 +88,9 @@ public class DeadlineReminderEntity {
 
     public Instant getRemindedAt() {
         return remindedAt;
+    }
+
+    public Instant getClaimedAt() {
+        return claimedAt;
     }
 }

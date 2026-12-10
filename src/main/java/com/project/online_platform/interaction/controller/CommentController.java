@@ -38,7 +38,7 @@ public class CommentController {
     @PatchMapping("/{commentId}")
     public CommentResponse edit(@PathVariable UUID commentId, @Valid @RequestBody UpdateCommentRequest body,
             HttpServletRequest request) {
-        return discussionService.edit(currentUser.requireUserId(request), commentId, body);
+        return discussionService.edit(currentUser.requireUserId(request), currentUser.isAdmin(request), commentId, body);
     }
 
     /** FR-INT-04 (author) / FR-INT-05 (course team or administrator): soft-delete a comment. */

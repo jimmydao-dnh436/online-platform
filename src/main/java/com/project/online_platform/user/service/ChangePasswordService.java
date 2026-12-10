@@ -31,7 +31,8 @@ public class ChangePasswordService {
     }
     /**
      * Verifies the current password, updates the BCrypt hash, and revokes all active refresh tokens
-     * of the user so other devices must sign in again with the new password.
+     * of the user so other devices must sign in again with the new password. It also increments the session
+     * version in the same transaction, so access tokens issued before the change are rejected at once.
      */
     @Transactional
     public void changePassword(UUID userId, ChangePasswordRequest request){
@@ -51,5 +52,9 @@ public class ChangePasswordService {
         users.save(user);
 
         refreshToken.revokeAllOfUser(userId);
+        // After the other writes: the bump flushes the new hash first, then increments atomically.
+        if (users.bumpAuthVersion(userId) != 1) {
+            throw AuthErrors.userNotFound();
+        }
     }
 }

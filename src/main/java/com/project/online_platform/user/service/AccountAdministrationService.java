@@ -47,9 +47,10 @@ class AccountAdministrationService implements AccountAdministration {
     }
 
     /**
-     * FR-ADM-02. Locking also revokes every refresh token of the account (FR-ACC-12), so it cannot get a new
-     * access token; an access token it already holds stays valid until it expires. Unlocking does not bring the
-     * revoked tokens back: the user logs in again.
+     * FR-ADM-02. Locking also revokes every refresh token of the account (FR-ACC-12) and increments its session
+     * version, so it cannot get a new access token and the access token it already holds is rejected at once.
+     * Unlocking changes only the status: it neither bumps the version nor brings the revoked tokens back, so the
+     * user logs in again.
      *
      * @throws com.project.online_platform.pkg.exception.ApiException {@code 404 USER_NOT_FOUND} when there is no
      *         live account with this id
@@ -63,6 +64,10 @@ class AccountAdministrationService implements AccountAdministration {
         user.setStatus(status);
         if (status == AccountStatus.LOCKED) {
             refreshTokenService.revokeAllOfUser(userId);
+            // The bump flushes the new status first. The entity is detached afterwards, but toView only reads it.
+            if (users.bumpAuthVersion(userId) != 1) {
+                throw AuthErrors.userNotFound();
+            }
         }
         return toView(user);
     }

@@ -38,6 +38,7 @@ class AuthUserDetailsServiceTest {
         assertThat(details).isInstanceOfSatisfying(AuthUserDetails.class, d -> {
             assertThat(d.id()).isEqualTo(entity.getId());
             assertThat(d.locked()).isFalse();
+            assertThat(d.authVersion()).isEqualTo(5);
         });
         assertThat(details.getUsername()).isEqualTo("admin@example.com");
         assertThat(details.getPassword()).isEqualTo("hash");
@@ -65,7 +66,7 @@ class AuthUserDetailsServiceTest {
 
     @Test
     void toStringNeverContainsThePasswordHash() {
-        AuthUserDetails details = new AuthUserDetails(UUID.randomUUID(), "a@b.c", "secret-hash", PlatformRole.USER, false);
+        AuthUserDetails details = new AuthUserDetails(UUID.randomUUID(), "a@b.c", "secret-hash", PlatformRole.USER, false, 0);
 
         assertThat(details.toString()).doesNotContain("secret-hash");
     }
@@ -78,6 +79,7 @@ class AuthUserDetailsServiceTest {
         entity.setPasswordHash("hash");
         entity.setPlatformRole(role);
         entity.setStatus(status);
+        entity.setAuthVersion(5);
         return entity;
     }
 }

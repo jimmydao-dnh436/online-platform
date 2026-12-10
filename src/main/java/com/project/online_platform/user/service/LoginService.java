@@ -61,7 +61,7 @@ public class LoginService {
         if (user.locked()) {
             throw AuthErrors.accountLocked();
         }
-        return tokenIssuer.issueFor(user.id(), user.email(), user.role());
+        return tokenIssuer.issueFor(user.id(), user.email(), user.role(), user.authVersion());
     }
 
 

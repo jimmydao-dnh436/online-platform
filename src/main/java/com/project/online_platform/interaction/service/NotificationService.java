@@ -2,6 +2,8 @@ package com.project.online_platform.interaction.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -13,10 +15,12 @@ import com.project.online_platform.interaction.dto.response.NotificationResponse
 import com.project.online_platform.interaction.entity.CommentEntity;
 import com.project.online_platform.interaction.entity.ContentReportEntity;
 import com.project.online_platform.interaction.entity.CourseAnnouncementEntity;
-import com.project.online_platform.interaction.entity.DeadlineReminderEntity;
 import com.project.online_platform.interaction.entity.NotificationEntity;
 import com.project.online_platform.interaction.entity.NotificationType;
 import com.project.online_platform.interaction.exception.InteractionErrors;
+import com.project.online_platform.interaction.repository.DeadlineReminderClaims;
+import com.project.online_platform.interaction.repository.DeadlineReminderClaims.ClaimedReminder;
+import com.project.online_platform.interaction.repository.NotificationInserts;
 import com.project.online_platform.interaction.repository.NotificationRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -32,6 +36,8 @@ public class NotificationService {
     private static final int EXCERPT_LENGTH = 200;
 
     private final NotificationRepository notifications;
+    private final DeadlineReminderClaims deadlineClaims;
+    private final NotificationInserts inserts;
     private final Clock clock;
 
     public void notifyCommentReply(CommentEntity reply, CommentEntity parent) {
@@ -56,36 +62,61 @@ public class NotificationService {
         deliver(report.getReporterId(), NotificationType.REPORT_RESOLVED, title, message, null, report.getId());
     }
 
-    public void notifyCourseAnnouncement(UUID userId, CourseAnnouncementEntity announcement) {
-        deliver(userId, NotificationType.COURSE_ANNOUNCEMENT, announcement.getTitle(),
-                excerpt(announcement.getContent()), "/courses/" + announcement.getCourseId() + "/announcements",
-                announcement.getId());
+    /**
+     * One COURSE_ANNOUNCEMENT notification per recipient, written with a single {@code saveAll} so Hibernate can
+     * group the INSERTs into JDBC batches ({@code hibernate.jdbc.batch_size}) instead of one round trip per learner.
+     */
+    public void notifyCourseAnnouncement(Collection<UUID> userIds, CourseAnnouncementEntity announcement) {
+        Instant now = clock.instant();
+        String title = truncate(announcement.getTitle(), TITLE_MAX_LENGTH);
+        String message = excerpt(announcement.getContent());
+        String link = "/courses/" + announcement.getCourseId() + "/announcements";
+        List<NotificationEntity> batch = userIds.stream()
+                .map(userId -> NotificationEntity.create(userId, NotificationType.COURSE_ANNOUNCEMENT, title,
+                        message, link, announcement.getId(), now))
+                .toList();
+        notifications.saveAll(batch);
     }
 
-    public void notifyDeadline(UUID userId, DeadlineReminderEntity reminder) {
-        deliver(userId, NotificationType.DEADLINE_REMINDER,
-                "Deadline approaching: " + reminder.getTitle(),
-                "Due at " + reminder.getDueAt(), "/courses/" + reminder.getCourseId() + "/deadlines",
-                reminder.getId());
+    /**
+     * Writes the DEADLINE_REMINDER notifications of one reminder. Idempotent: a user who already has a notification
+     * for this reminder is skipped by the database (unique index), so a retried reminder never notifies twice.
+     *
+     * @return how many notifications were newly created
+     */
+    public int notifyDeadline(Collection<UUID> userIds, ClaimedReminder reminder) {
+        return deadlineClaims.insertNotifications(userIds, reminder.id(),
+                truncate("Deadline approaching: " + reminder.title(), TITLE_MAX_LENGTH),
+                "Due at " + reminder.dueAt(), "/courses/" + reminder.courseId() + "/deadlines", clock.instant());
     }
 
-    public void notifyCourseHidden(UUID ownerId, UUID courseId, String reason) {
-        deliver(ownerId, NotificationType.COURSE_HIDDEN, "Your course was hidden",
+    /*
+     * The three methods below are called by InteractionEventListener. Each gets the key of the event that caused it
+     * and stores it, so a redelivered event (Modulith is at-least-once) does not create a second notification.
+     */
+
+    public void notifyCourseHidden(UUID ownerId, UUID courseId, String reason, String eventKey) {
+        deliverOnce(ownerId, NotificationType.COURSE_HIDDEN, "Your course was hidden",
                 reason == null ? "An administrator hid your course." : reason,
-                "/courses/" + courseId, courseId);
+                "/courses/" + courseId, courseId, eventKey);
     }
 
-    public void notifyCourseCompleted(UUID userId, UUID courseId) {
-        deliver(userId, NotificationType.COURSE_COMPLETED, "Course completed",
-                "You completed the course.", "/courses/" + courseId, courseId);
+    public void notifyCourseCompleted(UUID userId, UUID courseId, String eventKey) {
+        deliverOnce(userId, NotificationType.COURSE_COMPLETED, "Course completed",
+                "You completed the course.", "/courses/" + courseId, courseId, eventKey);
     }
 
-    public void notifyAccountStatus(UUID userId, String newStatus) {
-        deliver(userId, NotificationType.ACCOUNT_STATUS, "Account status changed",
-                "Your account is now " + newStatus + ".", "/profile", null);
+    public void notifyAccountStatus(UUID userId, String newStatus, String eventKey) {
+        deliverOnce(userId, NotificationType.ACCOUNT_STATUS, "Account status changed",
+                "Your account is now " + newStatus + ".", "/profile", null, eventKey);
     }
 
-    
+    private void deliverOnce(UUID userId, NotificationType type, String title, String message, String link,
+            UUID referenceId, String eventKey) {
+        inserts.insertOnce(userId, type.name(), truncate(title, TITLE_MAX_LENGTH),
+                truncate(message, MESSAGE_MAX_LENGTH), link, referenceId, eventKey, clock.instant());
+    }
+
     private void deliver(UUID userId, NotificationType type,
         String title, String message, String link, UUID referenceId) {
         Instant now = clock.instant();

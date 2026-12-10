@@ -48,7 +48,9 @@ public class CourseMapper {
                 course.getInstructorId(),
                 course.getCreatedAt(),
                 course.getUpdatedAt(),
-                course.getPublishedAt()
+                course.getPublishedAt(),
+                course.getVersion(),
+                course.isHiddenByAdmin()
         );
     }
 

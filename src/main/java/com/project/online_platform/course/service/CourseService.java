@@ -3,10 +3,12 @@ package com.project.online_platform.course.service;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,7 @@ import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
+import com.project.online_platform.course.exception.ConstraintViolations;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.CategoryRepository;
@@ -34,6 +37,8 @@ public class CourseService {
 
     private static final int MAX_SLUG_BASE_LENGTH = 180;
     private static final int MAX_PAGE_SIZE = 50;
+    /** Name of the unique constraint on {@code courses.slug} (migration V3). */
+    private static final String SLUG_CONSTRAINT = "uk_courses_slug";
 
     private final CourseRepository courseRepository;
     private final CategoryRepository categoryRepository;
@@ -62,7 +67,8 @@ public class CourseService {
         if (request.level() == null) {
             throw CourseErrors.invalidField("level", "Level is required");
         }
-        CategoryEntity category = requirePublicCategory(request.categoryId());
+        // FOR SHARE on the category: a concurrent "make PRIVATE" waits for this insert, or this call sees PRIVATE.
+        CategoryEntity category = requireAssignableCategory(request.categoryId());
 
         Course course = courseMapper.toEntity(request);
         course.setCategory(category);
@@ -70,14 +76,29 @@ public class CourseService {
         course.setStatus(CourseStatus.DRAFT);
         course.setSlug(generateUniqueSlug(course.getTitle()));
 
-        return courseMapper.toResponse(courseRepository.save(course));
+        try {
+            // Flush now so a unique-slug race surfaces inside this try block and not later at commit time.
+            return courseMapper.toResponse(courseRepository.saveAndFlush(course));
+        } catch (DataIntegrityViolationException ex) {
+            if (ConstraintViolations.isUniqueViolationOf(ex, SLUG_CONSTRAINT)) {
+                // Another request inserted the same slug between our existsBySlug check and the INSERT. No retry:
+                // the transaction is already aborted by the database, so this call must not write again.
+                throw CourseErrors.slugConflict();
+            }
+            throw ex;
+        }
     }
 
-    /** FR-CRS-06: only the owner may edit; the slug stays stable to keep public links working. */
+    /**
+     * FR-CRS-06: only the owner may edit; the slug stays stable to keep public links working.
+     * The course row is locked first, then {@code expectedVersion} is compared, so two edits built from the same
+     * version cannot both succeed.
+     */
     // Null field in the UpdateCourseRequest means not changing that field
     @Transactional
     public CourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
-        Course course = courseAccess.requireOwned(courseId, instructorId);
+        Course course = courseAccess.requireOwnedForUpdate(courseId, instructorId);
+        requireExpectedVersion(course, request.expectedVersion());
 
         // if the title is not null means to change the title, it cannot be blank
         if (request.title() != null) {
@@ -99,14 +120,16 @@ public class CourseService {
         if (request.thumbnailUrl() != null) {
             course.setThumbnailUrl(normalizeNullable(request.thumbnailUrl()));
         }
-        if (request.categoryId() != null) {
-            course.setCategory(requirePublicCategory(request.categoryId()));
+        // The editor often sends back the category it loaded. Keeping the current category is always allowed, even
+        // after it became PRIVATE; only a move to a different category requires the target to be PUBLIC.
+        if (request.categoryId() != null && !request.categoryId().equals(course.getCategory().getId())) {
+            course.setCategory(requireAssignableCategory(request.categoryId()));
         }
         if (request.level() != null) {
             course.setLevel(request.level());
         }
 
-        return courseMapper.toResponse(courseRepository.save(course));
+        return courseMapper.toResponse(flushVersioned(course));
     }
 
     @Transactional(readOnly = true)
@@ -131,8 +154,11 @@ public class CourseService {
      * has at least one chapter and one lesson with material.
      */
     @Transactional
-    public CourseResponse changeVisibility(UUID instructorId, UUID courseId, CourseStatus target) {
-        Course course = courseAccess.requireOwned(courseId, instructorId);
+    public CourseResponse changeVisibility(UUID instructorId, UUID courseId, CourseStatus target,
+            Long expectedVersion) {
+        // Check order: ownership (403/404), then version (409), then the visibility rules.
+        Course course = courseAccess.requireOwnedForUpdate(courseId, instructorId);
+        requireExpectedVersion(course, expectedVersion);
         CourseStatus current = course.getStatus();
 
         if (target == null) {
@@ -140,6 +166,11 @@ public class CourseService {
         }
         if (target != CourseStatus.PUBLISHED && target != CourseStatus.HIDDEN) {
             throw CourseErrors.invalidVisibility(current.name(), target.name());
+        }
+        // An administrator hide is not the owner's to undo (and the owner has nothing left to hide). Asking for the
+        // state the course is already in still returns the current course below.
+        if (course.isHiddenByAdmin() && target != current) {
+            throw CourseErrors.hiddenByAdmin();
         }
         if (current == target) {
             return courseMapper.toResponse(course);
@@ -163,7 +194,7 @@ public class CourseService {
             }
         }
 
-        return courseMapper.toResponse(courseRepository.save(course));
+        return courseMapper.toResponse(flushVersioned(course));
     }
 
     private boolean hasPublishableContent(UUID courseId) {
@@ -171,11 +202,39 @@ public class CourseService {
                 && lessonRepository.countWithMaterialByCourseId(courseId) > 0;
     }
 
-    private CategoryEntity requirePublicCategory(UUID categoryId) {
+    /** 409 when the caller's copy of the course is not the stored one. */
+    private static void requireExpectedVersion(Course course, Long expectedVersion) {
+        if (expectedVersion == null) {
+            throw CourseErrors.invalidField("expectedVersion", "is required");
+        }
+        if (course.getVersion() != expectedVersion) {
+            throw CourseErrors.versionConflict();
+        }
+    }
+
+    /**
+     * Writes the pending changes now, so the version Hibernate increments is already on the entity when the
+     * response is built (otherwise the response would carry the old version until commit). The version only
+     * moves when the entity is really dirty, so an edit that changes nothing keeps it. The row lock makes an
+     * optimistic-lock failure unlikely here; it is still mapped to the same 409 code as a safety net.
+     */
+    private Course flushVersioned(Course course) {
+        try {
+            return courseRepository.saveAndFlush(course);
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            throw CourseErrors.versionConflict();
+        }
+    }
+
+    /**
+     * Loads the category a course is about to be assigned to, under {@code FOR SHARE} so a concurrent change to
+     * PRIVATE is ordered against this assignment. Callers hold the course lock first (Course -> Category).
+     */
+    private CategoryEntity requireAssignableCategory(UUID categoryId) {
         if (categoryId == null) {
             throw CourseErrors.invalidField("categoryId", "is required");
         }
-        CategoryEntity category = categoryRepository.findById(categoryId)
+        CategoryEntity category = categoryRepository.findByIdForShare(categoryId)
                 .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
         if (category.getStatus() != CategoryStatus.PUBLIC) {
             throw CourseErrors.invalidField("categoryId", "Category is not available");

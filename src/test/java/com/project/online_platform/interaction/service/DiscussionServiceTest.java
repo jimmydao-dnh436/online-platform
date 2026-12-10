@@ -104,12 +104,49 @@ class DiscussionServiceTest {
     void authorEditsOwnComment() {
         CommentEntity comment = existing(learner, null, "old");
 
-        CommentResponse response = service.edit(learner, comment.getId(), new UpdateCommentRequest("new"));
+        CommentResponse response = service.edit(learner, false, comment.getId(), new UpdateCommentRequest("new"));
 
         assertEquals("new", response.content());
         assertTrue(response.edited());
         assertCode("COMMENT_FORBIDDEN",
-                () -> service.edit(UUID.randomUUID(), comment.getId(), new UpdateCommentRequest("hack")));
+                () -> service.edit(UUID.randomUUID(), false, comment.getId(), new UpdateCommentRequest("hack")));
+        verify(access).requireWritableParticipant(learner, false, courseId);
+    }
+
+    @Test
+    void authorWhoLeftTheCourseCannotEditAnymore() {
+        CommentEntity comment = existing(learner, null, "old");
+        doThrow(InteractionErrors.discussionForbidden()).when(access)
+                .requireWritableParticipant(learner, false, courseId);
+
+        assertCode("DISCUSSION_FORBIDDEN",
+                () -> service.edit(learner, false, comment.getId(), new UpdateCommentRequest("new")));
+
+        assertEquals("old", comment.getContent());
+        assertFalse(comment.isEdited());
+    }
+
+    @Test
+    void commentsOfAHiddenCourseCannotBeEdited() {
+        CommentEntity comment = existing(learner, null, "old");
+        doThrow(InteractionErrors.courseHidden()).when(access).requireWritableParticipant(learner, false, courseId);
+
+        assertCode("COURSE_HIDDEN",
+                () -> service.edit(learner, false, comment.getId(), new UpdateCommentRequest("new")));
+
+        assertEquals("old", comment.getContent());
+    }
+
+    @Test
+    void authorCanStillDeleteOwnCommentAfterLeavingOrWhenTheCourseIsHidden() {
+        CommentEntity comment = existing(learner, null, "mine");
+        // Deleting must not depend on the write-access check that edit uses.
+        doThrow(InteractionErrors.courseHidden()).when(access).requireWritableParticipant(any(), eq(false), any());
+        doThrow(InteractionErrors.discussionForbidden()).when(access).requireParticipant(any(), eq(false), any());
+
+        service.delete(learner, false, comment.getId());
+
+        assertFalse(comment.isVisible());
     }
 
     @Test
@@ -160,7 +197,7 @@ class DiscussionServiceTest {
         CommentEntity comment = existing(learner, null, "gone");
         comment.remove(learner, NOW);
 
-        assertCode("COMMENT_NOT_FOUND", () -> service.edit(learner, comment.getId(), new UpdateCommentRequest("x")));
+        assertCode("COMMENT_NOT_FOUND", () -> service.edit(learner, false, comment.getId(), new UpdateCommentRequest("x")));
         assertCode("COMMENT_NOT_FOUND", () -> service.delete(learner, false, comment.getId()));
     }
 

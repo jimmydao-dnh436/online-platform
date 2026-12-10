@@ -83,6 +83,24 @@ public final class CourseErrors {
                 "Delete the lessons of this section first");
     }
 
+    /** The unique slug was taken by a concurrent request after this request chose it; the client may retry. */
+    public static ApiException slugConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "SLUG_CONFLICT",
+                "Another request used the same slug at the same time, please retry");
+    }
+
+    /** The editor form was built from an older state of the course than the stored one. */
+    public static ApiException versionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_VERSION_CONFLICT",
+                "The course was changed by someone else, reload it and apply your edit again");
+    }
+
+    /** An administrator hid this course; the owner cannot change its visibility until an administrator restores it. */
+    public static ApiException hiddenByAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_HIDDEN_BY_ADMIN",
+                "An administrator hid this course; only an administrator can change its visibility");
+    }
+
     public static ApiException invalidField(String field, String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
                 Map.of("errors", Map.of(field, detail)));

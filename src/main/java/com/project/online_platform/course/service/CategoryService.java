@@ -3,23 +3,37 @@ package com.project.online_platform.course.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.course.dto.request.CreateCategoryRequest;
 import com.project.online_platform.course.dto.response.CategoryResponse;
+import com.project.online_platform.course.dto.response.PageResponse;
 import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
+import com.project.online_platform.course.exception.ConstraintViolations;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.utils.SlugUtils;
 
-/** UC-CRS-01: categories available to the public catalogue filter. */
+/**
+ * UC-CRS-01: categories available to the public catalogue filter, and their administration. Categories are never
+ * deleted: an administrator switches them between PUBLIC and PRIVATE.
+ */
 @Service
-@Transactional 
+@Transactional
 public class CategoryService {
-    
+
     private static final int MAX_SLUG_BASE_LENGTH = 180;
+    private static final int MAX_PAGE_SIZE = 50;
+    /** Name of the unique constraint on {@code categories.slug} (migration V3). */
+    private static final String SLUG_CONSTRAINT = "uk_categories_slug";
+
     private final CategoryRepository categoryRepository;
 
     public CategoryService(CategoryRepository categoryRepository) {
@@ -32,18 +46,47 @@ public class CategoryService {
                 .map(CategoryService::toResponse)
                 .toList();
     }
-    
+
+    /**
+     * Administrator listing of PUBLIC and PRIVATE categories, so a hidden category can be found again and restored.
+     * Sorted by title then id so paging is stable.
+     *
+     * @param visibility optional filter; null lists both
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<CategoryResponse> listAllForAdmin(CategoryStatus visibility, int page, int size) {
+        Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size),
+                Sort.by(Sort.Order.asc("title"), Sort.Order.asc("id")));
+        Page<CategoryEntity> categories = visibility == null
+                ? categoryRepository.findAll(pageable)
+                : categoryRepository.findAllByStatus(visibility, pageable);
+        return PageResponse.of(categories.map(CategoryService::toResponse));
+    }
+
     public CategoryResponse createCategory(UUID adminId, CreateCategoryRequest request)
     {
         CategoryEntity newCategory = CategoryEntity.of(request);
         newCategory.setSlug(generateUniqueSlug(request.title()));
         newCategory.setCreatedBy(adminId);
-        return toResponse(categoryRepository.save(newCategory));
+        try {
+            // Flush inside the try block so a unique-slug race is seen here and not later at commit time.
+            return toResponse(categoryRepository.saveAndFlush(newCategory));
+        } catch (DataIntegrityViolationException ex) {
+            if (ConstraintViolations.isUniqueViolationOf(ex, SLUG_CONSTRAINT)) {
+                throw CourseErrors.slugConflict();
+            }
+            throw ex;
+        }
     }
 
+    /**
+     * Switches a category between PUBLIC and PRIVATE. The row is read with {@code FOR UPDATE}, which waits for any
+     * course create/move that holds the category under {@code FOR SHARE}; once this commits, a later assignment
+     * to the category is refused. Courses that already use the category are not touched.
+     */
     public CategoryResponse changeCategoryVisibility(UUID categoryId, CategoryStatus targeStatus)
     {
-        CategoryEntity category = categoryRepository.findById(categoryId)
+        CategoryEntity category = categoryRepository.findByIdForUpdate(categoryId)
         .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
 
         if (targeStatus == null) throw CourseErrors.invalidField("visibility", "is required");
@@ -54,19 +97,15 @@ public class CategoryService {
         return toResponse(categoryRepository.save(category));
     }
 
-    public void deleteCategory(UUID categoryId)
-    {
-        CategoryEntity category = categoryRepository.findById(categoryId)
-        .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
-
-        categoryRepository.delete(category);
-    }
-
 
     // ============= Internal fucntions =============
     private static CategoryResponse toResponse(CategoryEntity category) {
         return new CategoryResponse(category.getId(), category.getTitle(), category.getDescription(), category.getStatus(),
         category.getSlug(), category.getCreatedAt(), category.getCreatedBy());
+    }
+
+    private static int clampSize(int size) {
+        return size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE);
     }
 
     private String generateUniqueSlug(String title) {

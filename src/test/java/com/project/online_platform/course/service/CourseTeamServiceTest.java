@@ -2,6 +2,7 @@ package com.project.online_platform.course.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,13 +10,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import com.project.online_platform.course.dto.request.AddCourseTeamMemberRequest;
 import com.project.online_platform.course.dto.request.UpdateCourseTeamMemberRequest;
@@ -99,6 +103,31 @@ class CourseTeamServiceTest {
 
         assertCode("COURSE_TEAM_LIMIT_REACHED", () -> service.add(owner, courseId,
                 new AddCourseTeamMemberRequest(assistant, null)));
+    }
+
+    @Test
+    void aTeamUniqueKeyRaceIsReportedAsAnExistingMember() {
+        when(access.requireOwned(courseId, owner)).thenReturn(course());
+        SQLException driver = new SQLException(
+                "duplicate key value violates unique constraint \"uk_course_team_member\"", "23505");
+        when(members.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("x",
+                new ConstraintViolationException("x", driver, "uk_course_team_member")));
+
+        assertCode("COURSE_TEAM_MEMBER_EXISTS", () -> service.add(owner, courseId,
+                new AddCourseTeamMemberRequest(assistant, null)));
+    }
+
+    @Test
+    void anotherConstraintFailureWhenAddingIsRethrownAndNotCalledADuplicate() {
+        // For example the user row disappeared: a foreign key failure, not a duplicate member.
+        when(access.requireOwned(courseId, owner)).thenReturn(course());
+        SQLException driver = new SQLException("violates foreign key constraint \"fk_course_team_user\"", "23503");
+        DataIntegrityViolationException foreignKey = new DataIntegrityViolationException("x",
+                new ConstraintViolationException("x", driver, "fk_course_team_user"));
+        when(members.saveAndFlush(any())).thenThrow(foreignKey);
+
+        assertSame(foreignKey, assertThrows(DataIntegrityViolationException.class, () -> service.add(owner,
+                courseId, new AddCourseTeamMemberRequest(assistant, null))));
     }
 
     @Test

@@ -3,12 +3,18 @@ package com.project.online_platform.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,8 +32,10 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.jayway.jsonpath.JsonPath;
+import com.project.online_platform.shared.contract.AccountAdministration;
 
 /**
  * End-to-end check of the account life cycle against a real PostgreSQL: Flyway builds the schema, the real
@@ -49,30 +57,31 @@ class AuthFlowIntegrationTest {
             """;
     private static final String PASSWORD = "S3curePass!";
 
-    /** Each login comes from its own client address, so the 5-per-minute limit never couples two tests. */
+    /** Each rate-limited call uses its own client address unless the test is explicitly testing the rate limiter. */
     private static final AtomicInteger NEXT_CLIENT = new AtomicInteger();
 
     @Autowired
     private MockMvc mvc;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private AccountAdministration accountAdministration;
 
     @BeforeEach
     void emptyTheTables() {
-        // Each test starts from an empty database; refresh_tokens first because it references users.
-        jdbc.execute("TRUNCATE refresh_tokens, users CASCADE");
+        jdbc.execute("TRUNCATE password_reset_tokens, refresh_tokens, users CASCADE");
     }
 
     @Test
     void registerDoesNotLogTheUserIn() throws Exception {
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
+        mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username").value("NguyenVanA"))
                 .andExpect(jsonPath("$.platformRole").value("USER"))
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
                 .andExpect(jsonPath("$.refreshToken").doesNotExist());
 
-        // Nothing but the account row exists: no refresh token was issued.
         assertThat(count("users")).isEqualTo(1);
         assertThat(count("refresh_tokens")).isZero();
     }
@@ -85,19 +94,16 @@ class AuthFlowIntegrationTest {
         String access = JsonPath.read(loginJson, "$.accessToken");
         String refresh = JsonPath.read(loginJson, "$.refreshToken");
 
-        // /me reads the account from the database using the id in the token.
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("learner@example.com"))
                 .andExpect(jsonPath("$.platformRole").value("USER"));
 
-        // Rotation: the old refresh token is replaced by a new one.
         String refreshed = refresh(refresh).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String newRefresh = JsonPath.read(refreshed, "$.refreshToken");
         assertThat(newRefresh).isNotEqualTo(refresh);
 
-        // Logout revokes the new token; logging out twice is still 204 (idempotent).
         logout(newRefresh).andExpect(status().isNoContent());
         logout(newRefresh).andExpect(status().isNoContent());
         refresh(newRefresh).andExpect(status().isUnauthorized());
@@ -112,12 +118,9 @@ class AuthFlowIntegrationTest {
         String rotated = refresh(stolen).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String legitimate = JsonPath.read(rotated, "$.refreshToken");
 
-        // The attacker replays the old token: 401, and every token of the user is revoked.
         refresh(stolen).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
 
-        // Proof that noRollbackFor works: the revocation survived the exception, so the token that was
-        // still valid a moment ago is now dead as well.
         refresh(legitimate).andExpect(status().isUnauthorized());
         assertThat(count("refresh_tokens WHERE revoked_at IS NULL")).isZero();
     }
@@ -133,23 +136,100 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void aLockedAccountCannotLogInOrRefresh() throws Exception {
-        register();
+    void aLockedAccountCannotLogInOrRefreshAndItsAccessTokenStopsWorkingEvenAfterUnlock() throws Exception {
+        UUID userId = registerAndReturnId();
         String loginJson = login("NguyenVanA", PASSWORD).andReturn().getResponse().getContentAsString();
+        String access = JsonPath.read(loginJson, "$.accessToken");
         String refresh = JsonPath.read(loginJson, "$.refreshToken");
 
-        jdbc.update("UPDATE users SET status = 'LOCKED' WHERE username = 'NguyenVanA'");
+        accountAdministration.changeStatus(userId, "LOCKED");
 
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
         login("NguyenVanA", PASSWORD).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
-        // The refresh is refused too, and the token is not consumed: after an unlock it works again.
-        refresh(refresh).andExpect(status().isForbidden());
-        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE username = 'NguyenVanA'");
-        refresh(refresh).andExpect(status().isOk());
+        refresh(refresh).andExpect(status().isUnauthorized());
+
+        // Unlocking restores login, but never revives the pre-lock access or refresh tokens.
+        accountAdministration.changeStatus(userId, "ACTIVE");
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+        refresh(refresh).andExpect(status().isUnauthorized());
+        login("NguyenVanA", PASSWORD).andExpect(status().isOk());
     }
 
     @Test
-    void aDeletedAccountGets404OnMeAndCannotRefresh() throws Exception {
+    void changingPasswordImmediatelyRevokesExistingAccessAndRefreshTokens() throws Exception {
+        register();
+        String loginJson = login("NguyenVanA", PASSWORD).andReturn().getResponse().getContentAsString();
+        String oldAccess = JsonPath.read(loginJson, "$.accessToken");
+        String oldRefresh = JsonPath.read(loginJson, "$.refreshToken");
+
+        mvc.perform(put("/api/v1/auth/me/password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccess)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"S3curePass!\",\"newPassword\":\"BrandN3w!9\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccess))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+        refresh(oldRefresh).andExpect(status().isUnauthorized());
+
+        String newAccess = JsonPath.read(
+                login("NguyenVanA", "BrandN3w!9").andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.accessToken");
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccess))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void forgotPasswordInvalidatesOlderUnusedTokensAndResetRevokesExistingAccessTokens() throws Exception {
+        UUID userId = registerAndReturnId();
+        String loginJson = login("NguyenVanA", PASSWORD).andReturn().getResponse().getContentAsString();
+        String oldAccess = JsonPath.read(loginJson, "$.accessToken");
+
+        // Insert a known active reset token, then trigger /forgot-password: the earlier token must be invalidated.
+        String firstRaw = "first-reset-token-12345678901234567890";
+        jdbc.update("""
+                INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+                VALUES (?, ?, ?, now() + interval '30 minutes', now())
+                """, UUID.randomUUID(), userId, sha256Hex(firstRaw));
+
+        mvc.perform(post("/api/v1/auth/forgot-password").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"learner@example.com\"}"))
+                .andExpect(status().isAccepted());
+
+        assertThat(count("password_reset_tokens WHERE used_at IS NULL")).isEqualTo(1);
+        mvc.perform(post("/api/v1/auth/reset-password").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resetToken\":\"" + firstRaw + "\",\"newPassword\":\"ResetN3w!9\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+
+        // Seed a fresh known token and execute reset-password: old access token must stop working at once.
+        String secondRaw = "second-reset-token-1234567890123456789";
+        jdbc.update("""
+                INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+                VALUES (?, ?, ?, now() + interval '30 minutes', now())
+                """, UUID.randomUUID(), userId, sha256Hex(secondRaw));
+
+        mvc.perform(post("/api/v1/auth/reset-password").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resetToken\":\"" + secondRaw + "\",\"newPassword\":\"ResetN3w!9\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccess))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+        login("NguyenVanA", "ResetN3w!9").andExpect(status().isOk());
+    }
+
+    @Test
+    void aDeletedAccountsTokenIsRevokedOnMeAndCannotRefresh() throws Exception {
         register();
         String loginJson = login("NguyenVanA", PASSWORD).andReturn().getResponse().getContentAsString();
         String access = JsonPath.read(loginJson, "$.accessToken");
@@ -157,10 +237,9 @@ class AuthFlowIntegrationTest {
 
         jdbc.update("UPDATE users SET deleted_at = now() WHERE username = 'NguyenVanA'");
 
-        // The token is still valid for a while, but the account is gone.
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
         refresh(refresh).andExpect(status().isUnauthorized());
     }
 
@@ -168,21 +247,19 @@ class AuthFlowIntegrationTest {
     void duplicateEmailOrUsernameIsRefusedWith409() throws Exception {
         register();
 
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
+        mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
         String sameUsernameOtherEmail = REGISTER_BODY.replace("learner@example.com", "other@example.com")
                 .replace("NguyenVanA", "nguyenvana");
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content(sameUsernameOtherEmail))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("USERNAME_ALREADY_EXISTS"));
     }
 
-    /**
-     * Two registrations with the same email at the same moment. Both can pass the "does it exist" check; the
-     * unique index in PostgreSQL decides, and the loser must get 409, not 500.
-     */
     @Test
     void twoSimultaneousRegistrationsOfTheSameEmailGiveOneCreatedAndOneConflict() throws Exception {
         int contenders = 2;
@@ -191,12 +268,12 @@ class AuthFlowIntegrationTest {
         CountDownLatch go = new CountDownLatch(1);
         List<Future<Integer>> results = new ArrayList<>();
         for (int i = 0; i < contenders; i++) {
-            // Different usernames, same email: only uq_users_email can reject the second one.
             String body = REGISTER_BODY.replace("NguyenVanA", "NguyenVan" + i);
             results.add(pool.submit(() -> {
                 ready.countDown();
                 go.await();
-                return mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                return mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content(body)).andReturn().getResponse().getStatus();
             }));
         }
@@ -214,15 +291,27 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void theSixthLoginAttemptFromOneAddressIsRefusedWith429() throws Exception {
+    void theSixthAttemptFromOneAddressIsRefusedWith429OnLoginAndForgotPassword() throws Exception {
         register();
-        String sameClient = "10.9.9." + NEXT_CLIENT.incrementAndGet();
+        String sameClient = nextAddress();
 
         for (int attempt = 1; attempt <= 5; attempt++) {
             loginFrom(sameClient, "NguyenVanA", "Wrong1!pass").andExpect(status().isUnauthorized());
         }
-
         loginFrom(sameClient, "NguyenVanA", PASSWORD).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+
+        String forgotClient = nextAddress();
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            mvc.perform(post("/api/v1/auth/forgot-password").with(client(forgotClient))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"nobody@example.com\"}"))
+                    .andExpect(status().isAccepted());
+        }
+        mvc.perform(post("/api/v1/auth/forgot-password").with(client(forgotClient))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nobody@example.com\"}"))
+                .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
     }
 
@@ -232,21 +321,43 @@ class AuthFlowIntegrationTest {
     }
 
     private void register() throws Exception {
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
+        mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
                 .andExpect(status().isCreated());
     }
 
+    private UUID registerAndReturnId() throws Exception {
+        String json = mvc.perform(post("/api/v1/auth/register").with(uniqueClient())
+                        .contentType(MediaType.APPLICATION_JSON).content(REGISTER_BODY))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return UUID.fromString(JsonPath.read(json, "$.id"));
+    }
+
+    private static String nextAddress() {
+        int n = NEXT_CLIENT.incrementAndGet();
+        return "10.1." + ((n / 250) % 250) + "." + (n % 250 + 1);
+    }
+
+    private static RequestPostProcessor uniqueClient() {
+        return client(nextAddress());
+    }
+
+    private static RequestPostProcessor client(String address) {
+        return request -> {
+            request.setRemoteAddr(address);
+            return request;
+        };
+    }
+
     private ResultActions login(String identifier, String password) throws Exception {
-        return loginFrom("10.1.0." + NEXT_CLIENT.incrementAndGet(), identifier, password);
+        return loginFrom(nextAddress(), identifier, password);
     }
 
     private ResultActions loginFrom(String clientAddress, String identifier, String password) throws Exception {
         return mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"identifier\":\"" + identifier + "\",\"password\":\"" + password + "\"}")
-                .with(request -> {
-                    request.setRemoteAddr(clientAddress);
-                    return request;
-                }));
+                .with(client(clientAddress)));
     }
 
     private ResultActions refresh(String token) throws Exception {
@@ -257,5 +368,14 @@ class AuthFlowIntegrationTest {
     private ResultActions logout(String token) throws Exception {
         return mvc.perform(post("/api/v1/auth/logout")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + token + "\"}"));
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

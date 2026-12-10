@@ -7,24 +7,24 @@ import org.springframework.data.domain.Persistable;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
+import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 /**
- * Table {@code sync_operations}: every offline operation already processed, so that sending it again has
- * the effect of sending it once (FR-OFF-12, NFR-PWA-05).
+ * Table {@code sync_operations}: the receipt of every offline operation already processed, so that sending it again
+ * has the effect of sending it once (FR-OFF-12, NFR-PWA-05).
+ * <p>
+ * A receipt is identified by (account, operation id) and records a digest of the payload that was sent, so a replay
+ * can be told apart from a different request that reuses the id. {@code payloadDigest} is {@code null} for receipts
+ * written before the digest existed: their payload was never stored and cannot be verified.
  */
 @Entity
 @Table(name = "sync_operations", indexes = @Index(name = "idx_sync_operations_user", columnList = "user_id, processed_at"))
-public class SyncOperationEntity implements Persistable<UUID> {
+public class SyncOperationEntity implements Persistable<SyncOperationKey> {
 
-    @Id
-    @Column(name = "operation_id", nullable = false)
-    private UUID operationId;
-
-    @Column(name = "user_id", nullable = false)
-    private UUID userId;
+    @EmbeddedId
+    private SyncOperationKey id;
 
     @Column(name = "type", nullable = false, length = 32)
     private String type;
@@ -35,6 +35,10 @@ public class SyncOperationEntity implements Persistable<UUID> {
     @Column(name = "code", length = 64)
     private String code;
 
+    /** Lowercase hex SHA-256 of the validated operation, or {@code null} for a legacy receipt. */
+    @Column(name = "payload_digest", length = 64)
+    private String payloadDigest;
+
     @Column(name = "processed_at", nullable = false)
     private Instant processedAt;
 
@@ -42,29 +46,33 @@ public class SyncOperationEntity implements Persistable<UUID> {
         // JPA
     }
 
-    public SyncOperationEntity(UUID operationId, UUID userId, String type, String result, String code,
-            Instant processedAt) {
-        this.operationId = operationId;
-        this.userId = userId;
+    public SyncOperationEntity(UUID userId, UUID operationId, String type, String result, String code,
+            String payloadDigest, Instant processedAt) {
+        this.id = new SyncOperationKey(userId, operationId);
         this.type = type;
         this.result = result;
         this.code = code;
+        this.payloadDigest = payloadDigest;
         this.processedAt = processedAt;
     }
 
-    /** The id comes from the device: always INSERT, so a duplicate id fails on the primary key. */
+    /** The id comes from the device: always INSERT, so a receipt that already exists fails on the primary key. */
     @Override
     public boolean isNew() {
         return true;
     }
 
     @Override
-    public UUID getId() {
-        return operationId;
+    public SyncOperationKey getId() {
+        return id;
     }
 
     public UUID getUserId() {
-        return userId;
+        return id.userId();
+    }
+
+    public UUID getOperationId() {
+        return id.operationId();
     }
 
     public String getType() {
@@ -77,6 +85,10 @@ public class SyncOperationEntity implements Persistable<UUID> {
 
     public String getCode() {
         return code;
+    }
+
+    public String getPayloadDigest() {
+        return payloadDigest;
     }
 
     public Instant getProcessedAt() {

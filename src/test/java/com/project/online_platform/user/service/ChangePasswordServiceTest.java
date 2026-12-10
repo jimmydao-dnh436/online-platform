@@ -3,6 +3,7 @@ package com.project.online_platform.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -52,6 +54,7 @@ class ChangePasswordServiceTest {
     @Test
     void changesPasswordAndRevokesAllActiveRefreshTokens() {
         when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.bumpAuthVersion(userId)).thenReturn(1);
         when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
         when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
 
@@ -60,6 +63,32 @@ class ChangePasswordServiceTest {
         assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
         verify(users).save(user);
         verify(refreshTokens).revokeAllOfUser(userId);
+    }
+
+    @Test
+    void bumpsTheSessionVersionAfterTheNewHashIsSavedSoOldAccessTokensStopWorking() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
+        when(users.bumpAuthVersion(userId)).thenReturn(1);
+
+        service.changePassword(userId, new ChangePasswordRequest("OldPass1!", "NewPass2@"));
+
+        // The bump flushes pending changes, so it must come after the hash is set and saved.
+        InOrder order = inOrder(users, refreshTokens);
+        order.verify(users).save(user);
+        order.verify(refreshTokens).revokeAllOfUser(userId);
+        order.verify(users).bumpAuthVersion(userId);
+    }
+
+    @Test
+    void failsAndNeverBumpsWhenTheAccountVanishedBeforeTheBump() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
+        when(users.bumpAuthVersion(userId)).thenReturn(0);
+
+        assertError(new ChangePasswordRequest("OldPass1!", "NewPass2@"), HttpStatus.NOT_FOUND, "USER_NOT_FOUND");
     }
 
     @Test
@@ -77,6 +106,7 @@ class ChangePasswordServiceTest {
 
         assertError(new ChangePasswordRequest("WrongPass1!", "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
         verifyNoInteractions(refreshTokens);
     }
 
@@ -88,6 +118,7 @@ class ChangePasswordServiceTest {
         assertError(new ChangePasswordRequest(tooLong, "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
         verify(passwordEncoder, never()).matches(any(), any());
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
         verifyNoInteractions(refreshTokens);
     }
 
@@ -98,6 +129,7 @@ class ChangePasswordServiceTest {
 
         assertError(new ChangePasswordRequest("SamePass1!", "SamePass1!"), HttpStatus.BAD_REQUEST, "SAME_PASSWORD");
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
         verifyNoInteractions(refreshTokens);
     }
 

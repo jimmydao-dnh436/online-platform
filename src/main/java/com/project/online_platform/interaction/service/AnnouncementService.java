@@ -37,8 +37,8 @@ public class AnnouncementService {
         access.requireCourseManager(userId, courseId);
         CourseAnnouncementEntity announcement = announcements.save(CourseAnnouncementEntity.publish(
                 courseId, userId, request.title().trim(), request.content().trim(), clock.instant()));
-        recipients.ofCourse(courseId)
-                .forEach(learnerId -> notifications.notifyCourseAnnouncement(learnerId, announcement));
+        // One batched write for all recipients, in the same transaction as the announcement itself.
+        notifications.notifyCourseAnnouncement(recipients.ofCourse(courseId), announcement);
         return AnnouncementResponse.from(announcement);
     }
 

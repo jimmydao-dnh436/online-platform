@@ -81,12 +81,16 @@ public class DiscussionService {
         return CommentResponse.from(posted, List.of());
     }
 
-    /** FR-INT-04: only the author may edit a comment. */
-    public CommentResponse edit(UUID userId, UUID commentId, UpdateCommentRequest request) {
+    /**
+     * FR-INT-04: only the author may edit a comment, and only while still a participant of a course that is not
+     * hidden. Deleting your own comment has no such condition (see {@link #delete}).
+     */
+    public CommentResponse edit(UUID userId, boolean admin, UUID commentId, UpdateCommentRequest request) {
         CommentEntity comment = requireVisible(commentId);
         if (!comment.getAuthorId().equals(userId)) {
             throw InteractionErrors.commentForbidden("You can only edit your own comment");
         }
+        access.requireWritableParticipant(userId, admin, comment.getCourseId());
         comment.edit(request.content().trim(), clock.instant());
         return CommentResponse.from(comment, List.of());
     }

@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.project.online_platform.course.CourseApi;
+import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.interaction.exception.InteractionErrors;
 import com.project.online_platform.learning.LearningApi;
@@ -36,6 +37,21 @@ public class DiscussionAccess {
             return;
         }
         throw InteractionErrors.discussionForbidden();
+    }
+
+    /**
+     * Writing (editing a comment) needs more than reading: the user must still be a participant, and the course
+     * must not be hidden. Someone who was un-enrolled, or whose course an administrator hid, keeps no write access
+     * to what they posted earlier.
+     */
+    public void requireWritableParticipant(UUID userId, boolean admin, UUID courseId) {
+        requireParticipant(userId, admin, courseId);
+        boolean hidden = courseApi.findCourse(courseId)
+                .map(course -> CourseRef.HIDDEN.equals(course.visibility()))
+                .orElse(false);
+        if (hidden) {
+            throw InteractionErrors.courseHidden();
+        }
     }
 
     /** Kiểm tra người dùng là admin hoặc chủ của khóa học (instructor)

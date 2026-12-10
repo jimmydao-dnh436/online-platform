@@ -14,6 +14,7 @@ import com.project.online_platform.course.dto.response.CourseTeamMemberResponse;
 import com.project.online_platform.course.dto.response.CourseTeamResponse;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseTeamMember;
+import com.project.online_platform.course.exception.ConstraintViolations;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 
@@ -25,6 +26,8 @@ import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 public class CourseTeamService {
 
     private static final int DEFAULT_MAX_MEMBERS = 20;
+    /** Name of the unique constraint on {@code course_team_members (course_id, user_id)} (migration V3). */
+    private static final String MEMBER_CONSTRAINT = "uk_course_team_member";
 
     private final CourseTeamMemberRepository members;
     private final CourseAccess courseAccess;
@@ -67,7 +70,12 @@ public class CourseTeamService {
         try {
             return toResponse(members.saveAndFlush(member));
         } catch (DataIntegrityViolationException ex) {
-            throw CourseErrors.teamMemberExists();
+            // Only the (course, user) unique key means "already a member". A foreign key (user or course
+            // vanished) or any other constraint is a different failure and must not be reported as a duplicate.
+            if (ConstraintViolations.isUniqueViolationOf(ex, MEMBER_CONSTRAINT)) {
+                throw CourseErrors.teamMemberExists();
+            }
+            throw ex;
         }
     }
 

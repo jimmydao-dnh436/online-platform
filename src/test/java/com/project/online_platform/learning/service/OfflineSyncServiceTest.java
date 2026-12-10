@@ -2,7 +2,17 @@ package com.project.online_platform.learning.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,27 +21,39 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 
+import com.project.online_platform.learning.LearningEvents.LessonCompleted;
 import com.project.online_platform.learning.LearningTestStore;
 import com.project.online_platform.learning.dto.request.SyncOperation;
 import com.project.online_platform.learning.dto.request.SyncOperationType;
 import com.project.online_platform.learning.dto.response.SyncResponse.Result;
 import com.project.online_platform.learning.dto.response.SyncResponse.Status;
+import com.project.online_platform.learning.entity.SyncOperationEntity;
+import com.project.online_platform.learning.entity.SyncOperationKey;
 import com.project.online_platform.shared.error.ApiException;
 
-/** UC-OFF-06 Synchronise offline work: FR-OFF-09, FR-OFF-12, BR-OFF-02, BR-OFF-04. */
+/**
+ * UC-OFF-06 Synchronise offline work: FR-OFF-09, FR-OFF-12, BR-OFF-02, BR-OFF-04, and OFF-01 (receipts scoped by
+ * account and payload digest).
+ */
 class OfflineSyncServiceTest {
 
     private static final Instant NOW = LearningTestStore.NOW;
     private final LearningTestStore s = new LearningTestStore();
     private OfflineSyncService sync;
     private StudyService study;
+    private EnrolmentService enrolmentService;
 
     @BeforeEach
     void setUp() {
         LearningSettings settings = new LearningSettings(true, 90); // strict order makes the ordering visible
         LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
-        new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
+        enrolmentService = new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock);
+        enrolmentService.enrol(s.learner, false, s.course);
         study = new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
         sync = new OfflineSyncService(study, s.syncOperations, s.clock);
     }
@@ -122,5 +144,367 @@ class OfflineSyncServiceTest {
             ops.add(position(UUID.randomUUID(), s.l1Video, i, null, NOW));
         }
         assertEquals("SYNC_BATCH_TOO_LARGE", assertThrows(ApiException.class, () -> sync.sync(s.learner, ops)).getCode());
+    }
+
+    // ------------------------------------------------------------------ OFF-01 helpers
+
+    private SyncOperationKey keyOf(UUID user, UUID operationId) {
+        return new SyncOperationKey(user, operationId);
+    }
+
+    private static String digestOf(SyncOperation op) {
+        return SyncPayloadDigest.digest(op, SyncOperationType.valueOf(op.type()));
+    }
+
+    /** Watches the whole video so that lesson 2 opens and lesson 1 is completed (this publishes one event). */
+    private void watchLessonOne() {
+        sync.sync(s.learner, List.of(position(UUID.randomUUID(), s.l1Video, 600, null, NOW.minusSeconds(100))));
+    }
+
+    private Result only(UUID user, SyncOperation op) {
+        return sync.sync(user, List.of(op)).results().get(0);
+    }
+
+    private static void assertReused(Result r) {
+        assertEquals(Status.REJECTED, r.status());
+        assertEquals("OPERATION_ID_REUSED", r.code());
+        assertNull(r.previousStatus());
+    }
+
+    private static void assertDuplicateOf(Status previous, String code, Result r) {
+        assertEquals(Status.DUPLICATE, r.status());
+        assertEquals(previous, r.previousStatus());
+        assertEquals(code, r.code());
+    }
+
+    private SyncOperationEntity receiptWith(UUID user, SyncOperation op, String result, String code, String digest) {
+        return new SyncOperationEntity(user, op.operationId(), op.type(), result, code, digest, NOW);
+    }
+
+    // ------------------------------------------------------------------ AC1: exact replay
+
+    @Test
+    void anExactReplayAnswersDuplicateWithoutASecondEffectOrEvent() {
+        watchLessonOne();
+        UUID id = UUID.randomUUID();
+        SyncOperation op = complete(id, s.l2Text, NOW.minusSeconds(10)); // completing publishes LessonCompleted
+        long eventsBefore = s.eventsOf(LessonCompleted.class);
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+        assertEquals(eventsBefore + 1, s.eventsOf(LessonCompleted.class));
+        SyncOperationEntity receipt = s.syncRows.get(keyOf(s.learner, id));
+        clearInvocations(s.progress);
+
+        Result replay = only(s.learner, op);
+
+        assertDuplicateOf(Status.APPLIED, null, replay);
+        verify(s.progress, never()).save(any());
+        assertEquals(eventsBefore + 1, s.eventsOf(LessonCompleted.class));
+        assertSame(receipt, s.syncRows.get(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void anExactReplayOfAnIgnoredOperationReportsIgnoredAsTheOriginalOutcome() {
+        sync.sync(s.learner, List.of(position(UUID.randomUUID(), s.l1Video, 400, null, NOW.minusSeconds(60))));
+        UUID id = UUID.randomUUID();
+        SyncOperation behind = position(id, s.l1Video, 100, null, NOW.minusSeconds(10));
+        assertEquals(Status.IGNORED, only(s.learner, behind).status());
+
+        assertDuplicateOf(Status.IGNORED, null, only(s.learner, behind));
+    }
+
+    @Test
+    void aStoredRejectionKeepsItsOriginalCodeAndIsNeverShownAsSuccess() {
+        UUID id = UUID.randomUUID();
+        SyncOperation locked = complete(id, s.l4Text, NOW.minusSeconds(30));
+        assertEquals("LESSON_LOCKED", only(s.learner, locked).code());
+        SyncOperationEntity receipt = s.syncRows.get(keyOf(s.learner, id));
+        assertEquals("REJECTED", receipt.getResult());
+        assertEquals(digestOf(locked), receipt.getPayloadDigest());
+        clearInvocations(s.progress);
+
+        Result replay = only(s.learner, locked);
+
+        assertDuplicateOf(Status.REJECTED, "LESSON_LOCKED", replay);
+        verify(s.progress, never()).save(any());
+        assertSame(receipt, s.syncRows.get(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void anInvalidPayloadIsRejectedEvenWhenItsIdAlreadyHasAReceipt() {
+        UUID id = UUID.randomUUID();
+        sync.sync(s.learner, List.of(position(id, s.l1Video, 100, null, NOW)));
+        SyncOperationEntity receipt = s.syncRows.get(keyOf(s.learner, id));
+
+        Result invalid = only(s.learner, position(id, s.l1Video, null, null, NOW)); // no position at all
+
+        assertEquals(Status.REJECTED, invalid.status());
+        assertEquals("VALIDATION_ERROR", invalid.code());
+        assertSame(receipt, s.syncRows.get(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void aStoredRecordedAtWithAnotherTextualPrecisionIsStillTheSamePayload() {
+        UUID id = UUID.randomUUID();
+        sync.sync(s.learner, List.of(position(id, s.l1Video, 100, null, Instant.parse("2026-10-18T09:00:00Z"))));
+
+        Result replay = only(s.learner, position(id, s.l1Video, 100, null, Instant.parse("2026-10-18T09:00:00.000Z")));
+
+        assertDuplicateOf(Status.APPLIED, null, replay);
+    }
+
+    // ------------------------------------------------------------------ AC2: the same id, a different payload
+
+    @ParameterizedTest(name = "reusing the id with another {0} is rejected")
+    @ValueSource(strings = { "type", "lesson", "course", "recordedAt", "positionSeconds", "positionPercent" })
+    void reusingAnIdWithADifferentPayloadIsRejectedAndChangesNothing(String changed) {
+        UUID id = UUID.randomUUID();
+        SyncOperation original = position(id, s.l1Video, 100, null, NOW.minusSeconds(60));
+        assertEquals(Status.APPLIED, only(s.learner, original).status());
+        SyncOperationEntity receipt = s.syncRows.get(keyOf(s.learner, id));
+        long eventsBefore = s.events.size();
+        clearInvocations(s.progress);
+        SyncOperation conflicting = switch (changed) {
+            case "type" -> complete(id, s.l1Video, NOW.minusSeconds(60));
+            case "lesson" -> position(id, s.l2Text, 100, null, NOW.minusSeconds(60));
+            case "course" -> new SyncOperation(id, SyncOperationType.SAVE_POSITION.name(), s.draftCourse, s.l1Video, 100,
+                    null, NOW.minusSeconds(60));
+            case "recordedAt" -> position(id, s.l1Video, 100, null, NOW.minusSeconds(59));
+            case "positionSeconds" -> position(id, s.l1Video, 500, null, NOW.minusSeconds(60));
+            case "positionPercent" -> position(id, s.l1Video, 100, 10, NOW.minusSeconds(60));
+            default -> throw new IllegalArgumentException(changed);
+        };
+
+        // The conflicting item is processed first (older device time); the independent item after it must still run.
+        var res = sync.sync(s.learner,
+                List.of(conflicting, position(UUID.randomUUID(), s.l1Video, 150, null, NOW.minusSeconds(5))));
+
+        assertReused(res.results().get(0));
+        assertEquals(Status.APPLIED, res.results().get(1).status());
+        assertSame(receipt, s.syncRows.get(keyOf(s.learner, id))); // the original receipt is not overwritten
+        assertEquals(digestOf(original), s.syncRows.get(keyOf(s.learner, id)).getPayloadDigest());
+        verify(s.progress, times(1)).save(any()); // only the independent item wrote progress
+        assertEquals(eventsBefore, s.events.size());
+        assertEquals(150, study.openLesson(s.learner, s.course, s.l1Video).positionSeconds());
+        assertEquals(2, s.syncRows.size());
+    }
+
+    @Test
+    void aConflictingPayloadIsNeverAppliedEvenWhenItWouldHaveSucceeded() {
+        watchLessonOne();
+        UUID id = UUID.randomUUID();
+        assertEquals(Status.APPLIED, only(s.learner, complete(id, s.l2Text, NOW.minusSeconds(10))).status());
+        clearInvocations(s.progress);
+        long eventsBefore = s.events.size();
+
+        // completing lesson 3 is open now and would be accepted as a new operation
+        assertReused(only(s.learner, complete(id, s.l3Document, NOW.minusSeconds(10))));
+
+        verify(s.progress, never()).save(any());
+        assertEquals(eventsBefore, s.events.size());
+        assertEquals(Status.APPLIED, Status.valueOf(s.syncRows.get(keyOf(s.learner, id)).getResult()));
+    }
+
+    // ------------------------------------------------------------------ AC3: another account
+
+    @Test
+    void anotherAccountNeverSeesTheFirstAccountsReceiptAndGetsItsOwnAccessFailure() {
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW);
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+        SyncOperationEntity learnersReceipt = s.syncRows.get(keyOf(s.learner, id));
+        UUID stranger = UUID.randomUUID(); // not enrolled
+
+        Result theirs = only(stranger, op);
+
+        assertEquals(Status.REJECTED, theirs.status());
+        assertEquals("NOT_ENROLLED", theirs.code());
+        assertNull(theirs.previousStatus());
+        assertSame(learnersReceipt, s.syncRows.get(keyOf(s.learner, id)));
+        assertEquals("NOT_ENROLLED", s.syncRows.get(keyOf(stranger, id)).getCode()); // their own receipt
+        assertEquals(2, s.syncRows.size());
+    }
+
+    @Test
+    void anotherEnrolledAccountApplyingTheSameIdGetsAnIndependentOutcome() {
+        UUID classmate = UUID.randomUUID();
+        enrolmentService.enrol(classmate, false, s.course);
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW);
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+
+        assertEquals(Status.APPLIED, only(classmate, op).status());
+
+        assertEquals(100, study.openLesson(classmate, s.course, s.l1Video).positionSeconds());
+        assertEquals(2, s.syncRows.size());
+        // each account now replays against its own receipt
+        assertDuplicateOf(Status.APPLIED, null, only(s.learner, op));
+        assertDuplicateOf(Status.APPLIED, null, only(classmate, op));
+    }
+
+    @Test
+    void aStrangersRejectionDoesNotBlockTheOwnerOfTheSameId() {
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW);
+        assertEquals("NOT_ENROLLED", only(UUID.randomUUID(), op).code());
+
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+    }
+
+    // ------------------------------------------------------------------ AC4: mixed batch and repeats inside one request
+
+    @Test
+    void aMixedBatchIsAnsweredInInputOrderIncludingRepeatsOfOneId() {
+        UUID a = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+        UUID d = UUID.randomUUID();
+        SyncOperation locked = complete(c, s.l4Text, NOW.minusSeconds(30));
+        SyncOperation first = position(a, s.l1Video, 100, null, NOW.minusSeconds(50));
+        List<SyncOperation> batch = List.of(
+                locked,                                                         // 0: rejected by a rule
+                first,                                                          // 1: applied
+                position(a, s.l1Video, 100, null, NOW.minusSeconds(50)),        // 2: exact repeat of 1
+                position(a, s.l1Video, 300, null, NOW.minusSeconds(40)),        // 3: same id, other payload
+                complete(c, s.l4Text, NOW.minusSeconds(30)),                    // 4: exact repeat of 0
+                position(d, s.l1Video, null, null, NOW),                        // 5: invalid
+                position(a, s.l1Video, 100, null, NOW.minusSeconds(50)));       // 6: another exact repeat of 1
+
+        List<Result> res = sync.sync(s.learner, batch).results();
+
+        assertEquals(7, res.size());
+        assertEquals(batch.stream().map(SyncOperation::operationId).toList(),
+                res.stream().map(Result::operationId).toList());
+        assertEquals(Status.REJECTED, res.get(0).status());
+        assertEquals("LESSON_LOCKED", res.get(0).code());
+        assertEquals(Status.APPLIED, res.get(1).status());
+        assertDuplicateOf(Status.APPLIED, null, res.get(2));
+        assertReused(res.get(3));
+        assertDuplicateOf(Status.REJECTED, "LESSON_LOCKED", res.get(4)); // the original outcome, not a rejection of its own
+        assertEquals("VALIDATION_ERROR", res.get(5).code());
+        assertDuplicateOf(Status.APPLIED, null, res.get(6)); // never a DUPLICATE of a DUPLICATE
+        assertEquals(2, s.syncRows.size());
+        assertEquals(digestOf(first), s.syncRows.get(keyOf(s.learner, a)).getPayloadDigest());
+        assertEquals(100, study.openLesson(s.learner, s.course, s.l1Video).positionSeconds());
+    }
+
+    @Test
+    void aRepeatAfterARetryableConcurrentUpdateInTheSameRequestIsTriedAgain() {
+        StudyService racing = spy(study);
+        doThrow(new OptimisticLockingFailureException("another writer won")).doCallRealMethod().when(racing)
+                .savePosition(any(), any(), any(), any(), any());
+        OfflineSyncService racingSync = new OfflineSyncService(racing, s.syncOperations, s.clock);
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
+
+        List<Result> res = racingSync.sync(s.learner, List.of(op, op)).results();
+
+        assertEquals("CONCURRENT_UPDATE", res.get(0).code());
+        assertEquals(Status.REJECTED, res.get(0).status());
+        assertEquals(Status.APPLIED, res.get(1).status());
+        assertEquals(digestOf(op), s.syncRows.get(keyOf(s.learner, id)).getPayloadDigest());
+    }
+
+    @Test
+    void aConcurrentUpdateIsNotStoredSoTheNextRequestCanRetryIt() {
+        StudyService racing = spy(study);
+        doThrow(new OptimisticLockingFailureException("another writer won")).doCallRealMethod().when(racing)
+                .savePosition(any(), any(), any(), any(), any());
+        OfflineSyncService racingSync = new OfflineSyncService(racing, s.syncOperations, s.clock);
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
+
+        assertEquals("CONCURRENT_UPDATE", racingSync.sync(s.learner, List.of(op)).results().get(0).code());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
+
+        assertEquals(Status.APPLIED, racingSync.sync(s.learner, List.of(op)).results().get(0).status());
+        assertEquals(1, s.syncRows.size());
+    }
+
+    // ------------------------------------------------------------------ AC5: legacy receipts
+
+    @Test
+    void aLegacyReceiptWithoutDigestAnswersDuplicateAndIsNotAppliedAgain() {
+        UUID id = UUID.randomUUID();
+        SyncOperation resent = position(id, s.l1Video, 100, null, NOW.minusSeconds(60));
+        SyncOperationEntity legacy = receiptWith(s.learner, resent, "APPLIED", null, null);
+        s.syncRows.put(legacy.getId(), legacy);
+
+        Result res = only(s.learner, resent);
+
+        assertDuplicateOf(Status.APPLIED, null, res);
+        verify(s.progress, never()).save(any());
+        assertEquals(0, s.progressRows.size());
+        assertSame(legacy, s.syncRows.get(keyOf(s.learner, id))); // no digest was invented for it
+        assertNull(s.syncRows.get(keyOf(s.learner, id)).getPayloadDigest());
+    }
+
+    @Test
+    void aLegacyRejectionKeepsItsStoredCodeAndAnyPayloadForThatIdIsTreatedAsAReplay() {
+        UUID id = UUID.randomUUID();
+        SyncOperation oldOne = complete(id, s.l4Text, NOW.minusSeconds(60));
+        SyncOperationEntity legacy = receiptWith(s.learner, oldOne, "REJECTED", "LESSON_LOCKED", null);
+        s.syncRows.put(legacy.getId(), legacy);
+
+        // the old payload cannot be verified, so even a different one is answered from the stored outcome
+        Result res = only(s.learner, position(id, s.l1Video, 100, null, NOW.minusSeconds(5)));
+
+        assertDuplicateOf(Status.REJECTED, "LESSON_LOCKED", res);
+        verify(s.progress, never()).save(any());
+    }
+
+    @Test
+    void aLegacyReceiptOfAnotherAccountDoesNotAnswerThisAccount() {
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(60));
+        SyncOperationEntity legacy = receiptWith(UUID.randomUUID(), op, "APPLIED", null, null);
+        s.syncRows.put(legacy.getId(), legacy);
+
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+    }
+
+    // ------------------------------------------------------------------ AC6: losing the race to store the receipt
+
+    /** The first save fails on the primary key because a concurrent request stored {@code winner} just before. */
+    private void loseTheRaceTo(SyncOperationEntity winner) {
+        doAnswer(inv -> {
+            s.syncRows.put(winner.getId(), winner);
+            throw new DataIntegrityViolationException("duplicate key value violates sync_operations_pkey");
+        }).when(s.syncOperations).save(any());
+    }
+
+    @Test
+    void losingTheRaceToTheSamePayloadAnswersDuplicateOfTheWinnersOutcome() {
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
+        loseTheRaceTo(receiptWith(s.learner, op, "IGNORED", null, digestOf(op)));
+
+        Result res = only(s.learner, op);
+
+        assertDuplicateOf(Status.IGNORED, null, res); // the winner's stored outcome, not this request's own APPLIED
+    }
+
+    @Test
+    void losingTheRaceToADifferentPayloadIsRejectedAsReusedAndTheWinnersReceiptStays() {
+        UUID id = UUID.randomUUID();
+        SyncOperation mine = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
+        SyncOperation theirs = position(id, s.l1Video, 200, null, NOW.minusSeconds(20));
+        SyncOperationEntity winner = receiptWith(s.learner, theirs, "APPLIED", null, digestOf(theirs));
+        loseTheRaceTo(winner);
+
+        Result res = only(s.learner, mine);
+
+        assertReused(res);
+        assertSame(winner, s.syncRows.get(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void ifTheWinnersReceiptCannotBeReadBackTheOperationIsRetryable() {
+        UUID id = UUID.randomUUID();
+        doThrow(new DataIntegrityViolationException("duplicate key")).when(s.syncOperations).save(any());
+
+        Result res = only(s.learner, position(id, s.l1Video, 100, null, NOW.minusSeconds(20)));
+
+        assertEquals(Status.REJECTED, res.status());
+        assertEquals("CONCURRENT_UPDATE", res.code());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
     }
 }

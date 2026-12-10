@@ -11,8 +11,16 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: none
+    properties:
+      hibernate:
+        # Group INSERTs of the same entity into JDBC batches (announcement fan-out writes one row per learner).
+        jdbc:
+          batch_size: 50
+        order_inserts: true
 
 app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   jwt:
     secret: ${JWT_SECRET}
     issuer: online-platform

@@ -35,7 +35,7 @@ class AuthUserDetailsService implements UserDetailsService {
         UserEntity user = findByIdentifier(identifier)
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown identifier"));
         return new AuthUserDetails(user.getId(), user.getEmail(), user.getPasswordHash(),
-                user.getPlatformRole(), user.getStatus() == AccountStatus.LOCKED);
+                user.getPlatformRole(), user.getStatus() == AccountStatus.LOCKED, user.getAuthVersion());
     }
 
     /** An {@code @} can only appear in an email, because usernames may not contain it. */

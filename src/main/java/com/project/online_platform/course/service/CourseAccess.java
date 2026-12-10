@@ -29,6 +29,22 @@ public class CourseAccess {
     public Course requireOwned(UUID courseId, UUID userId) {
         Course course = courses.findById(courseId)
                 .orElseThrow(() -> CourseErrors.courseNotFound(courseId));
+        return requireOwner(course, userId);
+    }
+
+    /**
+     * Same check as {@link #requireOwned}, but the row is read with {@code SELECT ... FOR UPDATE}, so the caller
+     * holds the course lock until its transaction ends. Use it for every write that must be ordered against
+     * other writes of the same course; plain reads keep {@link #requireOwned}. Lock order across the module:
+     * Course, then Section, then Lesson (and Course, then Category).
+     */
+    public Course requireOwnedForUpdate(UUID courseId, UUID userId) {
+        Course course = courses.findByIdForUpdate(courseId)
+                .orElseThrow(() -> CourseErrors.courseNotFound(courseId));
+        return requireOwner(course, userId);
+    }
+
+    private static Course requireOwner(Course course, UUID userId) {
         if (!course.getInstructorId().equals(userId)) {
             throw CourseErrors.forbidden();
         }

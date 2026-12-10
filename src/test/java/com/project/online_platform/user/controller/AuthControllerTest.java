@@ -329,4 +329,16 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
     }
+
+    @Test
+    void concurrentUpdateExceptionsAreMappedTo409ConcurrentUpdate() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.dao.OptimisticLockingFailureException("stale row"))
+                .when(registerService).register(any(RegisterRequest.class));
+
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_REGISTER_BODY))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
+    }
 }

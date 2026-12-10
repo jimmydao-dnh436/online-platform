@@ -26,6 +26,11 @@ public final class InteractionErrors {
                 "Only enrolled learners and the course team can use this discussion");
     }
 
+    public static ApiException courseHidden() {
+        return new ApiException(HttpStatus.FORBIDDEN, "COURSE_HIDDEN",
+                "This course is hidden, so its discussion can no longer be changed");
+    }
+
     public static ApiException commentNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "Comment not found");
     }

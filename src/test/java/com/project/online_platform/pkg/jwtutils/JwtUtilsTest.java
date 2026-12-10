@@ -51,7 +51,7 @@ class JwtUtilsTest {
     void tokenCarriesSubjectEmailRolesAndIssuer() {
         UUID userId = UUID.randomUUID();
         String token = new JwtUtils(encoder, props, Clock.systemUTC())
-                .generateAccessToken(userId, "learner@example.com", List.of("ADMIN"));
+                .generateAccessToken(userId, "learner@example.com", List.of("ADMIN"), 0);
 
         Jwt jwt = decoder.decode(token);
 
@@ -63,9 +63,19 @@ class JwtUtilsTest {
     }
 
     @Test
+    void tokenCarriesTheSessionVersionInTheVerClaim() {
+        String token = utilsAt(Instant.now()).generateAccessToken(UUID.randomUUID(), "a@example.com", List.of("USER"), 7);
+
+        Number ver = decoder.decode(token).getClaim(JwtUtils.VERSION_CLAIM);
+
+        assertThat(JwtUtils.VERSION_CLAIM).isEqualTo("ver");
+        assertThat(ver.intValue()).isEqualTo(7);
+    }
+
+    @Test
     void expiresExactlyOneAccessTokenLifetimeAfterIssue() {
         Instant now = Instant.now();
-        String token = utilsAt(now).generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+        String token = utilsAt(now).generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
 
         Jwt jwt = decoder.decode(token);
 
@@ -77,8 +87,8 @@ class JwtUtilsTest {
         JwtUtils utils = new JwtUtils(encoder, props, Clock.systemUTC());
         UUID userId = UUID.randomUUID();
 
-        String first = decoder.decode(utils.generateAccessToken(userId, "a@example.com", List.of("USER"))).getId();
-        String second = decoder.decode(utils.generateAccessToken(userId, "a@example.com", List.of("USER"))).getId();
+        String first = decoder.decode(utils.generateAccessToken(userId, "a@example.com", List.of("USER"), 0)).getId();
+        String second = decoder.decode(utils.generateAccessToken(userId, "a@example.com", List.of("USER"), 0)).getId();
 
         assertThat(first).isNotEqualTo(second);
     }
@@ -91,7 +101,7 @@ class JwtUtilsTest {
     @Test
     void decoderRejectsAnExpiredToken() {
         Instant longAgo = Instant.now().minus(Duration.ofDays(1));
-        String token = utilsAt(longAgo).generateAccessToken(UUID.randomUUID(), "a@example.com", List.of("USER"));
+        String token = utilsAt(longAgo).generateAccessToken(UUID.randomUUID(), "a@example.com", List.of("USER"), 0);
 
         assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
     }
@@ -100,7 +110,7 @@ class JwtUtilsTest {
     void decoderRejectsATokenFromAnotherIssuer() {
         JwtProperties otherIssuer = new JwtProperties(SECRET, "someone-else", ACCESS_TTL, Duration.ofDays(7));
         String token = new JwtUtils(encoder, otherIssuer, Clock.systemUTC())
-                .generateAccessToken(UUID.randomUUID(), "a@example.com", List.of("USER"));
+                .generateAccessToken(UUID.randomUUID(), "a@example.com", List.of("USER"), 0);
 
         assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
     }

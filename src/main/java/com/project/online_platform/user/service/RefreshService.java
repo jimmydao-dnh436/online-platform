@@ -79,6 +79,7 @@ public class RefreshService {
             refreshTokens.revokeAllOfUser(token.getUserId());
             throw AuthErrors.invalidRefreshToken();
         }
-        return tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole());
+        return tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(),
+                user.getAuthVersion());
     }
 }

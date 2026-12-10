@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,11 +21,13 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.project.online_platform.interaction.dto.request.CreateDeadlineReminderRequest;
 import com.project.online_platform.interaction.dto.response.DeadlineReminderResponse;
-import com.project.online_platform.interaction.entity.DeadlineReminderEntity;
 import com.project.online_platform.interaction.exception.InteractionErrors;
+import com.project.online_platform.interaction.repository.DeadlineReminderClaims;
+import com.project.online_platform.interaction.repository.DeadlineReminderClaims.ClaimedReminder;
 import com.project.online_platform.interaction.repository.DeadlineReminderRepository;
 import com.project.online_platform.shared.error.ApiException;
 
@@ -35,8 +40,11 @@ class DeadlineReminderServiceTest {
     private final DiscussionAccess access = mock(DiscussionAccess.class);
     private final EnrolmentRecipients recipients = mock(EnrolmentRecipients.class);
     private final NotificationService notifications = mock(NotificationService.class);
-    private final DeadlineReminderService service = new DeadlineReminderService(reminders, access, recipients,
-            notifications, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final DeadlineReminderClaims claims = mock(DeadlineReminderClaims.class);
+    // A mock transaction manager is enough here: the unit test checks the control flow, and the
+    // PostgreSQL test (DeadlineReminderPostgresTest) checks what really commits and rolls back.
+    private final DeadlineReminderService service = new DeadlineReminderService(reminders, claims, access, recipients,
+            notifications, Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
 
     private final UUID courseId = UUID.randomUUID();
     private final UUID instructor = UUID.randomUUID();
@@ -73,19 +81,64 @@ class DeadlineReminderServiceTest {
     }
 
     @Test
-    void theHourlyScanRemindsLearnersOnce() {
-        DeadlineReminderEntity reminder = DeadlineReminderEntity.create(courseId, instructor, "Final",
-                NOW.plus(Duration.ofHours(12)), NOW);
-        when(reminders.findByRemindedAtIsNullAndDueAtBetweenOrderByDueAtAsc(NOW,
-                NOW.plus(Duration.ofHours(24)))).thenReturn(List.of(reminder));
+    void theScanClaimsDeliversAndMarksEachReminder() {
+        ClaimedReminder reminder = claimed("Final");
+        when(claims.claimDue(NOW, NOW.plus(Duration.ofHours(24)), NOW.minus(DeadlineReminderService.STALE_CLAIM), 50))
+                .thenReturn(List.of(reminder)).thenReturn(List.of());
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         when(recipients.ofCourse(courseId)).thenReturn(List.of(first, second));
 
+        int delivered = service.scan();
+
+        assertEquals(1, delivered);
+        verify(notifications).notifyDeadline(List.of(first, second), reminder);
+        verify(claims).markReminded(reminder.id(), NOW);
+    }
+
+    @Test
+    void aFailingReminderDoesNotStopTheOthers() {
+        ClaimedReminder broken = claimed("Broken");
+        UUID otherCourse = UUID.randomUUID();
+        ClaimedReminder healthy = new ClaimedReminder(UUID.randomUUID(), otherCourse, "Healthy",
+                NOW.plus(Duration.ofHours(5)));
+        when(claims.claimDue(any(), any(), any(), anyInt()))
+                .thenReturn(List.of(broken, healthy)).thenReturn(List.of());
+        when(recipients.ofCourse(courseId)).thenThrow(new IllegalStateException("learning module down"));
+        UUID learner = UUID.randomUUID();
+        when(recipients.ofCourse(otherCourse)).thenReturn(List.of(learner));
+
+        int delivered = service.scan();
+
+        assertEquals(1, delivered);
+        verify(notifications).notifyDeadline(List.of(learner), healthy);
+        verify(claims).markReminded(healthy.id(), NOW);
+        // The broken one is neither notified nor marked: it keeps its claim and is retried when the claim goes stale.
+        verify(claims, never()).markReminded(eq(broken.id()), any());
+        verify(notifications, never()).notifyDeadline(any(), eq(broken));
+    }
+
+    @Test
+    void theScanKeepsClaimingUntilNothingIsLeft() {
+        ClaimedReminder first = claimed("A");
+        ClaimedReminder second = claimed("B");
+        when(claims.claimDue(any(), any(), any(), anyInt()))
+                .thenReturn(List.of(first)).thenReturn(List.of(second)).thenReturn(List.of());
+        when(recipients.ofCourse(courseId)).thenReturn(List.of(UUID.randomUUID()));
+
+        assertEquals(2, service.scan());
+    }
+
+    @Test
+    void theScheduledEntryPointRunsAScan() {
+        when(claims.claimDue(any(), any(), any(), anyInt())).thenReturn(List.of());
+
         service.sendDueSoonReminders();
 
-        assertEquals(NOW, reminder.getRemindedAt());
-        verify(notifications).notifyDeadline(first, reminder);
-        verify(notifications).notifyDeadline(second, reminder);
+        verify(claims).claimDue(any(), any(), any(), anyInt());
+    }
+
+    private ClaimedReminder claimed(String title) {
+        return new ClaimedReminder(UUID.randomUUID(), courseId, title, NOW.plus(Duration.ofHours(12)));
     }
 }

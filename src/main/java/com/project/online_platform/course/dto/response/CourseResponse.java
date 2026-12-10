@@ -21,6 +21,10 @@ public record CourseResponse(
         UUID instructorId,
         Instant createdAt,
         Instant updatedAt,
-        Instant publishedAt
+        Instant publishedAt,
+        /** Send back as {@code expectedVersion} when editing or changing visibility. */
+        long version,
+        /** True while an administrator keeps the course hidden. */
+        boolean hiddenByAdmin
 ) {
 }

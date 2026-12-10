@@ -1,5 +1,6 @@
 package com.project.online_platform.pkg.security;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -8,6 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,12 +20,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
 import com.project.online_platform.user.service.*;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -44,10 +50,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import com.project.online_platform.pkg.jwtutils.ClockConfig;
 import com.project.online_platform.pkg.jwtutils.JwtConfig;
 import com.project.online_platform.pkg.jwtutils.JwtProperties;
 import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.rbac.JwtPermissionAuthoritiesConverter;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 import com.project.online_platform.user.controller.AuthController;
 import com.project.online_platform.user.dto.ProfileResponse;
 import com.project.online_platform.user.model.AccountStatus;
@@ -66,7 +78,8 @@ import com.project.online_platform.user.model.PlatformRole;
         "app.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.jwt.issuer=online-platform",
         "app.jwt.access-token-ttl=15m",
-        "app.jwt.refresh-token-ttl=7d" })
+        "app.jwt.refresh-token-ttl=7d",
+        "app.cors.allowed-origins=http://localhost:5173,https://app.learnanywhere.test" })
 class SecurityConfigTest {
 
     /**
@@ -88,9 +101,14 @@ class SecurityConfigTest {
         PasswordEncoder passwordEncoder() {
             return new BCryptPasswordEncoder(4);
         }
+
+        @Bean
+        JwtPermissionAuthoritiesConverter jwtPermissionAuthoritiesConverter() {
+            return new JwtPermissionAuthoritiesConverter(RbacTestPolicies.seededPolicy());
+        }
     }
 
-    /** A stand-in for a future administration endpoint, to prove the role check works end to end. */
+    /** A stand-in for administration and RBAC permission endpoints, to prove role + permission checks end to end. */
     @RestController
     static class AdminOnlyController {
 
@@ -98,6 +116,18 @@ class SecurityConfigTest {
         @PreAuthorize("hasRole('ADMIN')")
         String ping() {
             return "pong";
+        }
+
+        @GetMapping("/api/v1/admin/category-guard")
+        @PreAuthorize("hasAuthority('category:manage')")
+        String categoryGuard() {
+            return "allowed";
+        }
+
+        @GetMapping("/api/v1/instructor/course-create-guard")
+        @PreAuthorize("hasAuthority('course:create')")
+        String courseCreateGuard() {
+            return "allowed";
         }
     }
 
@@ -152,6 +182,33 @@ class SecurityConfigTest {
     private ChangePasswordService changePasswordService;
     @MockitoBean
     private PasswordResetService passwordResetService;
+    /**
+     * The user module's implementation is not part of the web slice. By default every account is active with
+     * session version 0, which is the version the helper below puts into the tokens, so the tests that are not
+     * about revocation behave as before.
+     */
+    @MockitoBean
+    private AccountSessionLookup sessions;
+
+    @BeforeEach
+    void everyAccountIsActiveAtVersionZero() {
+        when(sessions.find(any(UUID.class))).thenReturn(Optional.of(new AccountSession(false, 0)));
+    }
+
+    /** A real signed token that carries the given {@code ver} claim, or none at all when {@code ver} is null. */
+    private String tokenWithVersion(UUID userId, Integer ver) {
+        Instant now = Instant.now();
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder().issuer(props.issuer()).subject(userId.toString())
+                .id(UUID.randomUUID().toString()).issuedAt(now).expiresAt(now.plus(props.accessTokenTtl()))
+                .claim("email", "learner@example.com").claim(JwtUtils.ROLES_CLAIM, List.of("USER"));
+        if (ver != null) {
+            claims.claim(JwtUtils.VERSION_CLAIM, ver);
+        }
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
+                .getTokenValue();
+    }
+
+    private static final String PROBLEM = "application/problem+json";
 
     @Test
     void aProtectedEndpointWithoutATokenIsRefused() throws Exception {
@@ -176,7 +233,7 @@ class SecurityConfigTest {
         SecretKey otherKey = new SecretKeySpec(otherKeyBytes, "HmacSHA256");
         JwtEncoder foreignEncoder = new org.springframework.security.oauth2.jwt.NimbusJwtEncoder(new ImmutableSecret<>(otherKey));
         String forged = new JwtUtils(foreignEncoder, props, Clock.systemUTC())
-                .generateAccessToken(UUID.randomUUID(), "attacker@example.com", List.of("USER"));
+                .generateAccessToken(UUID.randomUUID(), "attacker@example.com", List.of("USER"), 0);
 
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + forged))
                 .andExpect(status().isUnauthorized());
@@ -187,7 +244,7 @@ class SecurityConfigTest {
         // Issued with the right key, but a clock one day in the past, so the 15-minute lifetime is over.
         Clock yesterday = Clock.fixed(Instant.now().minusSeconds(86_400), ZoneOffset.UTC);
         String expired = new JwtUtils(jwtEncoder, props, yesterday)
-                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
 
         mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
@@ -196,7 +253,7 @@ class SecurityConfigTest {
     @Test
     void aValidTokenReachesTheControllerWithItsSubject() throws Exception {
         UUID userId = UUID.randomUUID();
-        String token = jwtUtils.generateAccessToken(userId, "learner@example.com", List.of("USER"));
+        String token = jwtUtils.generateAccessToken(userId, "learner@example.com", List.of("USER"), 0);
         when(profileService.getProfile(userId)).thenReturn(new ProfileResponse(userId, "NguyenVanA",
                 "learner@example.com", "Nguyen Van A", PlatformRole.USER, AccountStatus.ACTIVE,
                 Instant.parse("2026-09-30T08:15:00Z")));
@@ -209,7 +266,7 @@ class SecurityConfigTest {
 
     @Test
     void aTokenWithTheAdminRoleReachesAnAdminEndpoint() throws Exception {
-        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "admin@example.com", List.of("ADMIN"));
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "admin@example.com", List.of("ADMIN"), 0);
 
         mvc.perform(get("/api/v1/admin/ping").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk());
@@ -217,7 +274,7 @@ class SecurityConfigTest {
 
     @Test
     void aTokenWithTheUserRoleIsForbiddenOnAnAdminEndpoint() throws Exception {
-        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
 
         mvc.perform(get("/api/v1/admin/ping").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isForbidden());
@@ -246,7 +303,7 @@ class SecurityConfigTest {
 
     @Test
     void aValidTokenOnAPublicCatalogRouteIsAccepted() throws Exception {
-        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+        String token = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
 
         mvc.perform(get("/api/v1/courses").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk());
@@ -264,7 +321,7 @@ class SecurityConfigTest {
     void anExpiredTokenOnAPublicCatalogRouteIsStill401() throws Exception {
         Clock yesterday = Clock.fixed(Instant.now().minusSeconds(86_400), ZoneOffset.UTC);
         String expired = new JwtUtils(jwtEncoder, props, yesterday)
-                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"));
+                .generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
 
         mvc.perform(get("/api/v1/categories").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
@@ -303,5 +360,139 @@ class SecurityConfigTest {
         // No springdoc beans exist in this slice, so the path is simply unmapped: 404 means "not blocked by security".
         mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aTokenWithAStaleVersionIsRevoked() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.of(new AccountSession(false, 3)));
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithVersion(userId, 2)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\""))
+                .andExpect(content().contentTypeCompatibleWith(PROBLEM))
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"))
+                .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(profileService);
+    }
+
+    @Test
+    void aTokenWithTheCurrentVersionIsAccepted() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.of(new AccountSession(false, 3)));
+        when(profileService.getProfile(userId)).thenReturn(new ProfileResponse(userId, "NguyenVanA",
+                "learner@example.com", "Nguyen Van A", PlatformRole.USER, AccountStatus.ACTIVE,
+                Instant.parse("2026-09-30T08:15:00Z")));
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithVersion(userId, 3)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aTokenOfALockedAccountIsRefusedWithAccountLocked() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.of(new AccountSession(true, 0)));
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithVersion(userId, 0)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+        verifyNoInteractions(profileService);
+    }
+
+    @Test
+    void aTokenOfAMissingOrDeletedAccountIsRevoked() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithVersion(userId, 0)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+    }
+
+    @Test
+    void aTokenWithoutTheVerClaimIsRevoked() throws Exception {
+        // A token issued before the claim existed: it never matches, so it cannot outlive the deployment.
+        mvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithVersion(UUID.randomUUID(), null)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+    }
+
+    @Test
+    void aRevokedTokenStillReachesThePublicPostAuthEndpoints() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.empty());
+        String revoked = tokenWithVersion(userId, 9);
+
+        // 400 on an empty body: validation answered, so neither security nor the account filter stopped it.
+        for (String path : new String[] { "login", "refresh", "logout" }) {
+            mvc.perform(post("/api/v1/auth/" + path).header(HttpHeaders.AUTHORIZATION, "Bearer " + revoked)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void aStaleTokenOnAPublicCatalogRouteIsRefused() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenReturn(Optional.of(new AccountSession(false, 1)));
+        String stale = tokenWithVersion(userId, 0);
+
+        for (String path : new String[] { "/api/v1/courses", "/api/v1/courses/java-basics", "/api/v1/categories" }) {
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + stale))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+        }
+    }
+
+    @Test
+    void aGuestOnAPublicCatalogRouteNeverTriggersTheAccountLookup() throws Exception {
+        mvc.perform(get("/api/v1/courses")).andExpect(status().isOk());
+
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void aFailingLookupIsNotTurnedIntoSuccess() {
+        UUID userId = UUID.randomUUID();
+        when(sessions.find(userId)).thenThrow(new IllegalStateException("database down"));
+        String token = tokenWithVersion(userId, 0);
+
+        // The exception propagates out of the filter chain (a 500 in production); the point is that no 200 comes out.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> mvc
+                .perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("database down");
+        verifyNoInteractions(profileService);
+    }
+
+    @Test
+    void platformPermissionAuthoritiesAreGrantedAccordingToTheRbacMatrix() throws Exception {
+        String userToken = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
+        String adminToken = jwtUtils.generateAccessToken(UUID.randomUUID(), "admin@example.com", List.of("ADMIN"), 0);
+
+        mvc.perform(get("/api/v1/instructor/course-create-guard")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/category-guard")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/category-guard")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void corsAllowsConfiguredOriginsAndRejectsUnlistedOnes() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/v1/courses")
+                        .header(HttpHeaders.ORIGIN, "https://app.learnanywhere.test")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://app.learnanywhere.test"));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/v1/courses")
+                        .header(HttpHeaders.ORIGIN, "https://evil.example")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isForbidden());
     }
 }
