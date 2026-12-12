@@ -11,6 +11,7 @@
 | **KI-05** | `Assessment` services lacked Instructor/TA (`canGrade`) RBAC & enrolment check before `startAttempt` | Enforced RBAC (`V8`, `P1`) & `isEnrolled` — E2E `02-authz-negative` (unenrolled `403`, TA `canGrade=false` `403`, TA `canGrade=true` `200 GRADED`) **PASS** |
 | **KI-07** | Public catalog routes returned `401` for Guest | `SecurityConfig` (`P3b`) opened `permitAll()` for `GET /courses`, `GET /courses/{slug}`, `GET /categories` — E2E & NFR **PASS** |
 | **KI-08** | `"Go to Log In"` link pointed to `/auth/signin` | Updated to `/auth/login` in `Register.tsx` — **PASS** |
+| **KI-09** | Horizontal overflow (`101px` on `/` at Mobile `375×812`, `142px` on `/admin` at `200%` font scale) | Resolved in merged Frontend (`f0205bb`: responsive `Navbar`, `AdminHome` flex-col + `min-w-0`) — Playwright `04-a11y-responsive` verified **`0px` overflow** across all 6 routes & viewports (`18` refreshed PNGs) — **PASS** |
 | **KI-10b** | Auth form error messages lacked `role="alert"` | Added `role="alert"` in `LogIn.tsx` & `Register.tsx` — **PASS** |
 | **KI-10d** | `/auth/login` lacked `<main>` landmark (Lighthouse `97/100`) | Wrapped content in `<main>` — Lighthouse Accessibility re-test (`2026-12-12`) scored **`100/100`** (`0` failed audits) |
 | **KI-11a** | Duplicate Flyway migration versions `V3`/`V4` | Renumbered to `V5`/`V6` and aligned `V7`–`V14` (`ddl-auto: none`) — clean DB startup verified |
@@ -23,8 +24,7 @@
 
 | ID | Severity | Owner | Description | Suggested Fix |
 |---|---|---|---|---|
-| **KI-06** | High | Phúc / Nhân / Phú | Frontend currently covers Auth, Home, and basic Admin (`Dashboard`, `UserMgr`, `CourseMgr`); Course Catalog, Course Authoring, Learning Player, Assessment, PWA/IndexedDB queue, and Accessibility Preferences UI are pending integration | Integrate remaining frontend modules to complete full Browser UI acceptance |
-| **KI-09** | Medium | Nhân | Horizontal overflow: `101px` on `/` at Mobile `375×812` (`Navbar.tsx`) and `142px` on `/admin` at `200%` font scale (`AdminHome.tsx`) | `AdminHome`: replace `mx-20` with `px-4 md:mx-20`; `Navbar`: add `flex-wrap` or mobile collapse menu to reach `0px` overflow |
+| **KI-06** | High | Phúc / Nhân / Phú | Core Frontend (Catalog `/courses`, Learning Player `/learn`, Instructor Course Editor, Account/Forgot/Reset Password, and full Admin) is now integrated (`f0205bb`, `2264` modules build PASS); Assessment UI, Offline PWA/IndexedDB queue UI, and Accessibility Preferences UI remain pending integration | Integrate remaining Assessment, PWA/IndexedDB, and Preferences UI to complete full Browser UI acceptance |
 | **KI-10a** | Medium | Phú | DB `font_scale` constraint allows `80..150`; `fontScale=200` returns `400 VALIDATION_ERROR` | Confirm whether `200%` is handled via browser zoom (keep `80..150`) or raise DB `CHECK` constraint to `200` via migration |
 | **KI-10c** | Low | Nhân | Navbar account dropdown does not close on `Escape` key | Add `onKeyDown` handler for `Escape` to close dropdown and return focus to trigger button |
 

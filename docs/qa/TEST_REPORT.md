@@ -2,7 +2,7 @@
 
 ## Changelog
 - **Round 1 (2026-12-05):** Initial integration testing on `feat/docs-qa-testing` (identified `KI-01`–`KI-11`; E2E reached `10/11 PASS` after initial hotfixes, with `1B` failing due to `KI-03`).
-- **Round 2 (2026-12-12):** Re-tested after merging Backend updates (`V7`–`V14`) and `origin/frontend`, fixing `KI-03` (`UserRepository.searchByPattern`), restoring `<Barrier>` in `router.tsx` (`KI-12`), and aligning E2E & `nfr-benchmark.mjs` → **Playwright E2E `11/11 PASS`**, **NFR Benchmark `11/11 PASS` (0 errors)**, **Lighthouse Accessibility `100/100`**, and **Backend tests `582/675 PASS` (`0` Failures/Errors, `93` DB integration tests skipped without `DB_URL`)**.
+- **Round 2 (2026-12-12):** Re-tested after merging full Frontend & Backend (`V7`–`V17`, `origin/feat/fix-backend` `f0205bb`), fixing `AdminConsole` import & `localAttemptId` in `03-offline-sync.spec.ts` → **Frontend build PASS (`2264` modules in `1.44s`)**, **Playwright E2E `11/11 PASS`**, **Responsive & `200%` Zoom `0px` overflow across all tested routes (`KI-09` fixed)**, **NFR Benchmark `11/11 PASS` (0 errors)**, **Lighthouse Accessibility `100/100`**, and **Backend tests `582/675 PASS` (`0` Failures/Errors, `93` DB integration tests skipped without `DB_URL`)**.
 
 ---
 
@@ -11,7 +11,7 @@
 | Layer | Command / Tool | Total | Pass | Fail / Error | Skipped | Notes |
 |---|---|---:|---:|---:|---:|---|
 | Backend Unit & Service Tests | `.\mvnw.cmd test` | 675 | 582 | 0 | 93 | `0` Failures/Errors (`ModularityTests` `KI-04` now PASS); 93 integration tests skipped when `DB_URL` is unset |
-| Frontend Production Build | `cd frontend && npm run build` | 1 | 1 | 0 | 0 | `vite build` succeeds cleanly with zero TypeScript/bundler errors |
+| Frontend Production Build | `cd frontend && npm run build` | 1 | 1 | 0 | 0 | `tsc -b && vite build`: `2264` modules in `1.44s`, zero TypeScript/bundler errors |
 | Playwright E2E + Offline + A11y | `cd frontend && npx playwright test` | 11 | **11** | **0** | 0 | **11/11 PASS** after aligning with `V7`–`V14` contracts, fixing `KI-03`, and restoring `<Barrier>` (`KI-12`) |
 | Chrome Lighthouse (Accessibility) | `npx lighthouse` (`/` & `/auth/login`) | 2 | **2** | **0** | 0 | Both `/` and `/auth/login` scored **`100/100`** (`0` failed audits) after adding `<main>` & `role="alert"` |
 | NFR Benchmark & Rate Limit | `node docs/qa/nfr-benchmark.mjs` | 11 | **11** | **0** | 0 | **10/10 APIs 100% 2xx OK** (`p95 <= 132.14 ms`) + `RateLimitFilter` triggers `429` after 5 req/min/IP |
@@ -31,7 +31,7 @@
 | `03-offline-sync` (1) | Learning Sync (furthest-wins, Lost ACK `DUPLICATE`, `V11` `OPERATION_ID_REUSED`, batch > 100) | **PASS** | `200s < 400s` → `IGNORED`, `570s` & `COMPLETE_LESSON` → `APPLIED`, exact retry → `DUPLICATE`, reused `operationId` with different payload (`590s`) → `REJECTED (OPERATION_ID_REUSED)`, `101` ops → `400 SYNC_BATCH_TOO_LARGE` |
 | `03-offline-sync` (2) | Offline Assessment Guard (`PRACTICE`, `GRADED`, `LOCKED`) & Token Refresh / Logout | **PASS** | Enrolled learner downloads `PRACTICE` (`200`), syncs with `localAttemptId` (`V13`) → `APPLIED`, Lost ACK retry → `DUPLICATE`; `GRADED` download blocked (`403`) and batch sync returns `200` with `results[0].status = REJECTED (OFFLINE_GRADED_SUBMISSION_FORBIDDEN)`; refresh token & logout clear `sessionStorage` and redirect to `/`; `LOCKED` account rejected by `AccountStateFilter` (`V10`) with `401 TOKEN_REVOKED` |
 | `04-a11y-responsive` (1) | Keyboard-only navigation (`Tab` + `Enter`) & semantic audit | **PASS** | Keyboard login & Navbar dropdown via `Enter` work; `<main>`, `<nav>`, and `0` unlabeled buttons on `/user` |
-| `04-a11y-responsive` (2) | Responsive (`1280px`, `768px`, `375px`) & `200%` font scaling | **PASS** (overflow recorded) | See Section 3 & screenshots in `docs/qa/evidence/` |
+| `04-a11y-responsive` (2) | Responsive (`1280px`, `768px`, `375px`) & `200%` font scaling | **PASS** (`0px` overflow) | `0px` horizontal overflow across all 6 routes & viewports (`KI-09` fixed); 18 refreshed PNGs in `docs/qa/evidence/` |
 | `04-a11y-responsive` (3) | Preferences API (`GET`, `PUT` `fontScale=150`/`DARK`/`highContrast`, `reset`) | **PASS** | `200 OK`; `fontScale=200` returns `400` due to DB constraint `80..150` (`KI-10a`) |
 
 ---
@@ -42,12 +42,14 @@ Horizontal overflow measured via `document.documentElement.scrollWidth - window.
 
 | Route | Desktop `1280×720` | Tablet `768×1024` | Mobile `375×812` | `200%` Font (`1280×720`) |
 |---|---:|---:|---:|---:|
-| `/` (`Home`) | `0px` (OK) | `0px` (OK) | **`101px` (Overflow)** | — |
+| `/` (`Home`) | `0px` (OK) | `0px` (OK) | `0px` (OK — fixed `KI-09`) | — |
+| `/courses` (Catalog) | `0px` (OK) | `0px` (OK) | `0px` (OK) | — |
 | `/auth/login` | `0px` (OK) | `0px` (OK) | `0px` (OK) | `0px` (OK) |
 | `/auth/register` | `0px` (OK) | `0px` (OK) | `0px` (OK) | — |
-| `/admin` | — | — | — | **`142px` (Overflow)** |
+| `/auth/forgot-password` | `0px` (OK) | `0px` (OK) | `0px` (OK) | — |
+| `/admin` | — | — | `0px` (OK) | `0px` (OK — fixed `KI-09`) |
 
-Evidence screenshots are stored in `docs/qa/evidence/` (11 Responsive/200% PNGs + 2 Lighthouse reports: `lighthouse-a11y-home.png`, `lighthouse-a11y-login.png`).
+Evidence screenshots are stored in `docs/qa/evidence/` (18 refreshed Responsive/200% PNGs + 2 Lighthouse reports: `lighthouse-a11y-home.png`, `lighthouse-a11y-login.png`).
 
 - **Chrome Lighthouse Accessibility (Re-tested `2026-12-12`):**
   - `/` (`http://localhost:5173/`): **`100 / 100`** (`0` failed audits).
