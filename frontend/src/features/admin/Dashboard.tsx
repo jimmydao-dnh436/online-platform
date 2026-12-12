@@ -1,77 +1,159 @@
-import {
-  Users,
-  BookOpen,
-  GraduationCap,
-  Flag,
-} from "lucide-react";
+import { useState, useEffect } from "react";
+import { apiFetch } from "../../services/api";
+import { Users, UserPlus, CircleCheck, Activity, Percent} from "lucide-react";
+import type { Figures, CourseFigures, DashboardResponse } from "../../services/interfaces";
+
+const gridLayout =
+    "grid grid-cols-[minmax(240px,1fr)_136px_142px_100px_136px_111px_88px_200px] items-center gap-6 px-5";
+
+const columns = [
+    "COURSE",
+    "STATUS",
+    "ENROLMENTS",
+    "ACTIVE",
+    "COMPLETED",
+    "DROPPED",
+    "RATE",
+    "AVG. PROGRESS",
+];
 
 const Dashboard = () => {
-    {/*Mock/Dummy Data*/}
-  const stats = [
-    {
-      label: "Total Users",
-      value: "1,250",
-      icon: Users,
-    },
-    {
-      label: "Total Courses",
-      value: "86",
-      icon: BookOpen,
-    },
-    {
-      label: "Enrollments",
-      value: "3,420",
-      icon: GraduationCap,
-    },
-    {
-      label: "Pending Reports",
-      value: "12",
-      icon: Flag,
-    },
-  ];
+    const [rows, setRows] = useState<CourseFigures[]>([]);
+    const [figures, setFigures] = useState<Figures>();
 
-  return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">Admin &gt; Dashboard</p>
+    const stats = [
+    {
+        title: "Total enrolments",
+        value: figures?.totalEnrolments.toLocaleString() ?? "0",
+        description: "All time",
+        icon: Users,
+    },
+    {
+        title: "New enrolments",
+        value: figures?.newEnrolmentsLast30Days.toLocaleString() ?? "0",
+        description: "Last 30 days",
+        icon: UserPlus,
+    },
+    {
+        title: "Completion",
+        value: figures?.completionsLast30Days.toLocaleString() ?? "0",
+        description: "Last 30 days",
+        icon: CircleCheck,
+    },
+    {
+        title: "Active learners",
+        value: figures?.activeLearnersLast7Days.toLocaleString() ?? "0",
+        description: "Last 7 days",
+        icon: Activity,
+    },
+    {
+        title: "Avg. completion rate",
+        value: `${((figures?.averageCompletionRate ?? 0)* 100).toFixed(0) }%`,
+        description: "Published courses",
+        icon: Percent,
+    },
+    ];
+
+    useEffect(() => {
+        const fetchCourses = async () => {
+            const response = await apiFetch("/admin/dashboard");
+            const data: DashboardResponse = await response.json();
+
+            setRows(data.courses);
+            setFigures(data.figures);
+        };
+
+        fetchCourses();
+    }, []);
+
+    return (
+          <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">
+        Admin &gt; Dashboard
+      </p>
+
       <div>
         <h1 className="text-3xl font-bold">Dashboard</h1>
         <p className="text-muted-foreground mt-1">
           Overview of your learning platform.
         </p>
       </div>
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {stats.map(({ label, value, icon: Icon }) => (
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+        {stats.map(({ title, value, description, icon: Icon }) => (
           <div
-            key={label}
-            className="bg-white border border-gray-200 rounded-xl p-5"
+            key={title}
+            className="flex flex-col items-start gap-2.5 flex-1 p-4 rounded-xl border border-slate-200 bg-white"
           >
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {label}
-              </p>
+            <Icon
+              size={22}
+              className="text-muted-foreground"
+            />
 
-              <Icon size={20} className="text-muted-foreground" />
-            </div>
-
-            <p className="text-2xl font-bold mt-3">
+            <p className="text-2xl font-bold">
               {value}
+            </p>
+
+            <h2 className="text-lg font-semibold">
+              {title}
+            </h2>
+
+            <p className="text-sm text-muted-foreground">
+              {description}
             </p>
           </div>
         ))}
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-5">
-        <h2 className="font-semibold text-lg">
-          Recent Activities
-        </h2>
+      <div className="flex flex-col items-start self-stretch min-w-0 rounded-xl border border-slate-200 bg-white">
 
-        <p className="text-sm text-muted-foreground mt-2">
-          Recent platform activities will appear here.
-        </p>
+        <div className="flex flex-col items-start gap-1 self-stretch px-4 sm:px-6 pt-4 sm:pt-5 pb-4">
+          <h2 className="font-semibold text-lg sm:text-xl">
+            By course
+          </h2>
+
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            Sorted by enrolments. Completion rate = completed ÷ all enrolments of the course.
+          </p>
+        </div>
+
+        <div className="w-full min-w-0 overflow-x-auto">
+          <div className="min-w-225">
+
+            {/* Table header */}
+            <div className={`${gridLayout} h-15 border-y border-slate-200 bg-slate-100`}>
+
+              {columns.map((column) => (
+                <div
+                  key={column}
+                  className="min-w-0 text-[14px] font-semibold tracking-[0.3px] text-slate-500 whitespace-nowrap"
+                >
+                  {column}
+                </div>
+              ))}
+
+            </div>
+            <div>
+                {rows.map(row => (
+                    <div
+                        key={row.courseId} className={`${gridLayout} h-15 border-b border-slate-200`}>
+                        <div>{row.title}</div>
+                        <div>{row.status}</div>
+                        <div>{row.enrolments}</div>
+                        <div>{row.active}</div>
+                        <div>{row.completed}</div>
+                        <div>{row.dropped}</div>
+                        <div>{Math.trunc(100*row.completionRate)}%</div>
+                        <div>{Math.trunc(row.averageProgressPercent)}%</div>
+                    </div>
+                ))}
+            </div>
+          </div>
+        </div>
       </div>
-
     </div>
-  );
+
+    );
 };
 
 export default Dashboard;

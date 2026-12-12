@@ -1,6 +1,6 @@
 import { Outlet } from "react-router-dom";
 import Navbar from "../../components/Navbar";
-import AdminConsole from "./AdminConsole";
+import AdminConsole from "./components/AdminConsole";
 import Footer from "../../components/Footer";
 
 const AdminHome = () => {
