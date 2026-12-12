@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-12-12T09:17:43.714Z",
+  "measuredAt": "2026-12-12T16:36:40.704Z",
   "environment": "localhost Windows + Docker PostgreSQL 17.12 + Spring Boot 4.1.2 (Java 27)",
   "latencyBenchmarks": [
     {
@@ -7,117 +7,117 @@
       "samples": 4,
       "ok": 4,
       "non2xx": 0,
-      "minMs": 79.23,
-      "avgMs": 93.06,
-      "p50Ms": 80.33,
-      "p95Ms": 132.14,
-      "maxMs": 132.14
+      "minMs": 147.99,
+      "avgMs": 290.93,
+      "p50Ms": 148.36,
+      "p95Ms": 701.88,
+      "maxMs": 701.88
     },
     {
       "endpoint": "GET /api/v1/auth/me",
       "samples": 30,
       "ok": 30,
       "non2xx": 0,
-      "minMs": 5.41,
-      "avgMs": 8.59,
-      "p50Ms": 7.24,
-      "p95Ms": 16.86,
-      "maxMs": 19.73
+      "minMs": 11.83,
+      "avgMs": 14.91,
+      "p50Ms": 14.91,
+      "p95Ms": 17.25,
+      "maxMs": 18.74
     },
     {
       "endpoint": "GET /api/v1/me/preferences",
       "samples": 30,
       "ok": 30,
       "non2xx": 0,
-      "minMs": 6.47,
-      "avgMs": 11.41,
-      "p50Ms": 9.7,
-      "p95Ms": 20.06,
-      "maxMs": 26.88
+      "minMs": 10.91,
+      "avgMs": 14.29,
+      "p50Ms": 13.69,
+      "p95Ms": 19.57,
+      "maxMs": 21.66
     },
     {
       "endpoint": "PUT /api/v1/me/preferences",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 8.78,
-      "avgMs": 14.29,
-      "p50Ms": 11.01,
-      "p95Ms": 26.88,
-      "maxMs": 39.52
+      "minMs": 10.46,
+      "avgMs": 23.48,
+      "p50Ms": 20.44,
+      "p95Ms": 29.66,
+      "maxMs": 91.55
     },
     {
       "endpoint": "GET /api/v1/categories",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 6.3,
-      "avgMs": 8.44,
-      "p50Ms": 7.96,
-      "p95Ms": 11.92,
-      "maxMs": 12.03
+      "minMs": 11.07,
+      "avgMs": 14.24,
+      "p50Ms": 13.66,
+      "p95Ms": 17.65,
+      "maxMs": 25.97
     },
     {
       "endpoint": "GET /api/v1/admin/dashboard",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 54.63,
-      "avgMs": 75.22,
-      "p50Ms": 66.91,
-      "p95Ms": 102.4,
-      "maxMs": 161.8
+      "minMs": 34.93,
+      "avgMs": 48.86,
+      "p50Ms": 42.98,
+      "p95Ms": 104.38,
+      "maxMs": 113.5
     },
     {
       "endpoint": "GET /api/v1/admin/users?q=quynhan&status=ACTIVE",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 6.56,
-      "avgMs": 7.5,
-      "p50Ms": 7.28,
-      "p95Ms": 8.36,
-      "maxMs": 8.46
+      "minMs": 12.28,
+      "avgMs": 17.47,
+      "p50Ms": 14.25,
+      "p95Ms": 22.78,
+      "maxMs": 63
     },
     {
       "endpoint": "GET /api/v1/offline/practice-packages/{id}",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 10.51,
-      "avgMs": 13.63,
-      "p50Ms": 12.21,
-      "p95Ms": 21.32,
-      "maxMs": 22.2
+      "minMs": 16.39,
+      "avgMs": 21.94,
+      "p50Ms": 20.25,
+      "p95Ms": 28.46,
+      "maxMs": 42.6
     },
     {
       "endpoint": "POST /api/v1/offline/sync (practice attempt)",
       "samples": 15,
       "ok": 15,
       "non2xx": 0,
-      "minMs": 14.32,
-      "avgMs": 26.96,
-      "p50Ms": 22.98,
-      "p95Ms": 60.9,
-      "maxMs": 60.9
+      "minMs": 22.93,
+      "avgMs": 54.74,
+      "p50Ms": 30.17,
+      "p95Ms": 191.67,
+      "maxMs": 191.67
     },
     {
       "endpoint": "GET /api/v1/courses (public catalog)",
       "samples": 20,
       "ok": 20,
       "non2xx": 0,
-      "minMs": 4.72,
-      "avgMs": 6.81,
-      "p50Ms": 6.5,
-      "p95Ms": 7.86,
-      "maxMs": 10.87
+      "minMs": 10.95,
+      "avgMs": 16.32,
+      "p50Ms": 13.61,
+      "p95Ms": 25.11,
+      "maxMs": 30.95
     }
   ],
   "rateLimitBurstCheck": {
     "statuses": [
       401,
-      429,
-      429,
+      401,
+      401,
       429,
       429,
       429

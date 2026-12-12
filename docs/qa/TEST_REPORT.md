@@ -14,8 +14,29 @@ Run on the local machine against a throwaway PostgreSQL 17 database, on the work
 | `playwright.ui.config.ts` (`04-assessment-ui.spec.ts`, mocked API) | **3 passed** | Online assessment attempt and result, offline practice with reconnect sync, display settings. A first run failed because the offline practice route chunk was not preloaded; a one-line preload fix was applied and the test passed. |
 | `playwright.pwa.config.ts` (`05-pwa-shell.spec.ts`, production build) | **1 passed** | The installed shell opens after network loss. |
 | `frontend` eslint, `tsc -b`, `vite build` | Clean | Static checks and production bundle build. |
+| `node docs/qa/nfr-benchmark.mjs` against rebuilt `V1`–`V22` backend (`2026-12-12T16:36Z`) | **10/10 APIs 100% 2xx OK** + Rate Limit `429` triggered | Verifies API latency (`p50 <= 42.98 ms` for all non-BCrypt endpoints) and brute-force rate limiting (`[401, 401, 401, 429, 429, 429]`) on the final `V22` schema. See table below & `docs/qa/nfr-results.json`. |
+| Chrome Lighthouse Accessibility (`/` & `/auth/login`, `2026-12-12`) | **`100/100`** on both `/` and `/auth/login` (`0` failed audits) | Confirms WCAG landmark/label/alert fixes on core entry pages. |
 
-Not rerun in this review: Lighthouse, the NFR benchmark and screenshots. They remain historical evidence. Items on the manual browser check of the new assessment, grading and instructor editor pages were not performed.
+### NFR Latency & Rate-Limit Benchmark (`docs/qa/nfr-results.json`, `2026-12-12T16:36Z`)
+
+Measured on `localhost` (`Windows + Docker PostgreSQL 17.12 + Spring Boot 4.1.2 / Java 27`, Flyway `V1`–`V22`, merged commit `776b589`):
+
+| Endpoint | Samples | OK | Errors | Min (ms) | Avg (ms) | p50 (ms) | p95 (ms) | Max (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `POST /api/v1/auth/login` (BCrypt + JWT, incl. cold start) | 4 | 4 | 0 | 147.99 | 290.93 | 148.36 | 701.88 | 701.88 |
+| `GET /api/v1/auth/me` | 30 | 30 | 0 | 11.83 | 14.91 | 14.91 | 17.25 | 18.74 |
+| `GET /api/v1/me/preferences` | 30 | 30 | 0 | 10.91 | 14.29 | 13.69 | 19.57 | 21.66 |
+| `PUT /api/v1/me/preferences` | 20 | 20 | 0 | 10.46 | 23.48 | 20.44 | 29.66 | 91.55 |
+| `GET /api/v1/categories` | 20 | 20 | 0 | 11.07 | 14.24 | 13.66 | 17.65 | 25.97 |
+| `GET /api/v1/admin/dashboard` | 20 | 20 | 0 | 34.93 | 48.86 | 42.98 | 104.38 | 113.50 |
+| `GET /api/v1/admin/users?q=quynhan&status=ACTIVE` | 20 | 20 | 0 | 12.28 | 17.47 | 14.25 | 22.78 | 63.00 |
+| `GET /api/v1/offline/practice-packages/{id}` | 20 | 20 | 0 | 16.39 | 21.94 | 20.25 | 28.46 | 42.60 |
+| `POST /api/v1/offline/sync` (practice attempt) | 15 | 15 | 0 | 22.93 | 54.74 | 30.17 | 191.67 | 191.67 |
+| `GET /api/v1/courses` (public catalog) | 20 | 20 | 0 | 10.95 | 16.32 | 13.61 | 25.11 | 30.95 |
+
+- **Rate Limit Burst Check (`RateLimitFilter` / `KeyedRateLimiter`):** 6 consecutive invalid `POST /api/v1/auth/login` requests returned `[401, 401, 401, 429, 429, 429]` (`triggered429: true`).
+
+Items not manually verified in a live browser yet: full manual walkthrough of the new assessment, grading, and instructor editor pages on a deployed production URL.
 
 ## Checks performed in this review
 
