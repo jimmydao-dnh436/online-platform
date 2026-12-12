@@ -1,4 +1,20 @@
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../services/api";
+import type { PageResponse, ContentReportView } from "../../services/interfaces";
+
 const ReportMgr = () => {
+    const [reports, setReports] = useState();
+    useEffect(()  => {
+        const fetchReports = async () => {
+            const response = await apiFetch("/admin/reports");
+            const data : PageResponse<ContentReportView> = await response.json();
+
+            console.log(data.content);
+        }
+
+        fetchReports();
+    }, [])
+
     return (
         <div className="space-y-6">
             <p className="text-sm text-muted-foreground"> Admin &gt; Reports </p>

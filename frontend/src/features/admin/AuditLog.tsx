@@ -1,3 +1,6 @@
+import { useState, useEffect } from "react";
+import { apiFetch } from "../../services/api";
+
 const AuditLog = () => {
     return (
         <div className="space-y-6">

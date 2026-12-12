@@ -17,10 +17,10 @@ const router = createBrowserRouter(
       <Route path="/" element={<Home/>} />
       <Route path="/auth/login" element={<LogIn/>}/>
       <Route path="auth/register" element={<Register/>}/>
-      <Route element={<Barrier requiredRole='USER'/>}>
+      {/*<Route element={<Barrier requiredRole='USER'/>}>*/}
         <Route path="/user" element={<UserHome/>}/>
-      </Route>
-      <Route element={<Barrier requiredRole='ADMIN'/>}>
+      {/*</Route>*/}
+      {/*<Route element={<Barrier requiredRole='ADMIN'/>}>*/}
         <Route path="/admin" element={<AdminHome/>}>
           <Route index element={<Dashboard />} />
           <Route path="users" element={<UserMgr />} />
@@ -28,7 +28,7 @@ const router = createBrowserRouter(
           <Route path="reports" element={<ReportMgr />} />
           <Route path="audit-log" element={<AuditLog />} />
         </Route>
-      </Route>
+      {/*</Route>*/}
     </>
   )
 )
