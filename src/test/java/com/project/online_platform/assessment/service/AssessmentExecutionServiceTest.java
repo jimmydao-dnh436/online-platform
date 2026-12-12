@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -106,7 +108,7 @@ class AssessmentExecutionServiceTest {
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(attempts.findFirstByAssessmentIdAndStudentIdAndStatusOrderByStartedAtDesc(
                 assessmentId, studentId, AttemptStatus.IN_PROGRESS)).thenReturn(Optional.empty());
-        when(attempts.countByAssessmentIdAndStudentId(assessmentId, studentId)).thenReturn(0L);
+        when(attempts.countByAssessmentIdAndStudentIdAndOfflineSyncFalse(assessmentId, studentId)).thenReturn(0L);
         when(attempts.save(any())).thenAnswer(inv -> {
             AssessmentAttemptEntity a = inv.getArgument(0);
             a.setId(UUID.randomUUID());
@@ -141,7 +143,7 @@ class AssessmentExecutionServiceTest {
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(attempts.findFirstByAssessmentIdAndStudentIdAndStatusOrderByStartedAtDesc(
                 assessmentId, studentId, AttemptStatus.IN_PROGRESS)).thenReturn(Optional.empty());
-        when(attempts.countByAssessmentIdAndStudentId(assessmentId, studentId)).thenReturn(1L);
+        when(attempts.countByAssessmentIdAndStudentIdAndOfflineSyncFalse(assessmentId, studentId)).thenReturn(1L);
 
         assertThatThrownBy(() -> service.startAttempt(assessmentId, studentId))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
@@ -172,8 +174,9 @@ class AssessmentExecutionServiceTest {
         attempt.setStatus(AttemptStatus.IN_PROGRESS);
         attempt.setDeadlineAt(NOW.minusSeconds(1));
 
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
         when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
-        when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
+        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.submitAttempt(attemptId, studentId, new SubmitAttemptRequest(List.of())))
@@ -198,8 +201,9 @@ class AssessmentExecutionServiceTest {
         AssessmentQuestionEntity q1 = mcqQuestion(q1Id, "Tomcat", new BigDecimal("5.00"));
         AssessmentQuestionEntity q2 = essayQuestion(q2Id, new BigDecimal("5.00"));
 
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
         when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
-        when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
+        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q1, q2));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of());
 
@@ -216,6 +220,54 @@ class AssessmentExecutionServiceTest {
     }
 
     @Test
+    void submitAttemptIsRefusedOnceGradesArePublishedAndScoresNothing() {
+        UUID attemptId = UUID.randomUUID();
+        gradedExam.setGradesPublished(true);
+        AssessmentAttemptEntity attempt = new AssessmentAttemptEntity();
+        attempt.setId(attemptId);
+        attempt.setAssessmentId(assessmentId);
+        attempt.setStudentId(studentId);
+        attempt.setStatus(AttemptStatus.IN_PROGRESS);
+
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
+        when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.submitAttempt(attemptId, studentId, new SubmitAttemptRequest(List.of())))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getCode()).isEqualTo("GRADES_ALREADY_PUBLISHED");
+                });
+        verify(answers, never()).save(any());
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.IN_PROGRESS);
+    }
+
+    @Test
+    void resultOfAnInProgressAttemptHidesTheKeyEvenWhenGradesArePublished() {
+        UUID attemptId = UUID.randomUUID();
+        gradedExam.setGradesPublished(true);
+        AssessmentAttemptEntity attempt = new AssessmentAttemptEntity();
+        attempt.setId(attemptId);
+        attempt.setAssessmentId(assessmentId);
+        attempt.setStudentId(studentId);
+        attempt.setStatus(AttemptStatus.IN_PROGRESS);
+        AssessmentQuestionEntity q = mcqQuestion(UUID.randomUUID(), "Tomcat", new BigDecimal("10.00"));
+        q.setExplanation("because");
+
+        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
+        when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q));
+        when(answers.findByAttemptId(attemptId)).thenReturn(List.of());
+
+        AttemptResultResponse result = service.getAttemptResult(attemptId, studentId);
+
+        assertThat(result.gradesPublished()).isFalse();
+        assertThat(result.details().get(0).correctAnswer()).isNull();
+        assertThat(result.details().get(0).explanation()).isNull();
+    }
+
+    @Test
     void studentCannotGradeOwnAttemptOrPublishGrades() {
         UUID attemptId = UUID.randomUUID();
         UUID q2Id = UUID.randomUUID();
@@ -226,7 +278,7 @@ class AssessmentExecutionServiceTest {
         attempt.setStudentId(studentId);
         attempt.setStatus(AttemptStatus.SUBMITTED);
 
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
 
@@ -236,6 +288,8 @@ class AssessmentExecutionServiceTest {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(e.getCode()).isEqualTo("ASSESSMENT_FORBIDDEN");
                 });
+        // Refused on permission alone: the attempt row lock was never requested.
+        verify(attempts, never()).findByIdForGrading(attemptId);
 
         assertThatThrownBy(() -> service.publishGrades(assessmentId, studentId))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
@@ -263,7 +317,8 @@ class AssessmentExecutionServiceTest {
         ans2.setEarnedPoints(null);
 
         when(courseApi.courseRolesOf(courseId, taId)).thenReturn(CourseRoles.instructor(true));
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(attempts.findByIdForGrading(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2));
@@ -303,7 +358,8 @@ class AssessmentExecutionServiceTest {
         ans3.setQuestionId(q3Id);
         ans3.setEarnedPoints(null);
 
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(attempts.findByIdForGrading(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2, q3));
@@ -349,6 +405,9 @@ class AssessmentExecutionServiceTest {
         ans2.setAnswerText("My essay");
         ans2.setEarnedPoints(null);
 
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(attempts.findByIdForGrading(attemptId)).thenReturn(Optional.of(attempt));
+        // The student's own read of the result goes through the plain lookup.
         when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
@@ -384,7 +443,8 @@ class AssessmentExecutionServiceTest {
 
         AssessmentQuestionEntity q2 = essayQuestion(q2Id, new BigDecimal("5.00"));
 
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(attempts.findByIdForGrading(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2));
 
@@ -415,5 +475,22 @@ class AssessmentExecutionServiceTest {
         q.setContent("Question 2");
         q.setPoints(points);
         return q;
+    }
+
+    @Test
+    void gradeEssayReportsAConcurrentGraderAsConcurrentUpdateInsteadOfAnUnmappedLockError() {
+        UUID attemptId = UUID.randomUUID();
+        // The attempt row is locked without waiting; when another grader holds it the database refuses at once.
+        when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
+        when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
+        when(attempts.findByIdForGrading(attemptId))
+                .thenThrow(new org.springframework.dao.CannotAcquireLockException("row is locked"));
+
+        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+                new GradeEssayRequest.QuestionGrade(UUID.randomUUID(), BigDecimal.ONE, null)))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getCode()).isEqualTo("CONCURRENT_UPDATE");
+                });
     }
 }

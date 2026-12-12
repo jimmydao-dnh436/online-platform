@@ -2,6 +2,7 @@ package com.project.online_platform.course.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -160,6 +161,28 @@ class CategoryServiceTest {
 
         assertEquals("data-science-2", response.slug());
         assertEquals(admin, response.createdBy());
+    }
+
+    @Test
+    void createCategoryWithoutADescriptionStoresNullInsteadOfFailing() {
+        // The request only declares @Size on the description, so omitting it is valid input and must not be a 500.
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CategoryResponse response = service.createCategory(UUID.randomUUID(),
+                new CreateCategoryRequest("Data Science", null, CategoryStatus.PUBLIC));
+
+        assertNull(response.description());
+    }
+
+    @Test
+    void createCategoryTrimsAPresentDescriptionAndKeepsABlankOneAsAnEmptyString() {
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Unchanged behaviour: a present description is trimmed, so a blank one is stored as "".
+        assertEquals("notes", service.createCategory(UUID.randomUUID(),
+                new CreateCategoryRequest("Data Science", "  notes  ", CategoryStatus.PUBLIC)).description());
+        assertEquals("", service.createCategory(UUID.randomUUID(),
+                new CreateCategoryRequest("Data Science", "   ", CategoryStatus.PUBLIC)).description());
     }
 
     @Test

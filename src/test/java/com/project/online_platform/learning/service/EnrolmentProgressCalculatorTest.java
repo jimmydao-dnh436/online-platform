@@ -16,7 +16,7 @@ class EnrolmentProgressCalculatorTest {
 
     private UUID enrol() {
         LearningSettings settings = new LearningSettings(false, 90);
-        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
+        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings, s.policy);
         new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock).enrol(s.learner,
                 false, s.course);
         return s.enrolmentRows.get(0).getId();

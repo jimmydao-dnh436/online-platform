@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -204,9 +205,20 @@ class DiscussionServiceTest {
     @Test
     void discussionAccessErrorsAreReturned() {
         doThrow(InteractionErrors.discussionForbidden()).when(access)
-                .requireParticipant(learner, false, courseId);
+                .requireWritableParticipant(learner, false, courseId);
 
         assertCode("DISCUSSION_FORBIDDEN",
                 () -> service.post(learner, false, lessonId, new CreateCommentRequest("hi", null)));
+    }
+
+    @Test
+    void nothingCanBePostedInAHiddenCourseSoPostingFollowsTheSameRuleAsEditing() {
+        doThrow(InteractionErrors.courseHidden()).when(access).requireWritableParticipant(learner, false, courseId);
+
+        assertCode("COURSE_HIDDEN",
+                () -> service.post(learner, false, lessonId, new CreateCommentRequest("hi", null)));
+
+        verify(comments, never()).save(any());
+        verifyNoInteractions(notifications);
     }
 }

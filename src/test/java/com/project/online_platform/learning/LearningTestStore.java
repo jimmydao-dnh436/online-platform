@@ -28,10 +28,13 @@ import com.project.online_platform.learning.repository.EnrolmentRepository;
 import com.project.online_platform.learning.repository.LessonProgressRepository;
 import com.project.online_platform.learning.repository.SyncOperationRepository;
 import com.project.online_platform.learning.service.EnrolmentProgressCalculator;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 
 /**
  * Test data and in-memory repositories (Mockito mocks backed by lists).
- * Course: published, owned by OWNER, chapter 1 = video L1 (600 s) + text L2, chapter 2 = document L3 + text L4.
+ * Course: published, owned by OWNER with ASSISTANT as its teaching assistant, chapter 1 = video L1 (600 s) + text L2, chapter 2 = document L3 + text L4.
  */
 public final class LearningTestStore {
 
@@ -41,6 +44,7 @@ public final class LearningTestStore {
     public final UUID course = UUID.randomUUID();
     public final UUID draftCourse = UUID.randomUUID();
     public final UUID owner = UUID.randomUUID();
+    public final UUID assistant = UUID.randomUUID();
     public final UUID learner = UUID.randomUUID();
     public final UUID chapter1 = UUID.randomUUID();
     public final UUID chapter2 = UUID.randomUUID();
@@ -65,6 +69,8 @@ public final class LearningTestStore {
     public final CourseApi courseApi = mock(CourseApi.class);
     public final EnrolmentProgressCalculator calculator = new EnrolmentProgressCalculator(progress, courseApi);
     public final ApplicationEventPublisher publisher = events::add;
+    /** The default permission matrix (V8 plus V16), so services under test decide exactly as in production. */
+    public final AccessPolicy policy = RbacTestPolicies.seededPolicy();
 
     public LearningTestStore() {
         when(enrolments.findByUserIdAndCourseId(any(), any())).thenAnswer(inv -> enrolmentRows.stream()
@@ -90,11 +96,10 @@ public final class LearningTestStore {
         });
         when(syncOperations.findById(any()))
                 .thenAnswer(inv -> Optional.ofNullable(syncRows.get(inv.<SyncOperationKey>getArgument(0))));
-        when(syncOperations.save(any())).thenAnswer(inv -> {
-            SyncOperationEntity s = inv.getArgument(0);
-            syncRows.put(s.getId(), s);
-            return s;
-        });
+        // The production executor stores receipts with saveAndFlush (the flush makes a conflict surface inside its
+        // transaction); both entry points write the same in-memory row.
+        when(syncOperations.save(any())).thenAnswer(inv -> storeReceipt(inv.getArgument(0)));
+        when(syncOperations.saveAndFlush(any())).thenAnswer(inv -> storeReceipt(inv.getArgument(0)));
 
         when(courseApi.findCourse(any())).thenAnswer(inv -> {
             UUID id = inv.getArgument(0);
@@ -108,6 +113,16 @@ public final class LearningTestStore {
         });
         when(courseApi.findOrderedLessons(any())).thenReturn(lessons);
         when(courseApi.isCourseTeamMember(any(), any())).thenAnswer(inv -> owner.equals(inv.getArgument(1)));
+        // A Mockito mock does not run the interface's default method, so the roles are stubbed explicitly.
+        when(courseApi.courseRolesOf(any(), any())).thenAnswer(inv -> {
+            if (!course.equals(inv.getArgument(0))) {
+                return CourseRoles.NONE;
+            }
+            if (owner.equals(inv.getArgument(1))) {
+                return CourseRoles.courseAdmin();
+            }
+            return assistant.equals(inv.getArgument(1)) ? CourseRoles.instructor(false) : CourseRoles.NONE;
+        });
         when(courseApi.findCourses(any())).thenAnswer(inv -> {
             Map<UUID, CourseRef> r = new HashMap<>();
             for (Object id : inv.<Collection<?>>getArgument(0)) {
@@ -121,6 +136,11 @@ public final class LearningTestStore {
             lessons.stream().filter(l -> ids.contains(l.lessonId())).forEach(l -> r.put(l.lessonId(), l));
             return r;
         });
+    }
+
+    private SyncOperationEntity storeReceipt(SyncOperationEntity receipt) {
+        syncRows.put(receipt.getId(), receipt);
+        return receipt;
     }
 
     private EnrolmentEntity addEnrolment(EnrolmentEntity e) {

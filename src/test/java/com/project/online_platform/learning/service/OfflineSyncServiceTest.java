@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -51,11 +52,17 @@ class OfflineSyncServiceTest {
     @BeforeEach
     void setUp() {
         LearningSettings settings = new LearningSettings(true, 90); // strict order makes the ordering visible
-        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
+        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings, s.policy);
         enrolmentService = new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock);
         enrolmentService.enrol(s.learner, false, s.course);
         study = new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
-        sync = new OfflineSyncService(study, s.syncOperations, s.clock);
+        sync = syncServiceOver(study);
+    }
+
+    /** The service as the application wires it: the executor applies and stores receipts through the same StudyService. */
+    private OfflineSyncService syncServiceOver(StudyService studyService) {
+        return new OfflineSyncService(studyService, s.syncOperations,
+                new SyncOperationExecutor(studyService, s.syncOperations, s.clock));
     }
 
     private SyncOperation position(UUID id, UUID lesson, Integer sec, Integer pct, Instant at) {
@@ -391,7 +398,7 @@ class OfflineSyncServiceTest {
         StudyService racing = spy(study);
         doThrow(new OptimisticLockingFailureException("another writer won")).doCallRealMethod().when(racing)
                 .savePosition(any(), any(), any(), any(), any());
-        OfflineSyncService racingSync = new OfflineSyncService(racing, s.syncOperations, s.clock);
+        OfflineSyncService racingSync = syncServiceOver(racing);
         UUID id = UUID.randomUUID();
         SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
 
@@ -408,7 +415,7 @@ class OfflineSyncServiceTest {
         StudyService racing = spy(study);
         doThrow(new OptimisticLockingFailureException("another writer won")).doCallRealMethod().when(racing)
                 .savePosition(any(), any(), any(), any(), any());
-        OfflineSyncService racingSync = new OfflineSyncService(racing, s.syncOperations, s.clock);
+        OfflineSyncService racingSync = syncServiceOver(racing);
         UUID id = UUID.randomUUID();
         SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(20));
 
@@ -468,7 +475,7 @@ class OfflineSyncServiceTest {
         doAnswer(inv -> {
             s.syncRows.put(winner.getId(), winner);
             throw new DataIntegrityViolationException("duplicate key value violates sync_operations_pkey");
-        }).when(s.syncOperations).save(any());
+        }).when(s.syncOperations).saveAndFlush(any());
     }
 
     @Test
@@ -499,12 +506,113 @@ class OfflineSyncServiceTest {
     @Test
     void ifTheWinnersReceiptCannotBeReadBackTheOperationIsRetryable() {
         UUID id = UUID.randomUUID();
-        doThrow(new DataIntegrityViolationException("duplicate key")).when(s.syncOperations).save(any());
+        doThrow(new DataIntegrityViolationException("duplicate key")).when(s.syncOperations).saveAndFlush(any());
 
         Result res = only(s.learner, position(id, s.l1Video, 100, null, NOW.minusSeconds(20)));
 
         assertEquals(Status.REJECTED, res.status());
         assertEquals("CONCURRENT_UPDATE", res.code());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
+    }
+
+    // ------------------------------------------------------------------ OFF-02: apply and receipt in one transaction
+
+    /** The service over a spied executor, to see which of its two transactional entry points each outcome uses. */
+    private record Spied(OfflineSyncService service, SyncOperationExecutor executor) {
+    }
+
+    private Spied spiedExecutorOver(StudyService studyService) {
+        SyncOperationExecutor executor = spy(new SyncOperationExecutor(studyService, s.syncOperations, s.clock));
+        return new Spied(new OfflineSyncService(studyService, s.syncOperations, executor), executor);
+    }
+
+    @Test
+    void aBusinessRuleFailureStoresItsRejectionThroughTheSeparateRejectionTransaction() {
+        Spied spied = spiedExecutorOver(study);
+        UUID id = UUID.randomUUID();
+        SyncOperation locked = complete(id, s.l4Text, NOW.minusSeconds(30));
+
+        Result res = spied.service().sync(s.learner, List.of(locked)).results().get(0);
+
+        assertEquals(Status.REJECTED, res.status());
+        assertEquals("LESSON_LOCKED", res.code());
+        // The apply-and-record call failed as a whole, then exactly one rejection was stored by the other entry point.
+        verify(spied.executor()).applyAndRecord(eq(s.learner), eq(locked), eq(SyncOperationType.COMPLETE_LESSON),
+                eq(digestOf(locked)));
+        verify(spied.executor()).recordRejection(s.learner, locked, SyncOperationType.COMPLETE_LESSON, digestOf(locked),
+                "LESSON_LOCKED");
+        verify(s.syncOperations, times(1)).saveAndFlush(any()); // the rejection receipt only
+        assertEquals("REJECTED", s.syncRows.get(keyOf(s.learner, id)).getResult());
+        assertEquals("LESSON_LOCKED", s.syncRows.get(keyOf(s.learner, id)).getCode());
+        verify(s.progress, never()).save(any());
+    }
+
+    @Test
+    void aSuccessfulOperationNeverUsesTheRejectionTransaction() {
+        Spied spied = spiedExecutorOver(study);
+
+        Result res = spied.service().sync(s.learner,
+                List.of(position(UUID.randomUUID(), s.l1Video, 100, null, NOW.minusSeconds(10)))).results().get(0);
+
+        assertEquals(Status.APPLIED, res.status());
+        verify(spied.executor(), never()).recordRejection(any(), any(), any(), any(), any());
+        verify(s.syncOperations, times(1)).saveAndFlush(any());
+    }
+
+    @Test
+    void aConcurrentUpdateStoresNoReceiptAtAllNotEvenARejection() {
+        StudyService racing = spy(study);
+        doThrow(new OptimisticLockingFailureException("another writer won")).when(racing)
+                .savePosition(any(), any(), any(), any(), any());
+        Spied spied = spiedExecutorOver(racing);
+        UUID id = UUID.randomUUID();
+
+        Result res = spied.service().sync(s.learner,
+                List.of(position(id, s.l1Video, 100, null, NOW.minusSeconds(10)))).results().get(0);
+
+        assertEquals(Status.REJECTED, res.status());
+        assertEquals("CONCURRENT_UPDATE", res.code());
+        verify(spied.executor(), never()).recordRejection(any(), any(), any(), any(), any());
+        verify(s.syncOperations, never()).saveAndFlush(any());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void aConstraintFailureWhileApplyingWithNoReceiptBehindItIsRetryableAndStoresNothing() {
+        StudyService racing = spy(study);
+        doThrow(new DataIntegrityViolationException("uq_lesson_progress")).when(racing)
+                .savePosition(any(), any(), any(), any(), any());
+        Spied spied = spiedExecutorOver(racing);
+        UUID id = UUID.randomUUID();
+
+        Result res = spied.service().sync(s.learner,
+                List.of(position(id, s.l1Video, 100, null, NOW.minusSeconds(10)))).results().get(0);
+
+        assertEquals("CONCURRENT_UPDATE", res.code());
+        verify(spied.executor(), never()).recordRejection(any(), any(), any(), any(), any());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void losingTheRaceToStoreARejectionAnswersFromTheWinnersReceipt() {
+        UUID id = UUID.randomUUID();
+        SyncOperation locked = complete(id, s.l4Text, NOW.minusSeconds(30));
+        SyncOperationEntity winner = receiptWith(s.learner, locked, "REJECTED", "LESSON_LOCKED", digestOf(locked));
+        loseTheRaceTo(winner);
+
+        Result res = only(s.learner, locked);
+
+        assertDuplicateOf(Status.REJECTED, "LESSON_LOCKED", res); // the winner's receipt, not a second rejection
+        assertSame(winner, s.syncRows.get(keyOf(s.learner, id)));
+    }
+
+    @Test
+    void aFailureOtherThanTheKnownOnesEscapesInsteadOfBeingAnsweredAsAResult() {
+        doThrow(new IllegalStateException("database went away")).when(s.syncOperations).saveAndFlush(any());
+        UUID id = UUID.randomUUID();
+
+        assertThrows(IllegalStateException.class,
+                () -> sync.sync(s.learner, List.of(position(id, s.l1Video, 100, null, NOW.minusSeconds(10)))));
         assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
     }
 }

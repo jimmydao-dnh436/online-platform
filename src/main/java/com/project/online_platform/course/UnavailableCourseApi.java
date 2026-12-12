@@ -65,7 +65,7 @@ class UnavailableCourseApi implements CourseApi {
     }
 
     @Override
-    public CourseRef changeVisibilityByAdmin(UUID courseId, String newVisibility) {
+    public VisibilityChange changeVisibilityByAdmin(UUID courseId, String newVisibility) {
         throw notReady();
     }
 

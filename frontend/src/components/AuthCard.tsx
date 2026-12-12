@@ -12,7 +12,7 @@ const AuthCard = ({
   children
 }: AuthCardProps) => {
   return (
-    <div className="w-full max-w-md p-8 bg-white rounded-xl shadow-lg">
+    <div className="w-full max-w-md p-6 sm:p-8 bg-white rounded-xl shadow-lg">
         <Logo/>
         <h1 className="text-2xl font-bold">{title}</h1>
 

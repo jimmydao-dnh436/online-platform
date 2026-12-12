@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -129,6 +130,73 @@ class AssessmentAuthoringServiceTest {
 
         assertThat(res.totalPoints()).isEqualByComparingTo("10.00");
         verify(assessments).save(assessment);
+    }
+
+    private AssessmentEntity draftAssessmentWithRoles(UUID assessmentId, UUID courseId, UUID callerId) {
+        AssessmentEntity assessment = new AssessmentEntity();
+        assessment.setId(assessmentId);
+        assessment.setCourseId(courseId);
+        assessment.setStatus(AssessmentStatus.DRAFT);
+        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(assessment));
+        when(courseApi.courseRolesOf(courseId, callerId)).thenReturn(CourseRoles.courseAdmin());
+        return assessment;
+    }
+
+    @Test
+    void addQuestionRejectsOptionsThatDifferOnlyByCase() {
+        UUID courseId = UUID.randomUUID();
+        UUID callerId = UUID.randomUUID();
+        UUID assessmentId = UUID.randomUUID();
+        draftAssessmentWithRoles(assessmentId, courseId, callerId);
+
+        // "Tomcat" and "tomcat " would both match the same typed answer, so the key could not tell them apart.
+        assertThatThrownBy(() -> service.addQuestion(assessmentId, callerId, new CreateQuestionRequest(1,
+                QuestionType.MULTIPLE_CHOICE, "Which?", "[\"Tomcat\",\"tomcat \",\"Jetty\"]", "Jetty", null,
+                new BigDecimal("2.00"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getCode()).isEqualTo("INVALID_QUESTION_OPTIONS");
+                });
+        verify(questions, never()).save(any());
+    }
+
+    @Test
+    void addQuestionRejectsAnEssayThatCarriesAnAnswerKeyOrOptions() {
+        UUID courseId = UUID.randomUUID();
+        UUID callerId = UUID.randomUUID();
+        UUID assessmentId = UUID.randomUUID();
+        draftAssessmentWithRoles(assessmentId, courseId, callerId);
+
+        assertThatThrownBy(() -> service.addQuestion(assessmentId, callerId, new CreateQuestionRequest(1,
+                QuestionType.ESSAY, "Explain", null, "model answer", null, new BigDecimal("2.00"))))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("INVALID_CORRECT_ANSWER"));
+        assertThatThrownBy(() -> service.addQuestion(assessmentId, callerId, new CreateQuestionRequest(1,
+                QuestionType.ESSAY, "Explain", "[\"a\",\"b\"]", null, null, new BigDecimal("2.00"))))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("INVALID_QUESTION_OPTIONS"));
+        verify(questions, never()).save(any());
+    }
+
+    @Test
+    void addQuestionRefusesATotalThatWouldNotFitTheTotalPointsColumn() {
+        UUID courseId = UUID.randomUUID();
+        UUID callerId = UUID.randomUUID();
+        UUID assessmentId = UUID.randomUUID();
+        draftAssessmentWithRoles(assessmentId, courseId, callerId);
+        AssessmentQuestionEntity big = new AssessmentQuestionEntity();
+        big.setQuestionOrder(1);
+        big.setPoints(new BigDecimal("9999.00"));
+        when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(big));
+
+        // total_points is NUMERIC(6,2): 9999.00 + 1.00 would overflow it and surface as a 500.
+        assertThatThrownBy(() -> service.addQuestion(assessmentId, callerId, new CreateQuestionRequest(2,
+                QuestionType.ESSAY, "Explain", null, null, null, new BigDecimal("1.00"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getCode()).isEqualTo("TOTAL_POINTS_TOO_LARGE");
+                });
+        verify(questions, never()).save(any());
     }
 
     @Test

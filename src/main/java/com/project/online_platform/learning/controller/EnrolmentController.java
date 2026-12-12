@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,6 +37,9 @@ public class EnrolmentController {
     }
 
     /** 1. Enrol (FR-LRN-01): 201 for a new enrolment, 200 when a learner who left comes back. */
+    // Method security (a 403 ACCESS_DENIED Problem Details answers a refusal) so the matrix, not this class, decides
+    // who may enrol. Today every authenticated account holds enrolment:self.
+    @PreAuthorize("hasAuthority('enrolment:self')")
     @PostMapping("/courses/{courseId}/enrolment")
     public ResponseEntity<EnrolmentResponse> enrol(@PathVariable UUID courseId, HttpServletRequest request) {
         var result = enrolmentService.enrol(currentUser.requireUserId(request), currentUser.isAdmin(request), courseId);
@@ -47,6 +51,8 @@ public class EnrolmentController {
     }
 
     /** 2. Leave (FR-LRN-02). */
+    // Same permission as enrolling: leaving is the other half of managing one's own enrolment.
+    @PreAuthorize("hasAuthority('enrolment:self')")
     @DeleteMapping("/courses/{courseId}/enrolment")
     public ResponseEntity<Void> leave(@PathVariable UUID courseId, HttpServletRequest request) {
         enrolmentService.leave(currentUser.requireUserId(request), courseId);

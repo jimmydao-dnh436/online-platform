@@ -27,9 +27,9 @@ import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseSpecification;
-import com.project.online_platform.course.repository.LessonRepository;
-import com.project.online_platform.course.repository.SectionRepository;
 import com.project.online_platform.course.utils.SlugUtils;
+import com.project.online_platform.shared.security.rbac.Permission;
+import com.project.online_platform.shared.web.HttpUrls;
 
 /** UC-CRS-03 Create and edit course, UC-CRS-06 Change course visibility, UC-CRS-07 My courses. */
 @Service
@@ -44,18 +44,16 @@ public class CourseService {
     private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
     private final CourseAccess courseAccess;
-    private final SectionRepository sectionRepository;
-    private final LessonRepository lessonRepository;
+    /** Shared with the administrator's restore, so both paths apply the same publish rule. */
+    private final CoursePublishPolicy publishPolicy;
 
     public CourseService(CourseRepository courseRepository, CategoryRepository categoryRepository,
-            CourseMapper courseMapper, CourseAccess courseAccess, SectionRepository sectionRepository,
-            LessonRepository lessonRepository) {
+            CourseMapper courseMapper, CourseAccess courseAccess, CoursePublishPolicy publishPolicy) {
         this.courseRepository = courseRepository;
         this.categoryRepository = categoryRepository;
         this.courseMapper = courseMapper;
         this.courseAccess = courseAccess;
-        this.sectionRepository = sectionRepository;
-        this.lessonRepository = lessonRepository;
+        this.publishPolicy = publishPolicy;
     }
 
     /** FR-CRS-05: a new course starts as a Draft owned by the caller. */
@@ -67,6 +65,7 @@ public class CourseService {
         if (request.level() == null) {
             throw CourseErrors.invalidField("level", "Level is required");
         }
+        requireHttpThumbnail(request.thumbnailUrl());
         // FOR SHARE on the category: a concurrent "make PRIVATE" waits for this insert, or this call sees PRIVATE.
         CategoryEntity category = requireAssignableCategory(request.categoryId());
 
@@ -97,7 +96,8 @@ public class CourseService {
     // Null field in the UpdateCourseRequest means not changing that field
     @Transactional
     public CourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
-        Course course = courseAccess.requireOwnedForUpdate(courseId, instructorId);
+        // Editing the introduction of a course is the permission COURSE_UPDATE.
+        Course course = courseAccess.requirePermissionForUpdate(courseId, instructorId, Permission.COURSE_UPDATE);
         requireExpectedVersion(course, request.expectedVersion());
 
         // if the title is not null means to change the title, it cannot be blank
@@ -118,6 +118,7 @@ public class CourseService {
             course.setRequirements(normalizeNullable(request.requirements()));
         }
         if (request.thumbnailUrl() != null) {
+            requireHttpThumbnail(request.thumbnailUrl());
             course.setThumbnailUrl(normalizeNullable(request.thumbnailUrl()));
         }
         // The editor often sends back the category it loaded. Keeping the current category is always allowed, even
@@ -134,7 +135,9 @@ public class CourseService {
 
     @Transactional(readOnly = true)
     public CourseResponse getCourse(UUID instructorId, UUID courseId) {
-        return courseMapper.toResponse(courseAccess.requireOwned(courseId, instructorId));
+        // The editor view is read with the same permission that allows editing the course introduction.
+        return courseMapper.toResponse(courseAccess.requirePermission(courseId, instructorId,
+                Permission.COURSE_UPDATE));
     }
 
     /** FR-CRS-12: the caller's courses, newest update first. */
@@ -157,7 +160,9 @@ public class CourseService {
     public CourseResponse changeVisibility(UUID instructorId, UUID courseId, CourseStatus target,
             Long expectedVersion) {
         // Check order: ownership (403/404), then version (409), then the visibility rules.
-        Course course = courseAccess.requireOwnedForUpdate(courseId, instructorId);
+        // Publishing and hiding is its own permission, so it can be granted apart from editing the introduction.
+        Course course = courseAccess.requirePermissionForUpdate(courseId, instructorId,
+                Permission.COURSE_VISIBILITY);
         requireExpectedVersion(course, expectedVersion);
         CourseStatus current = course.getStatus();
 
@@ -185,7 +190,7 @@ public class CourseService {
             if (current != CourseStatus.DRAFT && current != CourseStatus.HIDDEN) {
                 throw CourseErrors.invalidVisibility(current.name(), target.name());
             }
-            if (!hasPublishableContent(courseId)) {
+            if (!publishPolicy.isPublishable(courseId)) {
                 throw CourseErrors.notReadyToPublish();
             }
             course.setStatus(CourseStatus.PUBLISHED);
@@ -195,11 +200,6 @@ public class CourseService {
         }
 
         return courseMapper.toResponse(flushVersioned(course));
-    }
-
-    private boolean hasPublishableContent(UUID courseId) {
-        return sectionRepository.countByCourseId(courseId) > 0
-                && lessonRepository.countWithMaterialByCourseId(courseId) > 0;
     }
 
     /** 409 when the caller's copy of the course is not the stored one. */
@@ -240,6 +240,16 @@ public class CourseService {
             throw CourseErrors.invalidField("categoryId", "Category is not available");
         }
         return category;
+    }
+
+    /**
+     * The thumbnail is rendered as an image source on public pages, so a stored {@code javascript:} or {@code data:}
+     * value would reach every visitor's browser. Null or blank means "no thumbnail" and is allowed.
+     */
+    private static void requireHttpThumbnail(String thumbnailUrl) {
+        if (thumbnailUrl != null && !thumbnailUrl.isBlank() && !HttpUrls.isHttpUrl(thumbnailUrl.trim())) {
+            throw CourseErrors.invalidField("thumbnailUrl", "must be an absolute http or https URL");
+        }
     }
 
     private static String normalizeNullable(String value) {

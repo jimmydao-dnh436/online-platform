@@ -2,9 +2,12 @@ package com.project.online_platform.admin.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
@@ -60,6 +63,35 @@ class ReportModerationServiceTest {
         assertEquals("RESOLVED", service.resolve(admin, id, Decision.REMOVE_CONTENT, "insult").status());
         assertEquals("REPORT_RESOLVED", t.lastAudit().getAction());
         assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(admin, id, Decision.DISMISS, null));
+    }
+
+    @Test
+    void aDecidedReportIsNeverDecidedAgainAndLeavesNoSecondAuditEntry() {
+        UUID id = openReport();
+        service.resolve(admin, id, Decision.DISMISS, "fine");
+        assertEquals(1, t.auditRows.size());
+
+        assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(admin, id, Decision.REMOVE_CONTENT, null));
+        assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(admin, id, Decision.DISMISS, null));
+
+        // The stored decision is unchanged, the Interaction module was asked once, and nothing more was audited.
+        assertEquals("DISMISSED", reports.get(id).status());
+        assertEquals(1, t.auditRows.size());
+        verify(moderation, times(1)).resolve(any(), anyBoolean(), any(), any());
+    }
+
+    @Test
+    void aLostRaceFromTheInteractionModuleIsAnErrorWithoutAnAuditEntry() {
+        UUID id = openReport();
+        // The report looked OPEN when read, but another administrator committed first.
+        // doThrow().when(): a when(...) stub would first call the existing answer with null arguments.
+        org.mockito.Mockito.doThrow(
+                new ApiException(org.springframework.http.HttpStatus.CONFLICT, "REPORT_ALREADY_RESOLVED", "lost"))
+                .when(moderation).resolve(any(), anyBoolean(), any(), any());
+
+        assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(admin, id, Decision.REMOVE_CONTENT, null));
+
+        assertTrue(t.auditRows.isEmpty());
     }
 
     @Test

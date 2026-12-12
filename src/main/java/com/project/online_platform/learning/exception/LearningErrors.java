@@ -34,6 +34,14 @@ public final class LearningErrors {
         return new ApiException(HttpStatus.FORBIDDEN, "NOT_ENROLLED", "You are not enrolled in this course");
     }
 
+    /**
+     * The learner is enrolled but the role-permission matrix no longer gives the STUDENT role {@code learning:study}.
+     * Kept apart from {@link #notEnrolled()} so a client can tell "revoked by policy" from "never enrolled".
+     */
+    public static ApiException studyForbidden() {
+        return new ApiException(HttpStatus.FORBIDDEN, "STUDY_FORBIDDEN", "You are not allowed to study in this course");
+    }
+
     public static ApiException enrolmentNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "ENROLMENT_NOT_FOUND", "You are not enrolled in this course");
     }

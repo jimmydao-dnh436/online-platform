@@ -25,7 +25,7 @@ class StudyServiceTest {
 
     private StudyService study(boolean sequential) {
         LearningSettings settings = new LearningSettings(sequential, 90);
-        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings);
+        LearningContextLoader loader = new LearningContextLoader(s.enrolments, s.progress, s.courseApi, settings, s.policy);
         new EnrolmentService(s.enrolments, loader, s.calculator, s.courseApi, s.publisher, s.clock).enrol(s.learner, false, s.course);
         return new StudyService(loader, s.progress, s.courseApi, settings, s.publisher, s.clock);
     }

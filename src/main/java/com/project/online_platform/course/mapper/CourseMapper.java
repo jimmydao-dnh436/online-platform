@@ -27,7 +27,9 @@ public class CourseMapper {
         course.setSubtitle(request.subtitle());
         course.setDescription(request.description());
         course.setRequirements(request.requirements());
-        course.setThumbnailUrl(request.thumbnailUrl());
+        // Trimmed like on update, so a blank value never becomes a thumbnail that is a run of spaces.
+        course.setThumbnailUrl(request.thumbnailUrl() == null || request.thumbnailUrl().isBlank()
+                ? null : request.thumbnailUrl().trim());
         course.setLevel(request.level());
         return course;
     }

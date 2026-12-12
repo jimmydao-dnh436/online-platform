@@ -5,8 +5,8 @@
  *
  * CẤU TRÚC 3 TEST CASE:
  * - Test 1 (UI Route Barrier): Kiểm tra hàng rào điều hướng trên trình duyệt:
- *      + Guest (chưa đăng nhập) vào /user hoặc /admin -> bị đẩy về trang chủ /.
- *      + USER (học viên) cố vào /admin -> bị đẩy ngược về /user.
+ *      + Guest (chưa đăng nhập) vào /learn hoặc /admin -> bị đẩy về /auth/login.
+ *      + USER (học viên) cố vào /admin -> thấy trang 403 (URL giữ nguyên).
  * - Test 2 (API Permission Matrix - 5 vai trò: Guest, Admin, Instructor, Learner A, Learner B):
  *      + Chặn Guest gọi API cần xác thực (401) và chặn User thường gọi API Admin/tạo Category (403).
  *      + Chặn Learner B sửa/publish khóa học của Instructor (403).
@@ -34,22 +34,26 @@ import {
 } from './helpers';
 
 test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)', () => {
-  test('UI route Barrier redirects USER away from /admin and Guest away from /user', async ({
+  test('UI guards: Guest is sent to login, USER sees the 403 page on /admin', async ({
     page,
     request,
   }) => {
-    // Khách (Guest) chưa đăng nhập cố truy cập /user hoặc /admin -> phải bị điều hướng về /
-    await page.goto('/user');
-    await expect(page).toHaveURL(/\/$/);
+    // Khách (Guest) chưa đăng nhập cố truy cập /learn hoặc /admin -> RequireAuth đẩy về /auth/login
+    await page.goto('/learn');
+    await expect(page).toHaveURL(/\/auth\/login$/);
     await page.goto('/admin');
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/auth\/login$/);
 
-    // Học viên (USER) đã đăng nhập nhưng cố gõ URL /admin -> phải bị chặn và đẩy về /user
+    // Học viên (USER) đã đăng nhập nhưng cố gõ URL /admin -> RequireAdmin hiện trang 403 (giữ nguyên URL)
     const learner = await registerAndLogin(request, 'barrier_u');
-    await loginViaUi(page, learner.username, learner.password, /\/user$/);
+    // RequireAuth left { from: '/admin' } in history.state of /auth/login, and a goto('/auth/login') on the same URL
+    // keeps it, so the login would return to /admin instead of /learn. Start from a clean history entry.
+    await page.goto('/');
+    await loginViaUi(page, learner.username, learner.password, /\/learn$/);
 
     await page.goto('/admin');
-    await expect(page).toHaveURL(/\/user$/);
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole('heading', { name: /don't have access/i })).toBeVisible();
   });
 
   test('API permission boundaries across Admin, Instructor, Learner A, Learner B, Guest', async ({
@@ -123,7 +127,8 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
       `${API_BASE}/instructor/courses/${course.id}/visibility`,
       {
         headers: authHeaders(learnerB.accessToken),
-        data: { visibility: 'PUBLISHED' },
+        // expectedVersion is @NotNull (validated before authorization); send it so the ownership check is what rejects.
+        data: { visibility: 'PUBLISHED', expectedVersion: course.version },
       },
     );
     expect(hijackCourse.status()).toBe(403);
@@ -138,7 +143,7 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     // Publish khóa học để kiểm tra các rule sau khi mở lớp
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
-      data: { visibility: 'PUBLISHED' },
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version },
     });
 
     // 5. Admin và chính Instructor không được phép ghi danh làm học viên -> 403 ENROLMENT_FORBIDDEN
@@ -281,7 +286,7 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     });
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
-      data: { visibility: 'PUBLISHED' },
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version },
     });
 
     // 1. Người ngoài (Outsider) không có quyền thêm TA vào đội ngũ khóa học -> 403

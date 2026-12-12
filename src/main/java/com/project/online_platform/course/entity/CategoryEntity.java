@@ -53,7 +53,9 @@ public class CategoryEntity {
         CategoryEntity newCategory = new CategoryEntity();
         // newCategory.id = UUID.randomUUID();
         newCategory.title = request.title().trim();
-        newCategory.description = request.description().trim();
+        // The description is optional in the request (only @Size is declared), so a missing one is stored as NULL.
+        // A present one is still trimmed as before, which keeps a blank description stored as an empty string.
+        newCategory.description = request.description() == null ? null : request.description().trim();
         newCategory.createdAt = Instant.now();
         newCategory.status = request.status();
         //createdBy and Slug is assigned in Category service

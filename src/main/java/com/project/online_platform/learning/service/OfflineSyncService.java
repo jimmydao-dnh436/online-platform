@@ -1,6 +1,5 @@
 package com.project.online_platform.learning.service;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,7 +16,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
-import com.project.online_platform.learning.dto.request.SavePositionRequest;
 import com.project.online_platform.learning.dto.request.SyncOperation;
 import com.project.online_platform.learning.dto.request.SyncOperationType;
 import com.project.online_platform.learning.dto.response.ProgressResponse;
@@ -28,7 +26,6 @@ import com.project.online_platform.learning.entity.SyncOperationEntity;
 import com.project.online_platform.learning.entity.SyncOperationKey;
 import com.project.online_platform.learning.exception.LearningErrors;
 import com.project.online_platform.learning.repository.SyncOperationRepository;
-import com.project.online_platform.learning.service.StudyService.PositionMode;
 import com.project.online_platform.shared.error.ApiException;
 
 /**
@@ -48,9 +45,10 @@ import com.project.online_platform.shared.error.ApiException;
  * when it is sent again (it can never be an exact replay);</li>
  * <li>CONCURRENT_UPDATE is not stored either: the device may retry it.</li>
  * </ul>
- * Not {@code @Transactional}: {@link StudyService} opens one transaction per operation. If the server stops between
- * applying and recording an operation, the resend applies it again, which is harmless because both operation types
- * are idempotent (NFR-REL-05).
+ * Not {@code @Transactional}: {@link SyncOperationExecutor} opens one transaction per operation in which the progress
+ * change and its receipt are written together, so the server stopping (or the receipt failing) between the two leaves
+ * neither: the resend applies the operation exactly once (NFR-REL-05). This class decides what to answer and what
+ * to store after the executor's transaction has ended, which is why it must stay outside any transaction.
  */
 @Service
 public class OfflineSyncService {
@@ -63,12 +61,13 @@ public class OfflineSyncService {
 
     private final StudyService study;
     private final SyncOperationRepository syncOperations;
-    private final Clock clock;
+    private final SyncOperationExecutor executor;
 
-    public OfflineSyncService(StudyService study, SyncOperationRepository syncOperations, Clock clock) {
+    public OfflineSyncService(StudyService study, SyncOperationRepository syncOperations,
+            SyncOperationExecutor executor) {
         this.study = study;
         this.syncOperations = syncOperations;
-        this.clock = clock;
+        this.executor = executor;
     }
 
     /** What this request already decided for an operation id: enough to answer a repeat of the id. */
@@ -137,53 +136,45 @@ public class OfflineSyncService {
         if (receipt.isPresent()) {
             return answerFromReceipt(op.operationId(), digest, receipt.get());
         }
-        Result result = apply(userId, op, type);
-        if (result.status() != Status.REJECTED) {
-            touchedCourses.add(op.courseId());
-        }
-        if (CONCURRENT_UPDATE.equals(result.code())) { // the device may retry those
+        try {
+            Result result = executor.applyAndRecord(userId, op, type, digest);
+            touchedCourses.add(op.courseId()); // APPLIED or IGNORED: the course's progress is part of the answer
             return result;
+        } catch (ApiException ex) {
+            // The executor's transaction rolled back, so nothing of this operation was written. The rejection itself
+            // is stored afterwards, in its own transaction, so that a resend answers the same code.
+            return reject(userId, op, type, digest, ex.getCode());
+        } catch (OptimisticLockingFailureException ex) {
+            // Nothing was written and no receipt is stored: the device may retry.
+            return new Result(op.operationId(), Status.REJECTED, CONCURRENT_UPDATE);
+        } catch (DataIntegrityViolationException ex) {
+            // Either the receipt's primary key (a concurrent request with the same account and id committed first)
+            // or a progress constraint (two first writes of the same lesson). Both rolled back whatever this request
+            // did; the stored receipt, if any, is the winner's and decides the answer.
+            touchedCourses.add(op.courseId());
+            return answerFromStoredReceipt(userId, op, digest);
         }
-        return record(userId, op, type, digest, result);
     }
 
-    private Result apply(UUID userId, SyncOperation op, SyncOperationType type) {
+    /** Stores the rejection of a business rule and answers it; if a concurrent request stored a receipt first, that one decides. */
+    private Result reject(UUID userId, SyncOperation op, SyncOperationType type, String digest, String code) {
         try {
-            return switch (type) {
-                case SAVE_POSITION -> {
-                    var res = study.savePosition(userId, op.courseId(), op.lessonId(),
-                            new SavePositionRequest(op.positionSeconds(), op.positionPercent(), op.recordedAt()),
-                            PositionMode.FURTHEST);
-                    yield new Result(op.operationId(), res.applied() ? Status.APPLIED : Status.IGNORED, null);
-                }
-                case COMPLETE_LESSON -> {
-                    study.complete(userId, op.courseId(), op.lessonId(), op.recordedAt());
-                    yield new Result(op.operationId(), Status.APPLIED, null);
-                }
-            };
-        } catch (ApiException ex) {
-            return new Result(op.operationId(), Status.REJECTED, ex.getCode());
-        } catch (OptimisticLockingFailureException | DataIntegrityViolationException ex) {
-            return new Result(op.operationId(), Status.REJECTED, CONCURRENT_UPDATE);
+            executor.recordRejection(userId, op, type, digest, code);
+            return new Result(op.operationId(), Status.REJECTED, code);
+        } catch (DataIntegrityViolationException lostTheRace) {
+            return answerFromStoredReceipt(userId, op, digest);
         }
     }
 
     /**
-     * Stores the receipt. If a concurrent request with the same (account, id) committed first, the primary key rejects
-     * this insert; the stored receipt is then read back and decides the answer exactly as for any stored receipt, so a
+     * Reads back the receipt that a failed insert collided with and answers exactly as for any stored receipt, so a
      * different payload is never acknowledged as a replay.
      */
-    private Result record(UUID userId, SyncOperation op, SyncOperationType type, String digest, Result result) {
-        try {
-            syncOperations.save(new SyncOperationEntity(userId, op.operationId(), type.name(), result.status().name(),
-                    result.code(), digest, clock.instant()));
-            return result;
-        } catch (DataIntegrityViolationException lostTheRace) {
-            return syncOperations.findById(new SyncOperationKey(userId, op.operationId()))
-                    .map(winner -> answerFromReceipt(op.operationId(), digest, winner))
-                    // No receipt although the insert failed (should not happen): let the device retry.
-                    .orElseGet(() -> new Result(op.operationId(), Status.REJECTED, CONCURRENT_UPDATE));
-        }
+    private Result answerFromStoredReceipt(UUID userId, SyncOperation op, String digest) {
+        return syncOperations.findById(new SyncOperationKey(userId, op.operationId()))
+                .map(winner -> answerFromReceipt(op.operationId(), digest, winner))
+                // No receipt although the write failed (should not happen): let the device retry.
+                .orElseGet(() -> new Result(op.operationId(), Status.REJECTED, CONCURRENT_UPDATE));
     }
 
     /**

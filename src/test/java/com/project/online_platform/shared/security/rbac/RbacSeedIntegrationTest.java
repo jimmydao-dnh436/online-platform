@@ -34,7 +34,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import com.project.online_platform.support.PostgresIntegrationTest;
 
 /**
- * Migration V8 on a real PostgreSQL: the seeded tables match the Java enums and the hand-written matrix, the
+ * Migrations V8 and V16 on a real PostgreSQL: the seeded tables match the Java enums and the hand-written matrix, the
  * constraints hold, the upgrade from V7 keeps existing data, and a mismatch really stops the application context
  * from starting. Runs only when {@code DB_URL} is set (see {@link PostgresIntegrationTest}).
  */
@@ -52,7 +52,7 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
     // ---- the seed ----
 
     @Test
-    void theApplicationStartedWithTheMatrixSeededByV8() {
+    void theApplicationStartedWithTheMatrixSeededByV8AndV16() {
         for (RoleCode role : RoleCode.values()) {
             assertEquals(RbacTestPolicies.EXPECTED_SEED.get(role), registry.permissionsOf(role), role.code());
         }
@@ -84,18 +84,33 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
         Set<RbacTables.Grant> actual = new HashSet<>(tables.grants());
         Set<RbacTables.Grant> expected = new HashSet<>(RbacTestPolicies.seededTables().grants());
         assertEquals(expected, actual);
-        // 16 grants in the default matrix (guards a silent duplicate that a Set would hide).
-        assertEquals(16, tables.grants().size());
+        // 17 grants in the default matrix: the 16 of V8 plus INSTRUCTOR > course:learners:read from V16 (guards a
+        // silent duplicate that a Set would hide).
+        assertEquals(17, tables.grants().size());
         assertEquals(5, tables.roles().size());
         assertEquals(16, tables.permissions().size());
     }
 
     @Test
-    void flywayRecordedV8AsApplied() {
-        Boolean success = jdbc.queryForObject(
-                "SELECT success FROM flyway_schema_history WHERE version = '8'", Boolean.class);
+    void flywayRecordedV8AndV16AsApplied() {
+        for (String version : List.of("8", "16")) {
+            Boolean success = jdbc.queryForObject(
+                    "SELECT success FROM flyway_schema_history WHERE version = ?", Boolean.class, version);
 
-        assertEquals(Boolean.TRUE, success);
+            assertEquals(Boolean.TRUE, success, "migration V" + version);
+        }
+    }
+
+    @Test
+    void v16GrantsTheTeachingAssistantExactlyTheLearnersReadPermission() {
+        // The only INSTRUCTOR row of the database, so a second grant added by mistake would fail here.
+        List<String> grants = jdbc.queryForList(
+                "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR'", String.class);
+        assertEquals(List.of("course:learners:read"), grants);
+
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ), registry.permissionsOf(RoleCode.INSTRUCTOR));
+        // The grant must not leak management powers: course:update stays with COURSE_ADMIN alone.
+        assertTrue(!policy.allows(Set.of(RoleCode.INSTRUCTOR), Permission.COURSE_UPDATE));
     }
 
     // ---- constraints ----
@@ -222,6 +237,38 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
             Set<String> expected = RbacTestPolicies.seededTables().grants().stream()
                     .map(g -> g.roleCode() + ">" + g.permissionCode()).collect(Collectors.toSet());
             assertEquals(expected, grants);
+        } finally {
+            jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    @Test
+    void upgradingADatabaseAtV14AddsOnlyTheInstructorGrantAndTheV16SqlIsIdempotent() throws Exception {
+        String schema = "rbac_v16_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        try {
+            // A database as released before this change: V8 seeded the matrix, V16 is not there yet.
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+                    .target("14").load().migrate();
+            assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + schema
+                    + ".role_permissions WHERE role_code = 'INSTRUCTOR'", Integer.class));
+
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
+
+            assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
+            assertEquals(List.of("course:learners:read"), jdbc.queryForList("SELECT permission_code FROM " + schema
+                    + ".role_permissions WHERE role_code = 'INSTRUCTOR'", String.class));
+
+            // Running the statement of V16 again (for example after a manual insert) must neither fail nor duplicate.
+            String v16;
+            try (var in = getClass().getClassLoader()
+                    .getResourceAsStream("db/migration/V16__grant_learners_read_to_instructor.sql")) {
+                v16 = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            // The table name is qualified instead of changing search_path, which would leak into the pooled connection.
+            assertTrue(v16.contains("INSERT INTO role_permissions"), "V16 must insert into role_permissions");
+            jdbc.execute(v16.replace("INSERT INTO role_permissions", "INSERT INTO " + schema + ".role_permissions"));
+            assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
         } finally {
             jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }

@@ -54,9 +54,20 @@ class RolePermissionRegistryTest {
 
     @Test
     void aRoleWithoutAnyGrantStillHasAnEmptySet() {
-        RolePermissionRegistry registry = RolePermissionRegistry.fromTables(seed);
+        // INSTRUCTOR holds one grant since V16, so the grant is removed here to get a role with none.
+        List<RbacTables.Grant> withoutInstructor = seed.grants().stream()
+                .filter(g -> !g.roleCode().equals("INSTRUCTOR")).toList();
+        RolePermissionRegistry registry = RolePermissionRegistry.fromTables(
+                new RbacTables(seed.roles(), seed.permissions(), withoutInstructor));
 
         assertTrue(registry.permissionsOf(RoleCode.INSTRUCTOR).isEmpty());
+    }
+
+    @Test
+    void theSeededInstructorHoldsExactlyTheLearnersReadGrantFromV16() {
+        RolePermissionRegistry registry = RolePermissionRegistry.fromTables(seed);
+
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ), registry.permissionsOf(RoleCode.INSTRUCTOR));
     }
 
     @Test
@@ -174,17 +185,14 @@ class RolePermissionRegistryTest {
     }
 
     @Test
-    void migrationV8SqlOnClasspathMatchesTheExpectedMatrixWithoutRequiringADatabase() throws IOException {
-        String sql;
-        try (InputStream in = getClass().getClassLoader()
-                .getResourceAsStream("db/migration/V8__rbac_roles_permissions.sql")) {
-            if (in == null) {
-                throw new IllegalStateException("V8__rbac_roles_permissions.sql not found on classpath");
-            }
-            sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        String stripped = sql.replaceAll("(?m)--.*$", "");
-        RbacTables fromSql = parseV8Tables(stripped);
+    void migrationsV8AndV16OnClasspathMatchTheExpectedMatrixWithoutRequiringADatabase() throws IOException {
+        String stripped = readMigration("V8__rbac_roles_permissions.sql").replaceAll("(?m)--.*$", "");
+        RbacTables v8 = parseV8Tables(stripped);
+        // V16 adds one grant on top of V8 (teaching assistants may read learners), so the expected matrix is both.
+        String v16 = readMigration("V16__grant_learners_read_to_instructor.sql").replaceAll("(?m)--.*$", "");
+        List<RbacTables.Grant> grants = new ArrayList<>(v8.grants());
+        grants.addAll(parseGrants(v16));
+        RbacTables fromSql = new RbacTables(v8.roles(), v8.permissions(), grants);
 
         assertEquals(seed.roles(), fromSql.roles());
         assertEquals(seed.permissions(), fromSql.permissions());
@@ -201,21 +209,35 @@ class RolePermissionRegistryTest {
         }
     }
 
+    private String readMigration(String fileName) throws IOException {
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream("db/migration/" + fileName)) {
+            if (in == null) {
+                throw new IllegalStateException(fileName + " not found on classpath");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     private static RbacTables parseV8Tables(String sql) {
         Map<String, String> roles = parseTwoColumnInsert(sql, "roles");
         Map<String, String> permissions = parseTwoColumnInsert(sql, "permissions");
+        return new RbacTables(roles, permissions, parseGrants(sql));
+    }
+
+    /** Every (role, permission) pair of the INSERT INTO role_permissions block; ON CONFLICT clauses are ignored. */
+    private static List<RbacTables.Grant> parseGrants(String sql) {
         List<RbacTables.Grant> grants = new ArrayList<>();
         Matcher block = Pattern.compile(
                 "INSERT\\s+INTO\\s+role_permissions\\s*\\([^)]*\\)\\s*VALUES\\s*([^;]+);",
                 Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(sql);
         if (!block.find()) {
-            throw new IllegalStateException("No INSERT INTO role_permissions block found in V8");
+            throw new IllegalStateException("No INSERT INTO role_permissions block found");
         }
         Matcher pair = Pattern.compile("\\(\\s*'([^']+)'\\s*,\\s*'([^']+)'\\s*\\)").matcher(block.group(1));
         while (pair.find()) {
             grants.add(new RbacTables.Grant(pair.group(1), pair.group(2)));
         }
-        return new RbacTables(roles, permissions, grants);
+        return grants;
     }
 
     private static Map<String, String> parseTwoColumnInsert(String sql, String table) {

@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -24,6 +27,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
+import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.course.entity.ContentType;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
@@ -46,8 +50,9 @@ class CourseApiAdapterTest {
     private final CourseRepository courses = mock(CourseRepository.class);
     private final LessonRepository lessons = mock(LessonRepository.class);
     private final CourseTeamMemberRepository teamMembers = mock(CourseTeamMemberRepository.class);
+    private final CoursePublishPolicy publishPolicy = mock(CoursePublishPolicy.class);
     private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons, teamMembers,
-            RbacTestPolicies.seededPolicy());
+            RbacTestPolicies.seededPolicy(), publishPolicy);
 
     private final UUID owner = UUID.randomUUID();
 
@@ -229,58 +234,139 @@ class CourseApiAdapterTest {
                 () -> adapter.searchCourses(null, "SECRET", PageRequest.of(0, 10)));
     }
 
-    @Test
-    void adminCanHideAPublishedCourse() {
-        Course course = course(CourseStatus.PUBLISHED);
-        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
-        when(courses.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        CourseRef ref = adapter.changeVisibilityByAdmin(course.getId(), "HIDDEN");
-
-        assertEquals("HIDDEN", ref.visibility());
-        assertEquals(CourseStatus.HIDDEN, course.getStatus());
+    /** The administrator path decides on the locked row: every test stubs the FOR UPDATE load, never findById. */
+    private Course lockedCourse(CourseStatus status, boolean hiddenByAdmin) {
+        Course course = course(status);
+        course.setHiddenByAdmin(hiddenByAdmin);
+        when(courses.findByIdForUpdate(course.getId())).thenReturn(Optional.of(course));
+        when(courses.saveAndFlush(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
+        return course;
     }
 
     @Test
-    void adminCanHideADraftAndRestoreAHiddenCourse() {
-        Course draft = course(CourseStatus.DRAFT);
-        when(courses.findById(draft.getId())).thenReturn(Optional.of(draft));
-        when(courses.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
-        assertEquals("HIDDEN", adapter.changeVisibilityByAdmin(draft.getId(), "hidden").visibility());
+    void hidingAPublishedCourseSetsTheAdminFlagAndReportsAChange() {
+        Course course = lockedCourse(CourseStatus.PUBLISHED, false);
 
-        Course hidden = course(CourseStatus.HIDDEN);
-        when(courses.findById(hidden.getId())).thenReturn(Optional.of(hidden));
-        CourseRef restored = adapter.changeVisibilityByAdmin(hidden.getId(), "PUBLISHED");
-        assertEquals("PUBLISHED", restored.visibility());
+        VisibilityChange result = adapter.changeVisibilityByAdmin(course.getId(), "HIDDEN");
+
+        assertTrue(result.changed());
+        assertEquals("HIDDEN", result.course().visibility());
+        assertEquals(CourseStatus.HIDDEN, course.getStatus());
+        // The flag is what stops the owner from undoing the hide.
+        assertTrue(course.isHiddenByAdmin());
+        // The versioned write path (saveAndFlush) is used, not a plain save, so the version moves at once.
+        verify(courses).saveAndFlush(course);
+    }
+
+    @Test
+    void anAdminCannotHideADraft() {
+        Course draft = lockedCourse(CourseStatus.DRAFT, false);
+
+        assertCode("INVALID_VISIBILITY_CHANGE", () -> adapter.changeVisibilityByAdmin(draft.getId(), "hidden"));
+
+        assertEquals(CourseStatus.DRAFT, draft.getStatus());
+        assertFalse(draft.isHiddenByAdmin());
+        verify(courses, never()).saveAndFlush(any(Course.class));
+    }
+
+    @Test
+    void restoringACourseHiddenByAnAdminPublishesItAndClearsTheFlag() {
+        Course hidden = lockedCourse(CourseStatus.HIDDEN, true);
+        when(publishPolicy.isPublishable(hidden.getId())).thenReturn(true);
+
+        VisibilityChange result = adapter.changeVisibilityByAdmin(hidden.getId(), "PUBLISHED");
+
+        assertTrue(result.changed());
+        assertEquals("PUBLISHED", result.course().visibility());
+        assertFalse(hidden.isHiddenByAdmin());
         assertNotNull(hidden.getPublishedAt());
+        verify(courses).saveAndFlush(hidden);
+    }
+
+    @Test
+    void restoringKeepsAnExistingPublishedAt() {
+        Course hidden = lockedCourse(CourseStatus.HIDDEN, true);
+        java.time.Instant first = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        hidden.setPublishedAt(first);
+        when(publishPolicy.isPublishable(hidden.getId())).thenReturn(true);
+
+        adapter.changeVisibilityByAdmin(hidden.getId(), "PUBLISHED");
+
+        assertEquals(first, hidden.getPublishedAt());
+    }
+
+    @Test
+    void anAdminCannotRestoreACourseTheOwnerHid() {
+        // Decision Q2: hidden_by_admin is false, so this hide was the owner's own.
+        Course ownerHidden = lockedCourse(CourseStatus.HIDDEN, false);
+
+        assertCode("COURSE_NOT_HIDDEN_BY_ADMIN",
+                () -> adapter.changeVisibilityByAdmin(ownerHidden.getId(), "PUBLISHED"));
+
+        assertEquals(CourseStatus.HIDDEN, ownerHidden.getStatus());
+        verify(courses, never()).saveAndFlush(any(Course.class));
+        // Refused before the publish rule was even consulted.
+        verifyNoInteractions(publishPolicy);
+    }
+
+    @Test
+    void anAdminCannotRestoreACourseWithoutPublishableContent() {
+        Course hidden = lockedCourse(CourseStatus.HIDDEN, true);
+        when(publishPolicy.isPublishable(hidden.getId())).thenReturn(false);
+
+        assertCode("COURSE_NOT_READY_TO_PUBLISH",
+                () -> adapter.changeVisibilityByAdmin(hidden.getId(), "PUBLISHED"));
+
+        assertEquals(CourseStatus.HIDDEN, hidden.getStatus());
+        // The refusal leaves the hide in force, flag included.
+        assertTrue(hidden.isHiddenByAdmin());
+        verify(courses, never()).saveAndFlush(any(Course.class));
     }
 
     @Test
     void adminCannotUseOtherTransitions() {
-        Course draft = course(CourseStatus.DRAFT);
-        when(courses.findById(draft.getId())).thenReturn(Optional.of(draft));
+        Course draft = lockedCourse(CourseStatus.DRAFT, false);
         assertCode("INVALID_VISIBILITY_CHANGE",
                 () -> adapter.changeVisibilityByAdmin(draft.getId(), "PUBLISHED"));
 
-        Course published = course(CourseStatus.PUBLISHED);
-        when(courses.findById(published.getId())).thenReturn(Optional.of(published));
+        Course published = lockedCourse(CourseStatus.PUBLISHED, false);
         assertCode("INVALID_VISIBILITY_CHANGE",
                 () -> adapter.changeVisibilityByAdmin(published.getId(), "DRAFT"));
 
         assertCode("VALIDATION_ERROR",
                 () -> adapter.changeVisibilityByAdmin(published.getId(), " "));
+        assertCode("VALIDATION_ERROR",
+                () -> adapter.changeVisibilityByAdmin(published.getId(), "SECRET"));
         assertCode("COURSE_NOT_FOUND",
                 () -> adapter.changeVisibilityByAdmin(UUID.randomUUID(), "HIDDEN"));
     }
 
     @Test
-    void sameAdminVisibilityIsANoOp() {
-        Course course = course(CourseStatus.PUBLISHED);
-        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
+    void repeatingTheCurrentVisibilityReportsNoChangeAndWritesNothing() {
+        Course published = lockedCourse(CourseStatus.PUBLISHED, false);
+        Course hidden = lockedCourse(CourseStatus.HIDDEN, true);
 
-        CourseRef ref = adapter.changeVisibilityByAdmin(course.getId(), "PUBLISHED");
+        VisibilityChange sameAsPublished = adapter.changeVisibilityByAdmin(published.getId(), "PUBLISHED");
+        VisibilityChange sameAsHidden = adapter.changeVisibilityByAdmin(hidden.getId(), "HIDDEN");
 
-        assertEquals("PUBLISHED", ref.visibility());
+        assertFalse(sameAsPublished.changed());
+        assertEquals("PUBLISHED", sameAsPublished.course().visibility());
+        assertFalse(sameAsHidden.changed());
+        assertEquals("HIDDEN", sameAsHidden.course().visibility());
+        // A repeat must not touch the row, or the version would move and the owner's form would go stale for nothing.
+        verify(courses, never()).saveAndFlush(any(Course.class));
+        verifyNoInteractions(publishPolicy);
+    }
+
+    @Test
+    void theCourseRowIsLockedBeforeTheDecision() {
+        Course published = lockedCourse(CourseStatus.PUBLISHED, false);
+
+        adapter.changeVisibilityByAdmin(published.getId(), "HIDDEN");
+
+        verify(courses).findByIdForUpdate(published.getId());
+        // A plain read would let two administrators decide on the same stale state.
+        verify(courses, never()).findById(any());
     }
 
     @Test
@@ -306,7 +392,8 @@ class CourseApiAdapterTest {
         modifiedGrants.add(new RbacTables.Grant("INSTRUCTOR", "assessment:grade"));
         AccessPolicy customPolicy = new AccessPolicy(RolePermissionRegistry.fromTables(
                 new RbacTables(seed.roles(), seed.permissions(), modifiedGrants)));
-        CourseApiAdapter customAdapter = new CourseApiAdapter(courses, lessons, teamMembers, customPolicy);
+        CourseApiAdapter customAdapter = new CourseApiAdapter(courses, lessons, teamMembers, customPolicy,
+                publishPolicy);
 
         assertFalse(customAdapter.canManageCourse(courseId, owner));
         assertFalse(customAdapter.canGrade(courseId, owner));

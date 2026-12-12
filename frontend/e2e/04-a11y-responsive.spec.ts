@@ -11,19 +11,19 @@
  *    - Mô phỏng người dùng khiếm thị hoặc không dùng chuột: mở /auth/login, chỉ dùng phím Tab để di chuyển
  *      qua các ô nhập liệu (#identifier -> #password -> nút Log In) và bấm Enter để đăng nhập.
  *    - Tự động xử lý chờ 62s nếu chạm giới hạn 429 Rate Limit (5 lần login/phút/IP).
- *    - Kiểm tra DOM tại trang sau đăng nhập (/user): bắt buộc phải có thẻ <main>, <nav>, và không có
+ *    - Kiểm tra DOM tại trang sau đăng nhập (/learn): bắt buộc phải có thẻ <main>, <nav>, và không có
  *      nút bấm nào bị thiếu nhãn (unlabeled buttons = 0, phải có text hoặc thuộc tính aria-label).
  *    - Kiểm tra mở menu tài khoản trên thanh Navbar bằng phím Enter (hiển thị nút Log Out).
  *
  * 2. Test 2 — Đo tràn ngang đa thiết bị & Phóng to chữ 200% (Responsive & 200% Font Scaling):
  *    - Quét 3 kích thước màn hình chuẩn: Desktop (1280x720), Tablet (768x1024), Mobile (375x812)
- *      trên 3 trang công khai: / (Home), /auth/login, /auth/register.
+ *      trên các trang công khai: /, /courses, /auth/login, /auth/register, /auth/forgot-password.
  *    - Tính độ tràn ngang theo công thức: scrollWidth - window.innerWidth (lớn hơn 0 nghĩa là bị thanh cuộn ngang).
- *    - Tự động chụp và lưu 11 ảnh full-page PNG vào thư mục docs/qa/evidence/ để làm bằng chứng báo cáo.
- *    - Phóng to cỡ chữ gốc lên 200% (document.documentElement.style.fontSize = '200%') tại /admin (dùng token Admin
- *      đã cache để né Rate Limit) và /auth/login:
- *        + Ghi nhận thực tế (KI-09): / bị tràn 101px ở 375px; /admin bị tràn 142px ở 200% zoom.
- *        + Khẳng định bắt buộc (Assertion): /auth/login ở 200% zoom phải đạt <= 0px tràn ngang.
+ *      Đây là ASSERTION (<= 0), không còn chỉ ghi chú (KI-09 đã được sửa ở frontend).
+ *    - Tự động chụp và lưu ảnh full-page PNG vào thư mục docs/qa/evidence/ để làm bằng chứng báo cáo.
+ *    - Phóng to cỡ chữ gốc lên 200% (document.documentElement.style.fontSize = '200%') tại /auth/login và /admin
+ *      (dùng token Admin đã cache để né Rate Limit): cả hai đều phải đạt <= 0px tràn ngang.
+ *    - /admin ở 375px cũng phải đạt <= 0px tràn ngang.
  *
  * 3. Test 3 — Kiểm thử API Tùy chỉnh hiển thị cá nhân (/api/v1/me/preferences):
  *    - GET /me/preferences: Xác nhận cấu hình mặc định của tài khoản mới (fontScale=100, theme=LIGHT, highContrast=false).
@@ -34,13 +34,20 @@
  *    - POST /me/preferences/reset: Khôi phục toàn bộ cấu hình về mặc định ban đầu.
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { API_BASE, authHeaders, loginAdmin, registerAndLogin } from './helpers';
 
 // Thư mục lưu 11 ảnh chụp màn hình bằng chứng Responsive & Zoom 200%
 const EVIDENCE_DIR = resolve(process.cwd(), '..', 'docs', 'qa', 'evidence');
+
+// Public routes that must never scroll horizontally. Forgot-password has no auth requirement.
+const PUBLIC_ROUTES = ['/', '/courses', '/auth/login', '/auth/register', '/auth/forgot-password'];
+
+/** Pixels by which the page is wider than the viewport (> 0 means a horizontal scrollbar). */
+const measureOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
   test.beforeAll(() => {
@@ -71,7 +78,7 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
       }
       break;
     }
-    await expect(page).toHaveURL(/\/user$/);
+    await expect(page).toHaveURL(/\/learn$/);
 
     // 2. Kiểm tra cấu trúc ngữ nghĩa HTML (landmarks <main>, <nav> và nút bấm không bị thiếu nhãn)
     const a11yAudit = await page.evaluate(() => {
@@ -108,11 +115,11 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
 
-      for (const route of ['/', '/auth/login', '/auth/register']) {
+      for (const route of PUBLIC_ROUTES) {
         await page.goto(route);
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - window.innerWidth,
-        );
+        // /courses fetches the catalog; measure after it has rendered.
+        await page.waitForLoadState('networkidle');
+        const overflow = await measureOverflow(page);
         overflowReport.push({ route, viewport: vp.name, overflowPx: overflow });
 
         const slug = route === '/' ? 'home' : route.replace(/\//g, '-').slice(1);
@@ -120,12 +127,26 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
           path: resolve(EVIDENCE_DIR, `${slug}-${vp.name}.png`),
           fullPage: true,
         });
+        // Hard assertion (after the screenshot so the evidence is kept even on failure).
+        expect(overflow, `horizontal overflow of ${route} at ${vp.name}`).toBeLessThanOrEqual(0);
       }
     }
 
-    // 2. Kiểm tra phóng đại chữ 200% tại /admin và /auth/login (bơm sẵn token Admin để tránh Rate Limit)
-    const admin = await loginAdmin(page.request);
+    // 2. 200% text on /auth/login. This runs BEFORE the admin token is injected below: a signed-in
+    //    visitor opening /auth/login is redirected away, which would measure the wrong page.
     await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/auth/login');
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    const loginZoomOverflow = await measureOverflow(page);
+    await page.screenshot({
+      path: resolve(EVIDENCE_DIR, 'login-zoom-200pct.png'),
+      fullPage: true,
+    });
+
+    // 3. /admin at 375px and at 200% text (admin token injected to avoid the login rate limit).
+    const admin = await loginAdmin(page.request);
     await page.addInitScript(
       ({ accessToken, refreshToken }) => {
         sessionStorage.setItem('accessToken', accessToken);
@@ -133,40 +154,39 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
       },
       admin,
     );
+
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/admin');
     await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    const adminMobileOverflow = await measureOverflow(page);
+    await page.screenshot({
+      path: resolve(EVIDENCE_DIR, 'admin-mobile-375.png'),
+      fullPage: true,
+    });
 
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '200%';
     });
-    const zoom200Overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
+    const zoom200Overflow = await measureOverflow(page);
     await page.screenshot({
       path: resolve(EVIDENCE_DIR, 'admin-zoom-200pct.png'),
       fullPage: true,
     });
 
-    await page.goto('/auth/login');
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
-    const loginZoomOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    await page.screenshot({
-      path: resolve(EVIDENCE_DIR, 'login-zoom-200pct.png'),
-      fullPage: true,
-    });
-
     console.log('RESPONSIVE_OVERFLOW_REPORT:', JSON.stringify({
       overflowReport,
+      adminMobile375Overflow: adminMobileOverflow,
       adminZoom200Overflow: zoom200Overflow,
       loginZoom200Overflow: loginZoomOverflow,
     }));
 
-    // Đảm bảo trang đăng nhập không bị tràn ngang khi phóng chữ 200%
-    expect(loginZoomOverflow).toBeLessThanOrEqual(0);
+    expect(loginZoomOverflow, 'login at 200% text').toBeLessThanOrEqual(0);
+    expect(adminMobileOverflow, '/admin at 375px').toBeLessThanOrEqual(0);
+    expect(zoom200Overflow, '/admin at 200% text').toBeLessThanOrEqual(0);
   });
 
   test('Accessibility Preferences API (GET, PUT fontScale 150 + DARK + highContrast, POST reset)', async ({

@@ -10,13 +10,17 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
+import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.course.dto.request.CourseFilter;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
@@ -39,13 +43,16 @@ public class CourseApiAdapter implements CourseApi {
     private final CourseTeamMemberRepository teamMembers;
 
     private final AccessPolicy policy;
+    /** The owner's publish rule, reused so an administrator restore cannot publish what the owner could not. */
+    private final CoursePublishPolicy publishPolicy;
 
     public CourseApiAdapter(CourseRepository courses, LessonRepository lessons,
-            CourseTeamMemberRepository teamMembers, AccessPolicy policy) {
+            CourseTeamMemberRepository teamMembers, AccessPolicy policy, CoursePublishPolicy publishPolicy) {
         this.courses = courses;
         this.lessons = lessons;
         this.teamMembers = teamMembers;
         this.policy = policy;
+        this.publishPolicy = publishPolicy;
     }
 
     @Override
@@ -127,36 +134,86 @@ public class CourseApiAdapter implements CourseApi {
     @Transactional(readOnly = true)
     public Page<CourseRef> searchCourses(String query, String visibility, Pageable pageable) {
         CourseStatus status = parseVisibility(visibility);
+        // A page needs a total order: without ORDER BY the database may return the rows in a different order for each
+        // page request, so a course could appear on two pages or on none. Id breaks ties between equal update times.
+        Pageable stable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.desc("id")));
         return courses.findAll(CourseSpecification.byFilter(new CourseFilter(query, null, null), status),
-                pageable).map(this::toRef);
+                stable).map(this::toRef);
     }
 
+    /**
+     * FR-ADM-04. The input is validated first, then the course row is locked ({@code SELECT ... FOR UPDATE}) and the
+     * decision is made on the locked state: two administrators (or an administrator and the owner) are serialized,
+     * and the second one sees the first one's result. Go equivalent: take a per-course mutex, then read the status.
+     * <ul>
+     *   <li>Same visibility as now: no write, {@code changed == false}.</li>
+     *   <li>Hide: only from PUBLISHED. A DRAFT is refused (its content would be frozen for good, see
+     *       {@code COURSE_CONTENT_LOCKED}) and so is anything else. The hide sets {@code hiddenByAdmin}, the flag the
+     *       owner's own visibility change checks.</li>
+     *   <li>Restore: only from HIDDEN with {@code hiddenByAdmin} set (never over the owner's own hide), and only when
+     *       the course still passes the owner's publish rule. The flag is cleared.</li>
+     * </ul>
+     * The write goes through {@code saveAndFlush} so {@code version} is incremented: an editor form the owner loaded
+     * before the hide is then answered with {@code COURSE_VERSION_CONFLICT} instead of silently overwriting it.
+     */
     @Override
     @Transactional
-    public CourseRef changeVisibilityByAdmin(UUID courseId, String newVisibility) {
-        Course course = courses.findById(courseId).orElseThrow(() -> CourseErrors.courseNotFound(courseId));
+    public VisibilityChange changeVisibilityByAdmin(UUID courseId, String newVisibility) {
         CourseStatus target = parseVisibility(newVisibility);
         if (target == null) {
             throw CourseErrors.invalidField("visibility", "is required");
         }
+        // Lock first: everything below is decided on the state no other writer can change until this commit.
+        Course course = courses.findByIdForUpdate(courseId).orElseThrow(() -> CourseErrors.courseNotFound(courseId));
 
         CourseStatus current = course.getStatus();
         if (current == target) {
-            return toRef(course);
+            // Idempotent repeat: nothing is written, so the caller must not audit or announce anything.
+            return new VisibilityChange(toRef(course), false);
         }
 
-        boolean allowed = target == CourseStatus.HIDDEN
-                ? current == CourseStatus.DRAFT || current == CourseStatus.PUBLISHED
-                : target == CourseStatus.PUBLISHED && current == CourseStatus.HIDDEN;
-        if (!allowed) {
+        if (target == CourseStatus.HIDDEN) {
+            if (current != CourseStatus.PUBLISHED) {
+                throw CourseErrors.invalidVisibility(current.name(), target.name());
+            }
+            course.setStatus(CourseStatus.HIDDEN);
+            course.setHiddenByAdmin(true);
+        } else if (target == CourseStatus.PUBLISHED) {
+            if (current != CourseStatus.HIDDEN) {
+                throw CourseErrors.invalidVisibility(current.name(), target.name());
+            }
+            // Decision Q2: an administrator never overrides a course its owner chose to hide.
+            if (!course.isHiddenByAdmin()) {
+                throw CourseErrors.notHiddenByAdmin();
+            }
+            // The same rule as the owner's publish: content may have been emptied while the course was hidden.
+            if (!publishPolicy.isPublishable(courseId)) {
+                throw CourseErrors.notReadyToPublish();
+            }
+            course.setStatus(CourseStatus.PUBLISHED);
+            course.setHiddenByAdmin(false);
+            if (course.getPublishedAt() == null) {
+                course.setPublishedAt(Instant.now());
+            }
+        } else {
+            // DRAFT is never a target of an administrator.
             throw CourseErrors.invalidVisibility(current.name(), target.name());
         }
 
-        course.setStatus(target);
-        if (target == CourseStatus.PUBLISHED && course.getPublishedAt() == null) {
-            course.setPublishedAt(Instant.now());
+        return new VisibilityChange(toRef(flushVersioned(course)), true);
+    }
+
+    /**
+     * Writes now so the incremented {@code version} is already on the entity. The row lock makes an optimistic-lock
+     * failure unlikely here; it keeps the same 409 code as the owner's path as a safety net.
+     */
+    private Course flushVersioned(Course course) {
+        try {
+            return courses.saveAndFlush(course);
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            throw CourseErrors.versionConflict();
         }
-        return toRef(courses.save(course));
     }
 
     private static CourseStatus parseVisibility(String visibility) {

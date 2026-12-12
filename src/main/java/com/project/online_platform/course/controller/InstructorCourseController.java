@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,7 +41,11 @@ public class InstructorCourseController {
         this.currentUser = currentUser;
     }
 
-    /** FR-CRS-12: the caller's courses. */
+    /**
+     * FR-CRS-12: the caller's courses. The platform permission {@code course:create} (held by every account) is the
+     * entry ticket of the instructor area; method security answers 403 ACCESS_DENIED without it.
+     */
+    @PreAuthorize("hasAuthority('course:create')")
     @GetMapping
     public PageResponse<InstructorCourseItem> list(@RequestParam(required = false) String q,
             @RequestParam(required = false) CourseStatus status,
@@ -49,7 +54,8 @@ public class InstructorCourseController {
         return courseService.listCourses(currentUser.requireUserId(request), q, status, page, size);
     }
 
-    /** FR-CRS-05: create a Draft course. */
+    /** FR-CRS-05: create a Draft course. Needs the platform permission {@code course:create}. */
+    @PreAuthorize("hasAuthority('course:create')")
     @PostMapping
     public ResponseEntity<CourseResponse> create(@Valid @RequestBody CreateCourseRequest body,
             HttpServletRequest request) {

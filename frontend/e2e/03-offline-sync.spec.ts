@@ -15,10 +15,11 @@
  * 
  * - Test 2 (Offline Assessment Guard & Session Isolation - /api/v1/offline/*):
  *      + Đề PRACTICE (luyện tập): Cho phép tải gói đề kèm đáp án (200) và đồng bộ kết quả làm bài offline (200).
- *      + Đề GRADED (tính điểm): Chặn tải về (403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN) và chặn nộp offline (403 OFFLINE_GRADED_SUBMISSION_FORBIDDEN).
+ *      + Đề GRADED (tính điểm): Chặn tải về (403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN) và từ chối nộp offline
+ *        (200, mục REJECTED với code OFFLINE_GRADED_SUBMISSION_FORBIDDEN). Cần ghi danh vào khóa đã publish trước.
  *      + Reconnect & Đổi user: Cấp mới Access Token bằng Refresh Token khi hết hạn lúc offline; ngắt/bật mạng trên trình duyệt;
  *        đăng xuất phải xóa sạch sessionStorage để người dùng sau không dùng nhầm phiên cũ.
- *      + Tài khoản bị khóa (LOCKED): Admin khóa tài khoản -> mọi request đồng bộ offline sau đó đều bị chặn (403 ACCOUNT_LOCKED).
+ *      + Tài khoản bị khóa (LOCKED): Admin khóa tài khoản -> token đang giữ bị thu hồi, mọi request đồng bộ offline sau đó bị chặn (401 TOKEN_REVOKED/ACCOUNT_LOCKED).
  */
 
 import { expect, test } from '@playwright/test';
@@ -83,7 +84,9 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
 
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
-      data: { visibility: 'PUBLISHED' },
+      // expectedVersion is mandatory on PATCH visibility; without a PUBLISHED course the enrolment below
+      // fails and every sync item is REJECTED.
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version },
     });
 
     await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
@@ -218,6 +221,39 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       })
     ).json();
 
+    // Practice packages and offline sync require an enrolled learner, so the course needs publishable content
+    // (course content is only editable while DRAFT, hence add it before publishing), then publish and enrol.
+    const ogSec = await (
+      await request.post(`${API_BASE}/instructor/courses/${course.id}/sections`, {
+        headers: authHeaders(instructor.accessToken),
+        data: { title: 'S1', description: '' },
+      })
+    ).json();
+    const ogLessonRes = await request.post(
+      `${API_BASE}/instructor/courses/${course.id}/sections/${ogSec.id}/lessons`,
+      {
+        headers: authHeaders(instructor.accessToken),
+        data: {
+          title: 'L1',
+          description: '',
+          contentType: 'TEXT',
+          contentUrl: null,
+          content: 'Read this lesson',
+          durationSeconds: null,
+        },
+      },
+    );
+    expect(ogLessonRes.status()).toBe(201);
+    const ogPublish = await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
+      headers: authHeaders(instructor.accessToken),
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version },
+    });
+    expect(ogPublish.status()).toBe(200);
+    const ogEnrol = await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
+      headers: authHeaders(learner.accessToken),
+    });
+    expect(ogEnrol.status()).toBe(201);
+
     // Helper tạo nhanh 1 đề PRACTICE hoặc GRADED đã publish
     const makePublished = async (mode: 'PRACTICE' | 'GRADED') => {
       const asm = await (
@@ -298,8 +334,13 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         ],
       },
     });
-    expect(syncGraded.status()).toBe(403);
-    expect((await syncGraded.json()).code).toBe('OFFLINE_GRADED_SUBMISSION_FORBIDDEN');
+    // Contract: /offline/sync answers 200 with a per-item receipt; a GRADED item is REJECTED with a code
+    // (OfflineGuardService.syncOfflineAttempts) instead of failing the whole request with 403.
+    expect(syncGraded.status()).toBe(200);
+    const gradedBody = await syncGraded.json();
+    expect(gradedBody.syncedCount).toBe(0);
+    expect(gradedBody.results[0].status).toBe('REJECTED');
+    expect(gradedBody.results[0].code).toBe('OFFLINE_GRADED_SUBMISSION_FORBIDDEN');
 
     // 3. Reconnect: Dùng refreshToken xin cấp lại accessToken mới
     const refreshRes = await request.post(`${API_BASE}/auth/refresh`, {
@@ -310,7 +351,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     expect(refreshed.accessToken).toBeTruthy();
 
     // 4. Chromium setOffline(true) & Logout xóa sạch sessionStorage tránh lẫn user
-    await loginViaUi(page, learner.username, learner.password, /\/user$/);
+    await loginViaUi(page, learner.username, learner.password, /\/learn$/);
 
     await page.context().setOffline(true);
     const isOffline = await page.evaluate(() => navigator.onLine);
@@ -343,7 +384,10 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         ],
       },
     });
-    expect(lockedSync.status()).toBe(403);
-    expect((await lockedSync.json()).code).toBe('ACCOUNT_LOCKED');
+    // Contract: AccountStateFilter rejects the token before the controller. Locking bumps the account's session
+    // version (AccountAdministrationService.changeStatus), so the held access token is answered 401 TOKEN_REVOKED
+    // (401 ACCOUNT_LOCKED if the version still matched); the 403 ACCOUNT_LOCKED in OfflineGuardService is a backstop.
+    expect(lockedSync.status()).toBe(401);
+    expect(['TOKEN_REVOKED', 'ACCOUNT_LOCKED']).toContain((await lockedSync.json()).code);
   });
 });

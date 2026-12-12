@@ -27,7 +27,7 @@ public final class CourseErrors {
 
     public static ApiException forbidden() {
         return new ApiException(HttpStatus.FORBIDDEN, "COURSE_FORBIDDEN",
-                "Only the course team can change this course");
+                "Only the course owner can change this course");
     }
 
     public static ApiException invalidVisibility(String from, String to) {
@@ -70,6 +70,16 @@ public final class CourseErrors {
                 "A course cannot have more than " + maxMembers + " teaching assistants");
     }
 
+    /**
+     * The target account of "add teaching assistant" does not exist or is not ACTIVE (locked or deleted). The two
+     * cases share one answer on purpose, so the endpoint cannot be used to probe which user ids exist. The body
+     * keeps the {@code errors} map of {@link #invalidField} (field {@code userId}) next to its own stable code.
+     */
+    public static ApiException teamUserNotAvailable() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "TEAM_USER_NOT_AVAILABLE", "Validation failed",
+                Map.of("errors", Map.of("userId", "must be an active account")));
+    }
+
     public static ApiException sectionNotFound(UUID id) {
         return new ApiException(HttpStatus.NOT_FOUND, "SECTION_NOT_FOUND", "Section not found: " + id);
     }
@@ -99,6 +109,24 @@ public final class CourseErrors {
     public static ApiException hiddenByAdmin() {
         return new ApiException(HttpStatus.CONFLICT, "COURSE_HIDDEN_BY_ADMIN",
                 "An administrator hid this course; only an administrator can change its visibility");
+    }
+
+    /**
+     * An administrator asked to restore a HIDDEN course that its owner hid. That decision is the owner's, so the
+     * administrator path refuses it instead of overriding it (the mirror of {@link #hiddenByAdmin()}).
+     */
+    public static ApiException notHiddenByAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_NOT_HIDDEN_BY_ADMIN",
+                "This course was hidden by its owner, so an administrator cannot restore it");
+    }
+
+    /**
+     * Chapters, lessons and lesson material can only change while the course is a DRAFT. After publishing (and
+     * while hidden) learners may already hold progress on them, so the structure is frozen.
+     */
+    public static ApiException contentLocked() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_CONTENT_LOCKED",
+                "Chapters and lessons can only be changed while the course is a draft");
     }
 
     public static ApiException invalidField(String field, String detail) {

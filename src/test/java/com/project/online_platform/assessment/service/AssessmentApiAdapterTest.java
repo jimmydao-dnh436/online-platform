@@ -3,13 +3,16 @@ package com.project.online_platform.assessment.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -50,7 +52,8 @@ class AssessmentApiAdapterTest {
     @Mock
     private LearningApi learningApi;
 
-    @InjectMocks
+    private static final Instant NOW = Instant.parse("2026-12-03T12:00:00Z");
+
     private AssessmentApiAdapter adapter;
 
     private UUID studentId;
@@ -58,6 +61,8 @@ class AssessmentApiAdapterTest {
 
     @BeforeEach
     void setUp() {
+        adapter = new AssessmentApiAdapter(assessments, questions, attempts, learningApi,
+                Clock.fixed(NOW, ZoneOffset.UTC));
         studentId = UUID.randomUUID();
         courseId = UUID.randomUUID();
     }
@@ -151,13 +156,48 @@ class AssessmentApiAdapterTest {
     }
 
     @Test
+    void recordOfflinePracticeRejectsAnItemWithoutLocalAttemptIdBeforeTouchingAnyRepository() {
+        OfflinePracticeOutcome outcome = adapter.recordOfflinePractice(
+                studentId, UUID.randomUUID(), null, BigDecimal.TEN,
+                Instant.parse("2026-12-03T10:00:00Z"), Instant.parse("2026-12-03T10:10:00Z"));
+
+        assertThat(outcome.rejectionCode()).isEqualTo("LOCAL_ATTEMPT_ID_REQUIRED");
+        verifyNoInteractions(attempts, assessments);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "2026-12-03T10:00:00Z, 2026-12-03T12:05:01Z, TIMESTAMP_IN_FUTURE",
+            "2026-12-03T12:05:01Z, 2026-12-03T12:06:00Z, TIMESTAMP_IN_FUTURE",
+            "2026-12-03T10:00:00Z, 2026-12-03T12:05:00Z, ",
+            "2026-12-03T10:00:00Z, 2026-12-03T10:00:00Z, " })
+    void recordOfflinePracticeBoundsClientTimestampsByFiveMinutesOfClockDrift(
+            Instant startedAt, Instant completedAt, String expectedCode) {
+        UUID practiceId = UUID.randomUUID();
+        when(assessments.findById(practiceId)).thenReturn(Optional.of(
+                assessment(practiceId, AssessmentMode.PRACTICE, AssessmentStatus.PUBLISHED)));
+        when(learningApi.isEnrolled(studentId, courseId)).thenReturn(true);
+        when(attempts.findByStudentIdAndLocalAttemptId(any(), any())).thenReturn(Optional.empty());
+        lenient().when(attempts.save(any())).thenAnswer(inv -> {
+            AssessmentAttemptEntity a = inv.getArgument(0);
+            a.setId(UUID.randomUUID());
+            return a;
+        });
+
+        OfflinePracticeOutcome outcome = adapter.recordOfflinePractice(
+                studentId, practiceId, UUID.randomUUID(), null, startedAt, completedAt);
+
+        assertThat(outcome.rejectionCode()).isEqualTo(expectedCode);
+    }
+
+    @Test
     void recordOfflinePracticeRejectsGradedAssessment() {
         UUID gradedId = UUID.randomUUID();
         AssessmentEntity graded = assessment(gradedId, AssessmentMode.GRADED, AssessmentStatus.PUBLISHED);
         when(assessments.findById(gradedId)).thenReturn(Optional.of(graded));
 
         OfflinePracticeOutcome outcome = adapter.recordOfflinePractice(
-                studentId, gradedId, null, BigDecimal.TEN,
+                studentId, gradedId, UUID.randomUUID(), BigDecimal.TEN,
                 Instant.parse("2026-12-03T10:00:00Z"),
                 Instant.parse("2026-12-03T10:10:00Z"));
 

@@ -68,8 +68,8 @@ public class SecurityConfig {
 
     /**
      * GET endpoints of the API documentation (Swagger UI and the OpenAPI JSON it reads). Public so the
-     * documentation can be opened before logging in; switch them off on production with
-     * {@code springdoc.api-docs.enabled=false} and {@code springdoc.swagger-ui.enabled=false}.
+     * documentation can be opened before logging in. They are disabled by default in {@code application.yaml} and
+     * answer 404 unless the environment sets {@code SPRINGDOC_ENABLED=true}.
      */
     private static final String[] PUBLIC_DOCS_ENDPOINTS = {
             "/swagger-ui.html",
@@ -156,12 +156,19 @@ public class SecurityConfig {
                 // Tokens travel in a header, not in cookies, so there is no session for CSRF to attack.
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 403 from @PreAuthorize gets a Problem Details body with code ACCESS_DENIED instead of an empty
+                // one. 401 is untouched: it still comes from the bearer-token entry point.
+                .exceptionHandling(handling -> handling.accessDeniedHandler(new ProblemAccessDeniedHandler()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST_ENDPOINTS).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_DOCS_ENDPOINTS).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET_ENDPOINTS).permitAll()
                         // Spring forwards unhandled errors to /error; blocking it would hide the real status.
                         .requestMatchers("/error").permitAll()
+                        // Defence in depth for the whole administration area: every endpoint under it is for the
+                        // platform ADMIN role, even if a future endpoint forgets its @PreAuthorize. Finer permission
+                        // checks (for example category:manage) still apply on top of this rule.
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         // Every other endpoint needs a valid token; finer rules use @PreAuthorize on the endpoint.
                         // ERROR 401 (empty body, from Spring Security, not GlobalExceptionHandler): no token,
                         // or an invalid/expired one. The same 401 is returned for a bad token even on the

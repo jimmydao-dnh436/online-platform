@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -108,7 +109,7 @@ public class AssessmentExecutionService {
         }
 
         if (assessment.getMaxAttempts() != null) {
-            long used = attempts.countByAssessmentIdAndStudentId(assessmentId, studentId);
+            long used = attempts.countByAssessmentIdAndStudentIdAndOfflineSyncFalse(assessmentId, studentId);
             if (used >= assessment.getMaxAttempts()) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "MAX_ATTEMPTS_EXCEEDED",
                         "Maximum attempts reached for this assessment");
@@ -201,6 +202,13 @@ public class AssessmentExecutionService {
 
     @Transactional
     public AttemptResultResponse submitAttempt(UUID attemptId, UUID studentId, SubmitAttemptRequest req) {
+        // Only the assessment id is read before the lock: loading the attempt first would cache a status that a
+        // concurrent submit may be about to change. Locking the assessment row (same order as startAttempt and
+        // publishGrades, so no deadlock) serialises this submit against publishGrades, then the attempt is read fresh.
+        UUID assessmentId = attempts.findAssessmentIdById(attemptId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         AssessmentAttemptEntity attempt = attempts.findById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
 
@@ -208,8 +216,6 @@ public class AssessmentExecutionService {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_ATTEMPT", "This attempt belongs to another student");
         }
 
-        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
         }
@@ -219,6 +225,13 @@ public class AssessmentExecutionService {
 
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
             return buildResult(assessment, attempt, questionList);
+        }
+
+        // Published grades are final. An attempt left open (for example one without a time limit) must not be
+        // scorable afterwards, or the student could read the revealed key and submit it for full marks.
+        if (assessment.getMode() == AssessmentMode.GRADED && assessment.isGradesPublished()) {
+            throw new ApiException(HttpStatus.CONFLICT, "GRADES_ALREADY_PUBLISHED",
+                    "Grades have already been published, so this attempt can no longer be submitted");
         }
 
         Instant now = Instant.now(clock);
@@ -274,13 +287,17 @@ public class AssessmentExecutionService {
 
     @Transactional
     public AttemptResultResponse gradeEssayQuestions(UUID attemptId, UUID graderId, GradeEssayRequest req) {
-        AssessmentAttemptEntity attempt = attempts.findById(attemptId)
+        // 1. Permission first, from rows read without any lock: only a caller who may grade this attempt can ever take
+        //    the grading lock, so nobody else can hold it and turn a legitimate grader's request into a 409.
+        UUID assessmentId = attempts.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
-
-        AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
+        AssessmentEntity assessment = assessments.findById(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
 
+        // 2. Then lock the attempt without waiting (see the repository): a concurrent grader is answered 409 instead
+        //    of being queued. The attempt is loaded here for the first time, so its status is the locked, current one.
+        AssessmentAttemptEntity attempt = loadAttemptForGrading(attemptId);
         if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ATTEMPT_NOT_SUBMITTED", "Cannot grade an in-progress attempt");
         }
@@ -367,6 +384,17 @@ public class AssessmentExecutionService {
         return buildResult(assessment, attempt, questionList);
     }
 
+    /** Loads the attempt under the no-wait grading lock; a lock held by another grader becomes 409 CONCURRENT_UPDATE. */
+    private AssessmentAttemptEntity loadAttemptForGrading(UUID attemptId) {
+        try {
+            return attempts.findByIdForGrading(attemptId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+        } catch (PessimisticLockingFailureException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "CONCURRENT_UPDATE",
+                    "The attempt is being graded by another request, please retry");
+        }
+    }
+
     private List<AssessmentResponse.QuestionDto> loadQuestionDtos(AssessmentEntity assessment) {
         return questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId())
                 .stream()
@@ -399,7 +427,9 @@ public class AssessmentExecutionService {
     private AttemptResultResponse buildResult(AssessmentEntity assessment,
                                               AssessmentAttemptEntity attempt,
                                               List<AssessmentQuestionEntity> questionList) {
-        boolean revealGrades = assessment.getMode() == AssessmentMode.PRACTICE || assessment.isGradesPublished();
+        // An unsubmitted attempt never sees the key or the explanations: it could still use them in its own submission.
+        boolean revealGrades = attempt.getStatus() != AttemptStatus.IN_PROGRESS
+                && (assessment.getMode() == AssessmentMode.PRACTICE || assessment.isGradesPublished());
         return buildResultInternal(assessment, attempt, questionList, revealGrades);
     }
 

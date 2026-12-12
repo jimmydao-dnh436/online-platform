@@ -1,36 +1,51 @@
-import Home from './features/Home.tsx'
-import LogIn from './features/auth/LogIn.tsx' 
-import Register from './features/auth/Register.tsx'
-import AdminHome from './features/admin/AdminHome.tsx'
-import UserHome from './features/user/UserHome.tsx'
-import Barrier from './services/barrier.tsx'
-import Dashboard from './features/admin/Dashboard.tsx'
-import UserMgr from './features/admin/UserMgr.tsx'
-import CourseMgr from './features/admin/CourseMgr.tsx'
-import ReportMgr from './features/admin/ReportMgr.tsx'
-import AuditLog from './features/admin/AuditLog.tsx'
-import { createBrowserRouter, createRoutesFromElements, Route } from 'react-router-dom'
+import { createBrowserRouter } from "react-router-dom";
+import AppLayout from "./components/AppLayout";
+import AppRoot from "./components/AppRoot";
+import RequireAdmin from "./components/RequireAdmin";
+import RequireAuth from "./components/RequireAuth";
+import RouteError from "./components/RouteError";
+import Home from "./features/Home";
+import NotFound from "./features/NotFound";
+import { accountRoutes, authRoutes } from "./features/auth/routes";
+import { adminRoutes } from "./features/admin/routes";
+import { catalogRoutes } from "./features/catalog/routes";
+import { instructorRoutes } from "./features/instructor/routes";
+import { learningRoutes } from "./features/learning/routes";
 
-const router = createBrowserRouter(
-  createRoutesFromElements(
-    <>
-      <Route path="/" element={<Home/>} />
-      <Route path="/auth/login" element={<LogIn/>}/>
-      <Route path="auth/register" element={<Register/>}/>
-      <Route element={<Barrier requiredRole='USER'/>}>
-        <Route path="/user" element={<UserHome/>}/>
-      </Route>
-      <Route element={<Barrier requiredRole='ADMIN'/>}>
-        <Route path="/admin" element={<AdminHome/>}>
-          <Route index element={<Dashboard />} />
-          <Route path="users" element={<UserMgr />} />
-          <Route path="courses" element={<CourseMgr />} />
-          <Route path="reports" element={<ReportMgr />} />
-          <Route path="audit-log" element={<AuditLog />} />
-        </Route>
-      </Route>
-    </>
-  )
-)
+// Route tree. Feature agents edit ONLY their own features/<name>/routes.tsx; this file just mounts
+// the four arrays under the right guard:
+//   catalog     public
+//   auth        public, full-screen (login, register, forgot/reset password)
+//   account     RequireAuth
+//   learning    RequireAuth
+//   instructor  RequireAuth
+//   admin       RequireAuth + RequireAdmin
+// Login/register are full-screen (no Navbar); everything else shares AppLayout.
+const router = createBrowserRouter([
+  {
+    element: <AppRoot />,
+    errorElement: <RouteError />,
+    children: [
+      ...authRoutes,
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, element: <Home /> },
+          ...catalogRoutes,
+          {
+            element: <RequireAuth />,
+            children: [
+              ...accountRoutes,
+              ...learningRoutes,
+              ...instructorRoutes,
+              { element: <RequireAdmin />, children: adminRoutes },
+            ],
+          },
+          { path: "*", element: <NotFound /> },
+        ],
+      },
+    ],
+  },
+]);
 
 export default router;

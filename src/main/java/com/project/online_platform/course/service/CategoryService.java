@@ -84,21 +84,21 @@ public class CategoryService {
      * course create/move that holds the category under {@code FOR SHARE}; once this commits, a later assignment
      * to the category is refused. Courses that already use the category are not touched.
      */
-    public CategoryResponse changeCategoryVisibility(UUID categoryId, CategoryStatus targeStatus)
+    public CategoryResponse changeCategoryVisibility(UUID categoryId, CategoryStatus targetStatus)
     {
         CategoryEntity category = categoryRepository.findByIdForUpdate(categoryId)
         .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
 
-        if (targeStatus == null) throw CourseErrors.invalidField("visibility", "is required");
+        if (targetStatus == null) throw CourseErrors.invalidField("visibility", "is required");
 
-        if (targeStatus == category.getStatus()) return toResponse(category);
+        if (targetStatus == category.getStatus()) return toResponse(category);
 
-        category.setStatus(targeStatus);
+        category.setStatus(targetStatus);
         return toResponse(categoryRepository.save(category));
     }
 
 
-    // ============= Internal fucntions =============
+    // ============= Internal functions =============
     private static CategoryResponse toResponse(CategoryEntity category) {
         return new CategoryResponse(category.getId(), category.getTitle(), category.getDescription(), category.getStatus(),
         category.getSlug(), category.getCreatedAt(), category.getCreatedBy());

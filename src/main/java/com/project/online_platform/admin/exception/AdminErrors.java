@@ -34,11 +34,6 @@ public final class AdminErrors {
         return new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found");
     }
 
-    public static ApiException invalidVisibilityChange(String from, String to) {
-        return new ApiException(HttpStatus.CONFLICT, "INVALID_VISIBILITY_CHANGE",
-                "A " + from + " course cannot be changed to " + to + " by an administrator");
-    }
-
     public static ApiException reportNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "REPORT_NOT_FOUND", "Report not found");
     }
