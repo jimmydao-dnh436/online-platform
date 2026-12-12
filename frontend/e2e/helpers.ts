@@ -54,25 +54,40 @@ export async function loginWithRetry(
   throw new Error('Login failed after rate-limit retries');
 }
 
+// Đăng ký tài khoản mới và đăng nhập lấy JWT.
+// RateLimitFilter bản mới áp giới hạn 5 req/phút/IP cho cả /auth/register lẫn /auth/login,
+// nên cần vòng lặp retry chờ 62s khi gặp HTTP 429 để bộ test chạy xuyên suốt.
 export async function registerAndLogin(
   request: APIRequestContext,
   prefix: string,
 ): Promise<Required<TestAccount>> {
   const acc = uniqueAccount(prefix);
-  const reg = await request.post(`${API_BASE}/auth/register`, {
-    data: {
-      username: acc.username,
-      email: acc.email,
-      password: acc.password,
-      displayName: acc.displayName,
-    },
-  });
-  if (!reg.ok()) {
+  let profile: { id: string } | null = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const reg = await request.post(`${API_BASE}/auth/register`, {
+      data: {
+        username: acc.username,
+        email: acc.email,
+        password: acc.password,
+        displayName: acc.displayName,
+      },
+    });
+    if (reg.ok()) {
+      profile = await reg.json();
+      break;
+    }
+    if (reg.status() === 429) {
+      await sleep(62_000);
+      continue;
+    }
     throw new Error(`Register failed (${reg.status()}): ${await reg.text()}`);
   }
-  const profile = await reg.json();
-  const tokens = await loginWithRetry(request, acc.username, acc.password);
+  if (!profile) {
+    throw new Error('Register failed after rate-limit retries');
+  }
 
+  const tokens = await loginWithRetry(request, acc.username, acc.password);
   return {
     ...acc,
     id: profile.id,
@@ -80,6 +95,7 @@ export async function registerAndLogin(
     refreshToken: tokens.refreshToken,
   };
 }
+
 
 export async function loginAdmin(request: APIRequestContext) {
   if (cachedAdmin) {
@@ -138,7 +154,7 @@ export async function ensurePublicCategory(
     const body = await res.json();
     return { id: body.id as string, usedFallback: false };
   }
-  // Known backend bug: CategoryEntity.of sets UUID before @GeneratedValue save -> 409 CONCURRENT_UPDATE
+  // Fallback: nếu POST /categories/add không thành công thì lấy danh mục PUBLIC có sẵn
   const list = await request.get(`${API_BASE}/categories`, {
     headers: authHeaders(adminToken),
   });

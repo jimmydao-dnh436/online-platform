@@ -5,7 +5,7 @@
  *
  * Mô tả 3 TEST CASE:
  * - 1A (Browser UI): Đăng ký tài khoản mới -> Đăng nhập Learner (/user) & Admin (/admin) -> Lưu lại token Learner.
- * - 1B (Browser UI): Truy cập trang quản lý người dùng /admin/users (phát hiện lỗi HTTP 500 do bug KI-03).
+ * - 1B (Browser UI): Truy cập trang quản lý người dùng /admin/users (xác nhận hiển thị danh sách ).
  * - 1C (Backend API E2E): Chạy trọn vẹn vòng đời khóa học qua API:
  *      1. [Instructor] Tạo Course -> Tạo Section -> Tạo Lesson -> Publish khóa học
  *      2.[Learner]    Đăng ký học (Enrol) -> Mở bài -> Học đạt 95% thời lượng (tự động Completed)
@@ -53,7 +53,7 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   });
 
-  test('1B. Browser UI: Admin /admin/users loads user list (detects HTTP 500 bug if unfixed)', async ({
+  test('1B. Browser UI: Admin /admin/users loads user list successfully', async ({
     page,
     request,
   }) => {
@@ -68,7 +68,7 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     );
     await page.goto('/admin/users');
 
-    // Hiện tại UserMgr.tsx in dữ liệu JSON vào thẻ <pre>; nếu Backend lỗi KI-03 (500) bước này sẽ fail
+    // UserMgr.tsx hiển thị dữ liệu danh sách user trong thẻ <pre> (trước đây lỗi 500 do KI-03, nay đã fix)
     await expect(page.locator('pre')).toBeVisible({ timeout: 8000 });
   });
 
@@ -84,7 +84,7 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
 
     const category = await ensurePublicCategory(request, adminTokens.accessToken);
 
-    // 1. Instructor tạo Course ở trạng thái nháp (DRAFT) — hiện bị chặn bởi bug KI-01 (lệch cột sub_title)
+    // 1. Instructor tạo Course ở trạng thái nháp (DRAFT)
     const courseRes = await request.post(`${API_BASE}/instructor/courses`, {
       headers: authHeaders(instructor.accessToken),
       data: {
@@ -127,13 +127,15 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     expect(lessonRes.status()).toBe(201);
     const lesson = await lessonRes.json();
 
+    // Publish khóa học: áp dụng Optimistic Locking nên bắt buộc gửi kèm expectedVersion = course.version
     const publishRes = await request.patch(
       `${API_BASE}/instructor/courses/${course.id}/visibility`,
       {
         headers: authHeaders(instructor.accessToken),
-        data: { visibility: 'PUBLISHED' },
+        data: { visibility: 'PUBLISHED', expectedVersion: course.version },
       },
     );
+    
     expect(publishRes.status()).toBe(200);
     expect((await publishRes.json()).status).toBe('PUBLISHED');
 

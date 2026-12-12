@@ -26,6 +26,7 @@ ADMIN_PASSWORD=Hackingtothegate2000*
 
 ## Activate database
 ```powershell
+    docker compose down -v
     docker compose up -d
 ```
 ## Run backend

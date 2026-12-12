@@ -8,19 +8,19 @@
  *      + Guest (chưa đăng nhập) vào /user hoặc /admin -> bị đẩy về trang chủ /.
  *      + USER (học viên) cố vào /admin -> bị đẩy ngược về /user.
  * - Test 2 (API Permission Matrix - 5 vai trò: Guest, Admin, Instructor, Learner A, Learner B):
- *      + Chặn Guest gọi API cần xác thực (401) và chặn User thường gọi API Admin/tạo Category (403).
- *      + Chặn Learner B sửa/publish khóa học của Instructor (403).
+ *      + Guest được xem danh mục & khóa học công khai.
+ *      + Chặn User thường gọi API Admin/tạo Category (403) và chặn Learner B sửa/publish khóa học của Instructor (403).
  *      + Chặn ghi danh vào khóa học chưa publish (409 COURSE_NOT_PUBLISHED).
  *      + Chặn Admin & Instructor tự ghi danh học chính khóa học (403 ENROLMENT_FORBIDDEN).
- *      + Chặn Learner B xem bài học khi chưa ghi danh (403 NOT_ENROLLED).
+ *      + Chặn Learner B xem bài học (403 NOT_ENROLLED) và vào thi khi chưa ghi danh (403 ASSESSMENT_FORBIDDEN).
  *      + Chặn Learner A bấm hoàn thành bài học khi mới xem 50% (422 COMPLETION_THRESHOLD_NOT_MET).
  *      + Chặn Learner B nộp hộ bài làm của Learner A (403 FORBIDDEN_ATTEMPT) và chặn thi quá maxAttempts (403 MAX_ATTEMPTS_EXCEEDED).
  * - Test 3 (TA - Teaching Assistant Boundaries):
  *      + Chặn người ngoài tự thêm TA vào khóa học (403).
- *      + Instructor thêm TA với canGrade=false -> Chặn TA tự nâng quyền canGrade=true (403).
+ *      + Instructor thêm TA với canGrade=false -> Chặn TA tự nâng quyền canGrade=true (403) và chặn TA chấm bài (403 ASSESSMENT_FORBIDDEN).
  *      + Chặn TA tự ghi danh làm học viên trong khóa mình hỗ trợ (403 ENROLMENT_FORBIDDEN).
  *      + Cho phép TA xem danh sách học viên (200) nhưng chặn người ngoài (403).
- *      + Instructor cấp quyền canGrade=true cho TA (200).
+ *      + Instructor cấp quyền canGrade=true cho TA (200) -> TA chấm bài tự luận thành công (200 GRADED).
  */
 
 import { expect, test } from '@playwright/test';
@@ -60,7 +60,13 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     const learnerA = await registerAndLogin(request, 'authz_la');
     const learnerB = await registerAndLogin(request, 'authz_lb');
 
-    // 1. Guest không gửi kèm JWT token -> phải trả về 401 Unauthorized
+    // 1. Guest không gửi JWT: xem Catalog công khai được 200 (SecurityConfig đã mở public GET - fix KI-07),
+    // nhưng gọi API cần xác thực (/auth/me) phải bị chặn 401 Unauthorized
+    const guestCourses = await request.get(`${API_BASE}/courses`);
+    expect(guestCourses.status()).toBe(200);
+    const guestCategories = await request.get(`${API_BASE}/categories`);
+    expect(guestCategories.status()).toBe(200);
+
     const guestMe = await request.get(`${API_BASE}/auth/me`);
     expect(guestMe.status()).toBe(401);
 
@@ -76,7 +82,7 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     });
     expect(userCreateCat.status()).toBe(403);
 
-    // Khởi tạo khóa học nháp (DRAFT) thuộc quyền sở hữu của Instructor (hiện bị chặn nếu chưa fix KI-01)
+    // Tạo khóa học nháp (DRAFT) thuộc quyền sở hữu của Instructor
     const cat = await ensurePublicCategory(request, admin.accessToken);
 
     const course = await (
@@ -119,11 +125,12 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     ).json();
 
     // 3. Kiểm tra Ownership: Learner B không phải chủ khóa học nên không được publish -> 403
+    // Phải gửi kèm expectedVersion hợp lệ để request và kiểm tra quyền
     const hijackCourse = await request.patch(
       `${API_BASE}/instructor/courses/${course.id}/visibility`,
       {
         headers: authHeaders(learnerB.accessToken),
-        data: { visibility: 'PUBLISHED' },
+        data: { visibility: 'PUBLISHED', expectedVersion: course.version },
       },
     );
     expect(hijackCourse.status()).toBe(403);
@@ -138,7 +145,7 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     // Publish khóa học để kiểm tra các rule sau khi mở lớp
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
-      data: { visibility: 'PUBLISHED' },
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version }
     });
 
     // 5. Admin và chính Instructor không được phép ghi danh làm học viên -> 403 ENROLMENT_FORBIDDEN
@@ -213,6 +220,13 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
       headers: authHeaders(instructor.accessToken),
     });
 
+    // Learner B chưa ghi danh vào khóa học, không được bắt đầu làm bài thi (403 ASSESSMENT_FORBIDDEN)
+    const unenrolledStart = await request.post(`${API_BASE}/assessments/${asm.id}/attempts`, {
+      headers: authHeaders(learnerB.accessToken),
+    });
+    expect(unenrolledStart.status()).toBe(403);
+    expect((await unenrolledStart.json()).code).toBe('ASSESSMENT_FORBIDDEN');
+
     const attempt = await (
       await request.post(`${API_BASE}/assessments/${asm.id}/attempts`, {
         headers: authHeaders(learnerA.accessToken),
@@ -281,7 +295,7 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     });
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
-      data: { visibility: 'PUBLISHED' },
+      data: { visibility: 'PUBLISHED', expectedVersion: course.version }
     });
 
     // 1. Người ngoài (Outsider) không có quyền thêm TA vào đội ngũ khóa học -> 403
@@ -326,7 +340,69 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     });
     expect(outLearners.status()).toBe(403);
 
-    // 6. Chủ khóa học cấp quyền chấm bài (canGrade = true) cho TA -> 200
+    // 6. Kiểm tra quyền chấm bài thực tế của TA (canGrade = false bị chặn -> canGrade = true được chấm):
+    // Tạo 1 bài kiểm tra có câu tự luận (ESSAY) và cho học viên (outsider sau khi ghi danh) nộp bài
+    const taAsm = await (
+      await request.post(`${API_BASE}/courses/${course.id}/assessments`, {
+        headers: authHeaders(instructor.accessToken),
+        data: {
+          lessonId: null,
+          title: 'TA Grading Permission Quiz',
+          description: '',
+          mode: 'GRADED',
+          timeLimitMinutes: 15,
+          maxAttempts: 1,
+        },
+      })
+    ).json();
+    const taQ = await (
+      await request.post(`${API_BASE}/assessments/${taAsm.id}/questions`, {
+        headers: authHeaders(instructor.accessToken),
+        data: {
+          questionOrder: 1,
+          questionType: 'ESSAY',
+          content: 'Short essay for TA grading check',
+          optionsJson: null,
+          correctAnswer: null,
+          explanation: '',
+          points: 10,
+        },
+      })
+    ).json();
+    await request.post(`${API_BASE}/assessments/${taAsm.id}/publish`, {
+      headers: authHeaders(instructor.accessToken),
+    });
+
+    await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
+      headers: authHeaders(outsider.accessToken),
+    });
+    const taAttempt = await (
+      await request.post(`${API_BASE}/assessments/${taAsm.id}/attempts`, {
+        headers: authHeaders(outsider.accessToken),
+      })
+    ).json();
+    await request.post(`${API_BASE}/attempts/${taAttempt.attemptId}/submit`, {
+      headers: authHeaders(outsider.accessToken),
+      data: { answers: [{ questionId: taQ.questions[0].id, answerText: 'Student essay answer' }] },
+    });
+
+    // 6a. Khi TA đang có canGrade = false -> gọi API chấm tự luận bị chặn 403 ASSESSMENT_FORBIDDEN
+    const taGradeDenied = await request.put(`${API_BASE}/attempts/${taAttempt.attemptId}/grade`, {
+      headers: authHeaders(ta.accessToken),
+      data: {
+        grades: [
+          {
+            questionId: taQ.questions[0].id,
+            earnedPoints: 8,
+            instructorFeedback: 'Should be rejected when canGrade=false',
+          },
+        ],
+      },
+    });
+    expect(taGradeDenied.status()).toBe(403);
+    expect((await taGradeDenied.json()).code).toBe('ASSESSMENT_FORBIDDEN');
+
+    // 6b. Chủ khóa học cấp quyền chấm bài (canGrade = true) cho TA -> 200
     const grantGrade = await request.patch(
       `${API_BASE}/instructor/courses/${course.id}/team/${ta.id}`,
       {
@@ -336,5 +412,21 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     );
     expect(grantGrade.status()).toBe(200);
     expect((await grantGrade.json()).canGrade).toBe(true);
+
+    // 6c. Sau khi được cấp canGrade = true, TA chấm bài tự luận thành công (200 GRADED)
+    const taGradeAllowed = await request.put(`${API_BASE}/attempts/${taAttempt.attemptId}/grade`, {
+      headers: authHeaders(ta.accessToken),
+      data: {
+        grades: [
+          {
+            questionId: taQ.questions[0].id,
+            earnedPoints: 8.5,
+            instructorFeedback: 'Approved after canGrade=true',
+          },
+        ],
+      },
+    });
+    expect(taGradeAllowed.status()).toBe(200);
+    expect((await taGradeAllowed.json()).status).toBe('GRADED');
   });
 });
