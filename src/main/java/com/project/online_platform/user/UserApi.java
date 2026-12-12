@@ -1,6 +1,7 @@
 package com.project.online_platform.user;
 
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -25,4 +26,12 @@ public interface UserApi {
 
     /** True only for a live {@code ACTIVE} account; false for a null, unknown, {@code LOCKED} or deleted id. */
     boolean isActive(UUID userId);
+
+    /**
+     * Display names of the live accounts among {@code ids}, in one batched lookup (no per-id queries), so a list
+     * screen can show who owns each row without an N+1. Status is irrelevant: a {@code LOCKED} owner still has a
+     * name. Unknown and soft-deleted ids are absent from the map, so callers must treat a missing key as "no name".
+     * A null or empty input returns an empty map without querying the database.
+     */
+    Map<UUID, String> displayNames(Collection<UUID> ids);
 }

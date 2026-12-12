@@ -124,4 +124,25 @@ class UserApiAdapterTest {
 
         verifyNoInteractions(users);
     }
+
+    @Test
+    void displayNamesOfNullOrEmptyInputReturnEmptyMapWithoutQuerying() {
+        assertThat(adapter.displayNames(null)).isEmpty();
+        assertThat(adapter.displayNames(List.of())).isEmpty();
+
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void displayNamesAreFetchedInOneQueryPerChunkWithoutDuplicatesOrNulls() {
+        UUID id = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UserRepository.DisplayNameRow row = org.mockito.Mockito.mock(UserRepository.DisplayNameRow.class);
+        when(row.getId()).thenReturn(id);
+        when(row.getDisplayName()).thenReturn("Ada Lovelace");
+        when(users.findDisplayNamesByIdIn(List.of(id, other))).thenReturn(List.of(row));
+
+        assertThat(adapter.displayNames(Arrays.asList(id, null, other, id))).containsExactly(
+                org.assertj.core.api.Assertions.entry(id, "Ada Lovelace"));
+    }
 }

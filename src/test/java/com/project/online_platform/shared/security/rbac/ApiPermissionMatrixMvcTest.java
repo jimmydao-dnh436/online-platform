@@ -73,7 +73,12 @@ import com.project.online_platform.assessment.repository.AssessmentRepository;
 import com.project.online_platform.assessment.repository.AttemptAnswerRepository;
 import com.project.online_platform.assessment.service.AssessmentApiAdapter;
 import com.project.online_platform.assessment.service.AssessmentAuthoringService;
+import com.project.online_platform.assessment.service.AssessmentDraftEditingService;
+import com.project.online_platform.assessment.service.AssessmentAccess;
 import com.project.online_platform.assessment.service.AssessmentExecutionService;
+import com.project.online_platform.assessment.service.AttemptDeadlinePolicy;
+import com.project.online_platform.assessment.service.AttemptDraftService;
+import com.project.online_platform.assessment.service.AttemptScorer;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.controller.AdminCategoryController;
@@ -109,9 +114,11 @@ import com.project.online_platform.interaction.controller.DeadlineReminderContro
 import com.project.online_platform.interaction.controller.DiscussionController;
 import com.project.online_platform.interaction.controller.InstructorAnnouncementController;
 import com.project.online_platform.interaction.controller.NotificationController;
+import com.project.online_platform.interaction.controller.NotificationPreferenceController;
 import com.project.online_platform.interaction.service.AnnouncementService;
 import com.project.online_platform.interaction.service.DeadlineReminderService;
 import com.project.online_platform.interaction.service.DiscussionService;
+import com.project.online_platform.interaction.service.NotificationPreferenceService;
 import com.project.online_platform.interaction.service.NotificationService;
 import com.project.online_platform.interaction.service.ReportService;
 import com.project.online_platform.learning.LearningApi;
@@ -172,6 +179,7 @@ import com.project.online_platform.user.UserApi;
         OfflineSyncController.class, PreferenceController.class,
         CommentController.class, CourseAnnouncementController.class, DeadlineReminderController.class,
         DiscussionController.class, InstructorAnnouncementController.class, NotificationController.class,
+        NotificationPreferenceController.class,
         AdminAuditLogController.class, AdminContentReportController.class, AdminCourseModerationController.class,
         AdminStatisticsController.class, AdminUserController.class })
 @Import({ SecurityConfig.class, JwtConfig.class, ClockConfig.class, JwtUtils.class, CurrentUserProvider.class,
@@ -180,6 +188,7 @@ import com.project.online_platform.user.UserApi;
         CoursePublishPolicy.class, CourseMapper.class,
         // Real Assessment and Offline services (repositories and the Course/Learning/User APIs are mocks).
         AssessmentAuthoringService.class, AssessmentExecutionService.class, AssessmentApiAdapter.class,
+        AssessmentAccess.class, AssessmentDraftEditingService.class, AttemptDraftService.class, AttemptScorer.class, AttemptDeadlinePolicy.class,
         OfflineGuardService.class })
 @TestPropertySource(properties = {
         // Fixed test-only key (32 bytes of Base64); never used outside tests.
@@ -367,6 +376,8 @@ class ApiPermissionMatrixMvcTest {
     @MockitoBean
     private NotificationService notificationService;
     @MockitoBean
+    private NotificationPreferenceService notificationPreferenceService;
+    @MockitoBean
     private CourseLearnersService courseLearnersService;
     @MockitoBean
     private EnrolmentService enrolmentService;
@@ -429,6 +440,7 @@ class ApiPermissionMatrixMvcTest {
         when(attempts.findById(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
         when(attempts.findAssessmentIdById(GRADED_ATTEMPT)).thenReturn(Optional.of(GRADED_QUIZ));
         when(attempts.findByIdForGrading(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
+        when(attempts.findByIdForUpdate(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
         when(attempts.save(any())).thenAnswer(call -> call.getArgument(0));
         stubDownstreamDataSoAnAdmittedCallerGetsANormalAnswer(course);
     }
@@ -488,6 +500,7 @@ class ApiPermissionMatrixMvcTest {
         when(courseModerationService.search(any(), any(), any())).thenReturn(Page.empty());
         when(courseModerationService.changeVisibility(any(), any(), any(), any())).thenAnswer(call ->
                 new CourseRef(call.getArgument(1), "Course", "PUBLISHED", owner, "Owner", null));
+        when(deadlineReminderService.list(any(), any(), any())).thenReturn(Page.empty());
         when(reportModerationService.list(any(), any())).thenReturn(Page.empty());
         when(auditLogService.search(any(), any())).thenReturn(Page.empty());
         when(enrolmentService.enrol(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
@@ -577,7 +590,10 @@ class ApiPermissionMatrixMvcTest {
     private static final String ASSESSMENT_BODY = "{\"title\":\"Quiz\",\"mode\":\"PRACTICE\"}";
     private static final String QUESTION_BODY = "{\"questionOrder\":1,\"questionType\":\"ESSAY\",\"content\":\"Why?\","
             + "\"points\":1.00}";
+    private static final String ASSESSMENT_PATCH_BODY = "{\"title\":\"New title\"}";
+    private static final String QUESTION_PATCH_BODY = "{\"points\":2.00}";
     private static final String SUBMIT_BODY = "{\"answers\":[]}";
+    private static final String AUTOSAVE_BODY = "{\"revision\":0,\"answers\":[]}";
     private static final String GRADE_BODY = "{\"grades\":[{\"questionId\":\"" + ANY + "\",\"earnedPoints\":1}]}";
     private static final String OFFLINE_BODY = "{\"items\":[{\"localAttemptId\":\"" + ANY + "\",\"assessmentId\":\""
             + PRACTICE_QUIZ + "\",\"score\":1,\"startedAt\":\"2026-01-01T10:00:00Z\","
@@ -704,6 +720,20 @@ class ApiPermissionMatrixMvcTest {
                 assessmentRoles + "permission assessment:update (course owner only); the owner passes it and then the "
                         + "published fixture quiz refuses new questions (ASSESSMENT_LOCKED)",
                 onlyWithOutcome(Caller.OWNER, Result.CONFLICT)));
+        String authoringLocked = "; the owner passes it and then the published fixture quiz refuses the change "
+                + "(ASSESSMENT_LOCKED)";
+        rows.add(row("GET", "/api/v1/assessments/{assessmentId}/authoring", null, Layer.SERVICE_REAL,
+                assessmentRoles + "permission assessment:update (course owner only): the view contains the key",
+                only(Caller.OWNER)));
+        rows.add(row("PATCH", "/api/v1/assessments/{assessmentId}", ASSESSMENT_PATCH_BODY, Layer.SERVICE_REAL,
+                assessmentRoles + "permission assessment:update (course owner only)" + authoringLocked,
+                onlyWithOutcome(Caller.OWNER, Result.CONFLICT)));
+        rows.add(row("PATCH", "/api/v1/assessments/{assessmentId}/questions/{questionId}", QUESTION_PATCH_BODY,
+                Layer.SERVICE_REAL, assessmentRoles + "permission assessment:update (course owner only)"
+                        + authoringLocked, onlyWithOutcome(Caller.OWNER, Result.CONFLICT)));
+        rows.add(row("DELETE", "/api/v1/assessments/{assessmentId}/questions/{questionId}", null,
+                Layer.SERVICE_REAL, assessmentRoles + "permission assessment:update (course owner only)"
+                        + authoringLocked, onlyWithOutcome(Caller.OWNER, Result.CONFLICT)));
         rows.add(row("POST", "/api/v1/assessments/{assessmentId}/publish", null, Layer.SERVICE_REAL,
                 assessmentRoles + "permission assessment:publish (course owner only)", only(Caller.OWNER)));
         rows.add(row("POST", "/api/v1/assessments/{assessmentId}/attempts", null, Layer.SERVICE_REAL,
@@ -721,6 +751,10 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("POST", "/api/v1/attempts/{attemptId}/submit", SUBMIT_BODY, Layer.SERVICE_REAL,
                 "the attempt must belong to the caller (FORBIDDEN_ATTEMPT) and the caller must hold assessment:take",
                 only(Caller.STUDENT)));
+        rows.add(row("PUT", "/api/v1/attempts/{attemptId}/answers", AUTOSAVE_BODY, Layer.SERVICE_REAL,
+                "the attempt must belong to the caller (FORBIDDEN_ATTEMPT) and the caller must hold assessment:take; "
+                        + "the student passes both and then the already GRADED fixture attempt refuses a draft "
+                        + "(ATTEMPT_NOT_IN_PROGRESS)", onlyWithOutcome(Caller.STUDENT, Result.CONFLICT)));
         rows.add(row("PUT", "/api/v1/attempts/{attemptId}/grade", GRADE_BODY, Layer.SERVICE_REAL,
                 assessmentRoles + "permission assessment:grade (owner, or an assistant with can_grade); the "
                         + "attempt's own student is refused", only(Caller.OWNER, Caller.TA_CAN_GRADE)));
@@ -766,6 +800,15 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("POST", "/api/v1/instructor/courses/{courseId}/deadline-reminders", REMINDER_BODY,
                 Layer.SERVICE_MOCKED, "signed-in only here; CourseApi.canManageCourse (owner only) is checked in "
                         + "DeadlineReminderService (DeadlineReminderServiceTest)", authenticatedOnly()));
+        rows.add(row("GET", "/api/v1/instructor/courses/{courseId}/deadline-reminders", null,
+                Layer.SERVICE_MOCKED, "signed-in only here; owner only is checked in DeadlineReminderService "
+                        + "(DeadlineReminderServiceTest, DeadlineReminderCrudPostgresTest)", authenticatedOnly()));
+        rows.add(row("PATCH", "/api/v1/instructor/courses/{courseId}/deadline-reminders/{reminderId}", "{\"title\":\"New\"}",
+                Layer.SERVICE_MOCKED, "signed-in only here; owner only is checked in DeadlineReminderService "
+                        + "(DeadlineReminderServiceTest, DeadlineReminderCrudPostgresTest)", authenticatedOnly()));
+        rows.add(row("DELETE", "/api/v1/instructor/courses/{courseId}/deadline-reminders/{reminderId}", null,
+                Layer.SERVICE_MOCKED, "signed-in only here; owner only is checked in DeadlineReminderService "
+                        + "(DeadlineReminderServiceTest, DeadlineReminderCrudPostgresTest)", authenticatedOnly()));
         rows.add(row("GET", "/api/v1/lessons/{lessonId}/discussion", null, Layer.SERVICE_MOCKED,
                 "signed-in only here; enrolled learner, course team or admin is decided in DiscussionAccess "
                         + "(DiscussionAccessTest)", authenticatedOnly()));
@@ -776,6 +819,12 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("GET", "/api/v1/notifications", null, Layer.SERVICE_MOCKED, notifications, authenticatedOnly()));
         rows.add(row("GET", "/api/v1/notifications/unread-count", null, Layer.SERVICE_MOCKED, notifications,
                 authenticatedOnly()));
+        rows.add(row("GET", "/api/v1/notification-preferences", null, Layer.SERVICE_MOCKED,
+                "any signed-in account, own preferences only (the controller passes the caller's id to "
+                        + "NotificationPreferenceService; NotificationPreferencePostgresTest)", authenticatedOnly()));
+        rows.add(row("PATCH", "/api/v1/notification-preferences", "{\"emailEnabled\":true}", Layer.SERVICE_MOCKED,
+                "any signed-in account, own preferences only (the controller passes the caller's id to "
+                        + "NotificationPreferenceService; NotificationPreferencePostgresTest)", authenticatedOnly()));
         rows.add(row("PATCH", "/api/v1/notifications/{notificationId}/read", null, Layer.SERVICE_MOCKED,
                 notifications, authenticatedOnly()));
         rows.add(row("POST", "/api/v1/notifications/read-all", null, Layer.SERVICE_MOCKED, notifications,
@@ -832,8 +881,10 @@ class ApiPermissionMatrixMvcTest {
         values.put("commentId", ANY.toString());
         values.put("reportId", ANY.toString());
         values.put("notificationId", ANY.toString());
+        values.put("reminderId", ANY.toString());
         values.put("assessmentId", GRADED_QUIZ.toString());
         values.put("attemptId", GRADED_ATTEMPT.toString());
+        values.put("questionId", ANY.toString());
         values.putAll(row.variables());
         String url = row.pattern();
         for (Map.Entry<String, String> e : values.entrySet()) {

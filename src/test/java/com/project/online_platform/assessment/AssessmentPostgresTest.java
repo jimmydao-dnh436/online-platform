@@ -95,7 +95,8 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
         // The assessment row is locked first, so the second start finds the first one's in-progress attempt and
         // returns it (resume) instead of counting it as a second attempt against the limit of one.
         outcomes.forEach(o -> assertThat(o.succeeded()).as("start: %s", o.error()).isTrue());
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.value().status()).isEqualTo(201));
+        // One call created the attempt (201); the other one found it and resumed it (200).
+        assertThat(outcomes.stream().map(o -> o.value().status()).sorted().toList()).containsExactly(200, 201);
         assertThat(outcomes.get(0).value().text("$.attemptId")).isEqualTo(outcomes.get(1).value().text("$.attemptId"));
         assertThat(count("SELECT count(*) FROM assessment_attempts WHERE assessment_id = ? AND student_id = ?",
                 assessment, student)).isEqualTo(1);

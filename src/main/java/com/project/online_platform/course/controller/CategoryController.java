@@ -53,9 +53,10 @@ public class CategoryController {
     @PreAuthorize("hasAuthority('category:manage')")
     @PatchMapping("/{categoryId}/visibility")
     public CategoryResponse changeCategoryVisibility(@PathVariable UUID categoryId,
-    @Valid @RequestBody ChangeCategoryVisibilityRequest body)
+    @Valid @RequestBody ChangeCategoryVisibilityRequest body, HttpServletRequest request)
     {
-        return categoryService.changeCategoryVisibility(categoryId, body.visibility());
+        return categoryService.changeCategoryVisibility(userProvider.requireUserId(request), categoryId,
+                body.visibility());
     }
 
 }

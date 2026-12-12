@@ -1,9 +1,11 @@
 # Use Cases — Learning and Offline Progress
 
-Module: `learning` · Use cases: UC-LRN-01 to UC-LRN-06, UC-OFF-04, UC-OFF-06 · Version 0.5 (2026-10-31)
+> **Status of the browser side.** This 2026-10-31 specification describes PWA caching, an IndexedDB queue and reconnect behaviour. As of 12 December 2026 the frontend implements a first version: an installable PWA shell (`public/sw.js`, manifest), an IndexedDB layer (`frontend/src/services/offlineLearning.ts`) that caches outlines, lessons, assessment lists and practice packages, queues lesson position and completion for `/learning/sync`, and queues finished practice attempts for `/offline/sync`. Details such as retry timing, the 15-second autosave interval and conflict screens remain design intent unless the source shows them. See the [API reference](../api/API_REFERENCE.md) and [advanced evaluation](../final/ADVANCED_EVALUATION.md) for what is demonstrable.
+
+Module: `learning` · Use cases: UC-LRN-01 to UC-LRN-06, UC-OFF-04, UC-OFF-06 · Version 0.6 (2026-12-12, aligned with the current source)
 
 Every use case has one activity diagram and one sequence diagram.
-Endpoints are specified in [learning-api.md](../api/learning-api.md); the tables are in [learning-data-model.md](../data-model/learning-data-model.md).
+Endpoints are specified in [API_REFERENCE.md](../api/API_REFERENCE.md) (modules learning and offline); the tables are in [learning-data-model.md](../data-model/learning-data-model.md).
 Requirement codes (FR-…, BR-…, OQ-…, NFR-…, US-…, CON-…) refer to the SRS version 0.4 of 2026-10-17 (`SRS.md`); SRS 1.1-draft does not use these codes yet.
 
 | UC | Name | Priority of its FRs | Status |
@@ -52,12 +54,15 @@ flowchart LR
 **Decisions taken from the SRS defaults** (change them in the SRS first if the team decides otherwise)
 
 - OQ-02 (lesson locking): **no locking**, the order is only shown. Locking can be switched on with `app.learning.sequential-unlock=true` without changing code.
-- OQ-04: a learner keeps studying a course that becomes Hidden; it only leaves the catalogue.
+- OQ-04: **changed in the implementation.** A course that is not Published (Hidden, or back to Draft) stays in the learner's list and its outline, progress, resume and learners endpoints still answer, but opening a lesson, saving a position, completing a lesson and syncing answer **403** `COURSE_NOT_AVAILABLE` until the course is Published again.
 - OQ-05: leaving keeps the progress; enrolling again restores it.
 - OQ-14 / BR-OFF-02: offline positions — the furthest position wins; a completed lesson stays completed.
 - BR-LRN-01: progress is calculated from the course's current lessons each time it is read; it is not stored.
-- BR-LRN-02: a video is completed automatically at 90 % watched; a document or a slide deck at 90 % read.
-- Not in the SRS yet (proposed): an Administrator account and the course team of a course cannot enrol in it; a completed course cannot be left; a video watched less than 90 % cannot be marked as completed.
+- BR-LRN-02: a video is completed automatically at 90 % watched; a document or a slide deck at 90 % read; a text lesson is never completed automatically. The threshold is configurable (`app.learning.completion-threshold-percent`, default 90). A video whose duration is unknown or zero counts as having reached the threshold.
+- Not in the SRS yet (proposed, implemented): an Administrator account and the course team of a course cannot enrol in it; a completed course cannot be left; a video watched less than the threshold cannot be marked as completed.
+- Access to study endpoints needs an Active or Completed enrolment and, for the STUDENT course role, the permission `learning:study` (otherwise 403 `STUDY_FORBIDDEN`). Enrol and leave need the authority `enrolment:self` (otherwise 403 `ACCESS_DENIED`).
+
+**Implemented but without a use case here:** the offline practice endpoints of the `offline` module, `GET /api/v1/offline/practice-packages/{assessmentId}` (PRACTICE assessments only, with correct answers; `GRADED` gives 403 `OFFLINE_GRADED_DOWNLOAD_FORBIDDEN`) and `POST /api/v1/offline/sync` (up to 100 practice attempts, each answered `APPLIED`, `DUPLICATE` or `REJECTED` with its own code; the client score is validated but never stored as a grade). Both answer 403 `ACCOUNT_LOCKED` for a locked account. See API_REFERENCE.md.
 
 ---
 
@@ -67,7 +72,7 @@ flowchart LR
 |---|---|
 | ID | UC-LRN-01 |
 | Name | Enrol in or Leave a Course |
-| Primary actor | Learner (any logged-in user who is not an Administrator and not in the course team) |
+| Primary actor | Learner (any logged-in user holding `enrolment:self` who is not an Administrator and not in the course team) |
 | Goal | Start studying a course, or stop studying it |
 | Related FR | FR-LRN-01, FR-LRN-02 |
 | Related US | US-08 |
@@ -77,7 +82,7 @@ flowchart LR
 **Main flow — enrol**
 
 1. The user selects Enrol on the course detail page.
-2. The system checks that the user is not an Administrator.
+2. The system checks the authority `enrolment:self` and that the user is not an Administrator.
 3. The system checks that the course exists and is Published (BR-CRS-01).
 4. The system checks that the user is not a member of the course team.
 5. The system checks that the user is not already enrolled.
@@ -94,18 +99,19 @@ flowchart LR
 
 Enrol:
 
-- 2a. The user is an Administrator: **403** `ENROLMENT_FORBIDDEN`.
+- 2a. The user is an Administrator: **403** `ENROLMENT_FORBIDDEN`. The user lacks `enrolment:self`: **403** `ACCESS_DENIED`.
 - 3a. The course does not exist: **404** `COURSE_NOT_FOUND`.
 - 3b. The course is Draft or Hidden: **409** `COURSE_NOT_PUBLISHED`.
 - 4a. The user is in the course team: **403** `ENROLMENT_FORBIDDEN`.
 - 5a. The user is already enrolled (Active or Completed): **409** `ALREADY_ENROLLED`.
-- 5b. The user had left the course: the same enrolment becomes Active again with its progress; **200**.
+- 5b. The user had left the course: the same enrolment becomes Active again with its progress (it becomes Completed at once if every current lesson is already completed); the enrolment date is reset; **200**.
 - 5c. Two enrol requests arrive at the same time: one succeeds, the other receives **409** `ALREADY_ENROLLED`.
 
 Leave:
 
-- 2a. The user is not enrolled: **404** `ENROLMENT_NOT_FOUND`.
+- 2a. The user is not enrolled, or already left: **404** `ENROLMENT_NOT_FOUND`.
 - 2b. The course is completed: **409** `ENROLMENT_COMPLETED`.
+- 2c. Leaving does not check the course status: it works for a Hidden or Draft course too.
 
 **Postconditions**
 
@@ -249,7 +255,7 @@ sequenceDiagram
 **Main flow**
 
 1. The user opens My Courses; the **In progress** tab is selected.
-2. The system returns the user's Active enrolments, the most recently studied first, 20 per page.
+2. The system returns the user's Active enrolments (the default status), the most recently studied first (last access, or the enrolment date if never studied), 20 per page (at most 50), whatever the publication state of the course.
 3. Each card shows the course title, image, owner, progress percentage, last lesson studied and **Continue**.
 4. The user may switch to the **Completed** tab; the system returns the Completed enrolments.
 5. The user selects Continue, which starts UC-LRN-04 (resume).
@@ -257,7 +263,8 @@ sequenceDiagram
 **Alternate and exception flows**
 
 - 2a. The user has no course in the tab: an empty state links to the catalogue (UC-CRS-01).
-- 2b. The status filter is not Active or Completed: **400** `VALIDATION_ERROR`.
+- 2b. The status filter is not Active or Completed (`DROPPED` is refused too), or `page`/`size` is not a number: **400** `VALIDATION_ERROR`.
+- 2d. The title, image or owner name of a course cannot be read from the Course module: those fields are empty in the card.
 - 2c. The device is offline: the PWA shows the list it saved last time (offline mode `read`).
 
 **Postconditions**
@@ -349,16 +356,17 @@ sequenceDiagram
 1. The learner opens the course player.
 2. The system returns the outline: chapters and lessons in the instructor's order, each with its state (Completed, In progress, Not started) and the course progress.
 3. The learner selects a lesson.
-4. The system checks that the lesson belongs to the course and returns its saved position and the previous and next lessons.
-5. The PWA loads the lesson's materials (video, document, slides or text) from the Course module and shows them at the saved position.
+4. The system checks that the enrolment grants access, that the course is Published and that the lesson belongs to the course (and is not locked), and returns its saved position, the previous and next lessons and the lesson material (`contentUrl` and `content`, read from the Course module only after those checks pass). Opening a lesson writes nothing.
+5. The PWA shows the material (video, document, slides or text) at the saved position.
 6. The learner uses Previous / Next to move through the course in order.
 
 **Alternate and exception flows**
 
-- 2a. The user is not enrolled or has left the course: **403** `NOT_ENROLLED` (FR-LRN-11).
+- 2a. The user is not enrolled or has left the course: **403** `NOT_ENROLLED` (FR-LRN-11). The user is enrolled but the STUDENT role no longer holds `learning:study`: **403** `STUDY_FORBIDDEN`.
+- 2b. The outline of an enrolled learner whose course is Hidden or Draft is still returned; if every lesson is completed but the enrolment is still Active, the outline request marks it Completed (and publishes `CourseCompleted`).
 - 4a. The lesson is not in this course (for example it was removed): **404** `LESSON_NOT_FOUND`.
 - 4b. Only when lesson locking is switched on (OQ-02): an earlier lesson is not completed: **403** `LESSON_LOCKED` with `nextRequiredLessonId`; the PWA opens that lesson instead.
-- 4c. The course was hidden by its team or an Administrator: the learner can still study it (OQ-04).
+- 4c. The course is not Published (hidden by its owner or an Administrator, or Draft): **403** `COURSE_NOT_AVAILABLE`; the outline is still available.
 - 5a. The device is offline and the lesson was downloaded: UC-OFF-03 shows it from the device.
 
 **Postconditions**
@@ -378,12 +386,13 @@ flowchart TD
     classDef server fill:#ececec,stroke:#333,color:#1d2733
     classDef note fill:#fffbe6,stroke:#999,stroke-dasharray:4 3,color:#333
     S((" ")):::initial --> A1("Learner: open the course player"):::learner --> A2("PWA: GET /courses/{courseId}/outline"):::pwa --> D1{" "}
-    D1 -- "[enrolled: Active or Completed]" --> B1("Server: answer 200 with chapters, lessons with their state and the course progress"):::server
+    D1 -- "[enrolled: Active or Completed]" --> B1("Server: answer 200 with chapters, lessons with their state and the course progress (served in any course status)"):::server
     B1 --> A3("PWA: show the outline"):::pwa --> M0{" "}
     M0 --> A4("Learner: select a lesson, or Previous / Next"):::learner --> D2{" "}
     D2 -- "[device online]" --> M1{" "} --> A5("PWA: GET /courses/{courseId}/lessons/{lessonId}"):::pwa --> D3{" "}
-    D3 -- "[otherwise]" --> B2("Server: answer 200 with the saved position and the previous and next lessons"):::server
-    B2 --> A6("PWA: load the materials from the Course module and seek to the saved position"):::pwa --> M2{" "}
+    D3 -- "[otherwise]" --> B2("Server: answer 200 with the saved position, the previous and next lessons and the material"):::server
+    B2 --> A6("PWA: show the material and seek to the saved position"):::pwa --> M2{" "}
+    D3 -- "[course not Published]" --> X4("Server: answer 403 COURSE_NOT_AVAILABLE"):::server --> E4(("●")):::final
     D2 -- "[device offline and lesson downloaded]" --> A7("PWA: show the lesson from the device (UC-OFF-03)"):::pwa --> M2
     M2 --> A8("Learner: study the lesson; the player saves the position (UC-LRN-04)"):::learner --> D4{" "}
     D4 -- "[another lesson]" --> M0
@@ -432,6 +441,12 @@ sequenceDiagram
         S-->>C: error NOT_ENROLLED
         C-->>P: 403 NOT_ENROLLED
     end
+    S->>CM: findCourse(courseId)
+    CM-->>S: course
+    break course is missing or not Published
+        S-->>C: error COURSE_NOT_AVAILABLE
+        C-->>P: 403 COURSE_NOT_AVAILABLE
+    end
     S->>CM: findOrderedLessons(courseId)
     CM-->>S: lessons in order
     break lesson is not in the course
@@ -444,10 +459,10 @@ sequenceDiagram
     end
     S->>DB: SELECT lesson_progress of the lesson
     DB-->>S: saved position or none
-    S-->>C: lesson view
-    C-->>P: 200 saved position, previous and next lesson
-    P->>CM: GET the lesson materials (Course module REST API)
-    CM-->>P: video URL, document, slides or text
+    S->>CM: findLessonMaterial(courseId, lessonId)
+    CM-->>S: contentUrl, content
+    S-->>C: lesson view with the material
+    C-->>P: 200 saved position, previous and next lesson, material
     P-->>L: show the lesson at the saved position
 ```
 
@@ -469,10 +484,10 @@ sequenceDiagram
 **Main flow — save**
 
 1. The player sends the position: seconds for a video, a percentage (0–100) for a document, slides or text, and the time the learner was there.
-2. The system checks the enrolment and the lesson.
+2. The system checks the enrolment (and `learning:study`), that the course is Published, and the lesson.
 3. The system keeps the newest position by time and the furthest point ever reached.
 4. The system records the lesson as the last lesson studied.
-5. If the furthest point reached of a video, a document or slides is 90 % or more, the system completes the lesson (UC-LRN-05). This check runs after every save, also in case 3a.
+5. If the furthest point reached of a video, a document or slides reaches the threshold (90 % by default; a video of unknown duration counts as reached), the system completes the lesson (UC-LRN-05). A text lesson is never completed by a position. This check runs after every save, also in case 3a.
 6. The system returns the stored position and the course progress.
 
 **Main flow — resume**
@@ -485,7 +500,8 @@ sequenceDiagram
 
 Save:
 
-- 1a. Neither seconds nor percentage is sent: **400** `VALIDATION_ERROR`.
+- 1a. Neither seconds nor percentage is sent (`errors.position`), or a value is out of range (negative seconds, percentage outside 0 to 100): **400** `VALIDATION_ERROR`.
+- 2a. The enrolment is missing or dropped: **403** `NOT_ENROLLED`; `learning:study` lost: **403** `STUDY_FORBIDDEN`; the course is not Published: **403** `COURSE_NOT_AVAILABLE`; the lesson is locked (locking on): **403** `LESSON_LOCKED`; the lesson is not in the course: **404** `LESSON_NOT_FOUND`.
 - 1b. The device is offline: the position is queued instead (UC-OFF-04).
 - 3a. The update is older than the stored one (for example a delayed request): the stored position is kept, the furthest point still grows (step 5 still applies), and the response says `applied: false`.
 - 3b. The device clock is ahead of the server: the server time is used (BR-OFF-04).
@@ -496,6 +512,8 @@ Resume:
 - 2a. The learner never opened a lesson: the first lesson not completed, reason `NOT_STARTED`.
 - 2b. The last lesson was removed from the course: the first lesson not completed, reason `LAST_LESSON_REMOVED`.
 - 2c. The course is completed: the first lesson, for review, reason `COURSE_COMPLETED`.
+- 2d. The course is not Published: resume still answers (it has no publication check); opening the lesson then fails with `COURSE_NOT_AVAILABLE`.
+- 2e. The enrolment is missing or dropped: **403** `NOT_ENROLLED`.
 
 **Postconditions**
 
@@ -520,12 +538,12 @@ flowchart TD
     A1 --> A2("PWA: take the position and<br/>the time it was recorded"):::pwa --> D1{" "}
     D1 -- "[device offline]" --> X1("PWA: queue SAVE_POSITION<br/>(UC-OFF-04)"):::pwa --> E1(("●")):::final
     D1 -- "[device online]" --> A3("PWA: PUT .../lessons/{lessonId}/position"):::pwa --> D2{" "}
-    D2 -- "[request invalid]" --> X2("Server: answer 400, 403 or 404"):::server --> E2(("●")):::final
+    D2 -- "[request invalid]" --> X2("Server: answer 400, 403 (including COURSE_NOT_AVAILABLE) or 404"):::server --> E2(("●")):::final
     D2 -- "[valid]" --> B1("Server: use the server time if recordedAt<br/>is in the future, and cut a video<br/>position to the video length"):::server --> D3{" "}
     D3 -- "[newer than stored]" --> B2("Server: store the position<br/>and the last lesson studied"):::server --> M1{" "}
     D3 -- "[older]" --> B3("Server: keep the stored position<br/>(applied: false)"):::server --> M1
     M1 --> B4("Server: raise the furthest point<br/>if the new position is further"):::server --> D4{" "}
-    D4 -- "[video, document or slides<br/>and furthest point ≥ 90 %]" --> B5("Server: complete the lesson<br/>(UC-LRN-05)"):::server --> M2{" "}
+    D4 -- "[video, document or slides<br/>and furthest point reaches the threshold (90 %)]" --> B5("Server: complete the lesson<br/>(UC-LRN-05)"):::server --> M2{" "}
     D4 -- "[otherwise]" --> M2
     M2 --> B6("Server: answer 200 with the position<br/>and the course progress"):::server
     B6 --> A9("PWA: show the lesson state<br/>and the course progress"):::pwa --> E9(("●")):::final
@@ -569,8 +587,12 @@ sequenceDiagram
             S-->>C: error NOT_ENROLLED
             C-->>P: 403 NOT_ENROLLED
         end
-        S->>CM: findOrderedLessons(courseId)
-        CM-->>S: lessons in order
+        S->>CM: findCourse(courseId), findOrderedLessons(courseId)
+        CM-->>S: course status, lessons in order
+        break course is not Published
+            S-->>C: error COURSE_NOT_AVAILABLE
+            C-->>P: 403 COURSE_NOT_AVAILABLE
+        end
         break lesson is not in the course
             S-->>C: error LESSON_NOT_FOUND
             C-->>P: 404 LESSON_NOT_FOUND
@@ -588,7 +610,7 @@ sequenceDiagram
             S->>S: keep the stored position (applied = false)
         end
         S->>DB: UPDATE the furthest point if the new position is further
-        opt video, document or slides and furthest point ≥ 90 % and not completed yet
+        opt video, document or slides and furthest point reaches the threshold and not completed yet
             S->>S: complete the lesson (UC-LRN-05)
         end
         S-->>C: stored position, applied, course progress
@@ -649,9 +671,11 @@ sequenceDiagram
 
 **Alternate and exception flows**
 
-- 1a. A video watched less than 90 % and not completed yet is marked manually (for a lesson already completed see 2a): **422** `COMPLETION_THRESHOLD_NOT_MET`.
+- 1a. A video watched less than the threshold (90 % by default) and not completed yet is marked manually (for a lesson already completed see 2a): **422** `COMPLETION_THRESHOLD_NOT_MET` (with `thresholdPercent`). A video of unknown duration passes. A text, document or slides lesson can always be marked manually.
+- 1c. The enrolment is missing or dropped: **403** `NOT_ENROLLED`; `learning:study` lost: **403** `STUDY_FORBIDDEN`; the course is not Published: **403** `COURSE_NOT_AVAILABLE`; the lesson is locked: **403** `LESSON_LOCKED`; the lesson is not in the course: **404** `LESSON_NOT_FOUND`.
+- 1d. `recordedAt` is optional and a future value becomes the server time; two simultaneous writes that collide: **409** `CONCURRENT_UPDATE`.
 - 1b. The device is offline: the completion is queued (UC-OFF-04).
-- 2a. The lesson is already completed: nothing changes and the same answer is returned (safe to repeat, NFR-REL-05).
+- 2a. The lesson is already completed: nothing changes, no second event is published and the same answer is returned (safe to repeat, NFR-REL-05); the check "every lesson completed" is run again, which repairs a course left Active by concurrent completions.
 - 3a. The instructor added or removed lessons (FR-LRN-13): progress is calculated from the lessons the course has now; completions of removed lessons are ignored; a completed course stays completed.
 
 **Postconditions**
@@ -673,7 +697,7 @@ flowchart TD
     S((" ")):::initial --> D0{" "}
     D0 -- "[Learner selects Mark as completed]" --> D1{" "}
     D1 -- "[device online]" --> A2("PWA: POST /courses/{courseId}/lessons/{lessonId}/complete"):::pwa --> D2{" "}
-    D2 -- "[request invalid]" --> X1("Server: answer 403 or 404"):::server --> E2(("●")):::final
+    D2 -- "[request invalid]" --> X1("Server: answer 403 (including COURSE_NOT_AVAILABLE) or 404"):::server --> E2(("●")):::final
     D2 -- "[not completed, video and furthest point below 90 %]" --> X2("Server: answer 422 COMPLETION_THRESHOLD_NOT_MET"):::server --> E3(("●")):::final
     D2 -- "[else]" --> M1{" "}
     D2 -- "[already completed]" --> M2{" "}
@@ -685,7 +709,7 @@ flowchart TD
     M2 --> B4("Server: answer 200 with the progress and the next lesson"):::server
     B4 --> A3("PWA: show the check mark and the new percentage"):::pwa --> E9(("●")):::final
     D1 -- "[device offline]" --> A1("PWA: queue COMPLETE_LESSON (UC-OFF-04)"):::pwa --> E1(("●")):::final
-    E9 ~~~ N["Request invalid: 403 NOT_ENROLLED, 403 LESSON_LOCKED (locking on) or 404 LESSON_NOT_FOUND.<br/>For every 4xx answer the PWA shows the error message."]:::note
+    E9 ~~~ N["Request invalid: 403 NOT_ENROLLED, 403 STUDY_FORBIDDEN, 403 COURSE_NOT_AVAILABLE, 403 LESSON_LOCKED (locking on) or 404 LESSON_NOT_FOUND.<br/>For every 4xx answer the PWA shows the error message."]:::note
 ```
 
 **Sequence diagram**
@@ -708,8 +732,12 @@ sequenceDiagram
         S-->>C: error NOT_ENROLLED
         C-->>P: 403 NOT_ENROLLED
     end
-    S->>CM: findOrderedLessons(courseId)
-    CM-->>S: current lessons in order
+    S->>CM: findCourse(courseId), findOrderedLessons(courseId)
+    CM-->>S: course status, current lessons in order
+    break course is not Published
+        S-->>C: error COURSE_NOT_AVAILABLE
+        C-->>P: 403 COURSE_NOT_AVAILABLE
+    end
     break lesson is not in the course
         S-->>C: error LESSON_NOT_FOUND
         C-->>P: 404 LESSON_NOT_FOUND
@@ -723,7 +751,7 @@ sequenceDiagram
     alt already completed
         S-->>C: same progress and next lesson (nothing changed)
         C-->>P: 200 progress, next lesson
-    else video and furthest point below 90 %
+    else video and furthest point below the threshold
         S-->>C: error COMPLETION_THRESHOLD_NOT_MET
         C-->>P: 422 COMPLETION_THRESHOLD_NOT_MET
     else otherwise
@@ -738,7 +766,7 @@ sequenceDiagram
         C-->>P: 200 progress, next lesson
     end
     P-->>L: check mark and the new percentage
-    Note over S,DB: completion at 90 % (UC-LRN-04) runs the same steps from UPSERT
+    Note over S,DB: completion at the threshold (UC-LRN-04) runs the same steps from UPSERT
 ```
 
 ---
@@ -749,24 +777,25 @@ sequenceDiagram
 |---|---|
 | ID | UC-LRN-06 |
 | Name | View Learners' Progress |
-| Primary actor | Instructor (member of the course team) |
+| Primary actor | Instructor (course owner or teaching assistant: a user holding `course:learners:read` in the course) |
 | Goal | See who studies the course and how far each learner is |
 | Related FR | FR-LRN-12 (Could) |
 | Related US | – |
-| Preconditions | The user is in the team of the course (BR-CRS-03) |
+| Preconditions | The user is the owner or a teaching assistant of the course (BR-CRS-03). A platform Administrator outside the team has no access. |
 | Trigger | The instructor opens the Learners tab of the course |
 
 **Main flow**
 
 1. The instructor opens the Learners tab.
-2. The system checks that the course exists and that the user is in its team.
+2. The system checks that the course exists, then that the caller's course roles hold `course:learners:read` (owner `COURSE_ADMIN` and teaching assistant `INSTRUCTOR`). The course status is not checked.
 3. The system returns the learners, the most recently active first, 20 per page, with name, status, progress and dates.
 4. The instructor may filter by status (Active, Completed, Dropped).
 
 **Alternate and exception flows**
 
 - 2a. The course does not exist: **404** `COURSE_NOT_FOUND`.
-- 2b. The user is not in the course team: **403** `NOT_COURSE_TEAM`.
+- 2b. The user is not in the course team (a platform Administrator who is not on the team included): **403** `NOT_COURSE_TEAM`.
+- 4a. The status filter is not `ACTIVE`, `COMPLETED` or `DROPPED`: **400** `VALIDATION_ERROR`. Without a filter every status is listed, dropped learners included.
 
 **Postconditions**
 
@@ -787,12 +816,12 @@ flowchart TD
     S((" ")):::initial --> A1("Instructor: open the Learners tab of the course"):::learner --> M0{" "}
     M0 --> A2("PWA: GET /courses/{courseId}/learners?status=&page="):::pwa --> D1{" "}
     D1 -- "[course exists]" --> D2{" "}
-    D2 -- "[user is in the course team]" --> B1("Server: read the learners of the course, most recently active first, 20 per page, with status, progress, dates and names"):::server
+    D2 -- "[user holds course:learners:read]" --> B1("Server: read the learners of the course, most recently active first, 20 per page, with status, progress, dates and names"):::server
     B1 --> B2("Server: answer 200 with the page of learners"):::server --> A3("PWA: show the table of learners"):::pwa --> D3{" "}
     D3 -- "[filter by status or change page]" --> M0
     D3 -- "[done]" --> E9(("●")):::final
     D1 -- "[course does not exist]" --> X1("Server: answer 404 COURSE_NOT_FOUND"):::server --> E1(("●")):::final
-    D2 -- "[user is not in the course team]" --> X2("Server: answer 403 NOT_COURSE_TEAM"):::server --> E2(("●")):::final
+    D2 -- "[user lacks course:learners:read]" --> X2("Server: answer 403 NOT_COURSE_TEAM"):::server --> E2(("●")):::final
     E9 ~~~ N["For every 4xx answer the PWA shows the error message."]:::note
 ```
 
@@ -817,9 +846,9 @@ sequenceDiagram
         S-->>C: error COURSE_NOT_FOUND
         C-->>P: 404 COURSE_NOT_FOUND
     end
-    S->>CM: isCourseTeamMember(courseId, userId)
-    CM-->>S: true or false
-    break user is not in the course team
+    S->>CM: courseRolesOf(courseId, userId)
+    CM-->>S: roles; permission course:learners:read checked
+    break user lacks course:learners:read
         S-->>C: error NOT_COURSE_TEAM
         C-->>P: 403 NOT_COURSE_TEAM
     end
@@ -934,10 +963,10 @@ sequenceDiagram
 **Main flow**
 
 1. The PWA marks up to 100 queued operations as **Syncing**.
-2. If the access token has expired, the PWA refreshes it first (auth-api.md, section 6, note 5).
+2. If the access token has expired, the PWA refreshes it first (`POST /api/v1/auth/refresh`, API_REFERENCE.md).
 3. The PWA sends them in one request `POST /api/v1/learning/sync`.
-4. The system orders the operations by the time they happened (BR-OFF-04).
-5. For each operation, the system answers `DUPLICATE` with the stored result and code if its id was already processed (FR-OFF-12); otherwise it applies the operation and records its id in `sync_operations` in one transaction: positions keep the furthest (BR-OFF-02), completions are never reverted.
+4. The system orders the operations by the time they happened (BR-OFF-04), then by their position in the request.
+5. For each operation, the system computes a digest of its content (type, course, lesson, time, position) and looks up the receipt of the pair (user, `operationId`) in `sync_operations`. If a receipt exists with the same digest (or an older receipt without a digest), it answers `DUPLICATE` with the stored result and code (FR-OFF-12). If the digest differs, it answers `REJECTED` with `OPERATION_ID_REUSED`. Otherwise it applies the operation, in its own transaction, and stores the receipt in that transaction: positions keep the furthest (BR-OFF-02), completions are never reverted. Receipts older than 90 days are deleted by a scheduled cleanup.
 6. The system returns one result per operation, in the order sent, and the new progress of each course touched.
 7. The PWA marks `APPLIED`, `DUPLICATE` and `IGNORED` as **Synced** and removes them from the queue, marks `REJECTED` (and a `DUPLICATE` whose `previousStatus` is `REJECTED`) as **Rejected** and tells the learner why, and refreshes the progress shown.
 8. If operations remain, the PWA repeats from step 1.
@@ -946,9 +975,13 @@ sequenceDiagram
 
 - 3a. The network fails or the server answers 5xx: the operations become **Failed** and are retried after 1, 2, 4, … seconds, at most 60 (FR-OFF-10); the learner can also select Retry.
 - 3b. **401**: the PWA refreshes the token once and retries; if the refresh fails, the queue is kept and the learner is asked to log in again.
-- 3c. More than 100 operations: sent in several requests; one request with more than 100 gets **400** `SYNC_BATCH_TOO_LARGE`.
-- 5a. An operation has a missing or invalid field (`VALIDATION_ERROR`) or breaks a rule (for example the learner left the course: `NOT_ENROLLED`, or a video below 90 %: `COMPLETION_THRESHOLD_NOT_MET`): that operation is `REJECTED`, the others are still applied. A `REJECTED` for `VALIDATION_ERROR` is not stored in `sync_operations`; an `operationId` that is missing or not a UUID makes the whole request fail with **400** `VALIDATION_ERROR`.
-- 5b. The same operation is sent twice (lost answer, two tabs): the second answers `DUPLICATE` with the result and code stored the first time, and changes nothing.
+- 3c. More than 100 operations: sent in several requests; one request with more than 100 gets **400** `SYNC_BATCH_TOO_LARGE`. (The offline practice endpoint `POST /api/v1/offline/sync` answers **400** `VALIDATION_ERROR` instead.)
+- 5a. An operation has a missing or invalid field (`VALIDATION_ERROR`) or breaks a rule (for example the learner left the course: `NOT_ENROLLED`, or a video below 90 %: `COMPLETION_THRESHOLD_NOT_MET`): that operation is `REJECTED`, the others are still applied. A `REJECTED` for `VALIDATION_ERROR` is not stored in `sync_operations`; an `operationId` that is missing or not a UUID makes the whole request fail with **400** `VALIDATION_ERROR`. Other rejections such as `NOT_ENROLLED`, `STUDY_FORBIDDEN`, `LESSON_NOT_FOUND`, `LESSON_LOCKED` and `COMPLETION_THRESHOLD_NOT_MET` are stored, so a resend answers `DUPLICATE` with the same code.
+- 5b. The same operation is sent twice (lost answer, two tabs): the second answers `DUPLICATE` with the result and code stored the first time, and changes nothing. If two requests carry the same `operationId` at the same moment, the loser re-reads the winner's receipt and answers `DUPLICATE` (same digest) or `REJECTED` `OPERATION_ID_REUSED` (different digest).
+- 5d. The same `operationId` is reused for a different operation: `REJECTED` `OPERATION_ID_REUSED`; the receipt is never overwritten.
+- 5e. The course is not Published (hidden, draft or missing): `REJECTED` `COURSE_NOT_AVAILABLE`, not stored, so the same operation is applied when it is sent again after the course is restored.
+- 5f. An optimistic-lock failure, or a constraint failure with no receipt found: `REJECTED` `CONCURRENT_UPDATE`, not stored; the device may retry.
+- 5g. Each response also carries `progress` for every course touched, and `previousStatus` (only for `DUPLICATE`).
 - 5c. Another device stored a further position: the offline position is `IGNORED` (furthest wins).
 
 **Postconditions**
@@ -975,7 +1008,7 @@ flowchart TD
     G0 -- "[token accepted]" --> G1{" "}
     G1 -- "[body readable, at most 100 operations,<br/>every operationId a UUID]" --> B2("Server: sort the operations<br/>by recordedAt"):::server --> L1{" "}
     L1 -- "[next operation]" --> G3{" "}
-    G3 -- "[operationId already<br/>in sync_operations]" --> B3("Server: result DUPLICATE with the<br/>stored previousStatus and code"):::server --> M4{" "}
+    G3 -- "[operationId already<br/>in sync_operations for this user]" --> B3("Server: result DUPLICATE with the<br/>stored previousStatus and code"):::server --> M4{" "}
     G3 -- "[new operationId,<br/>a field is invalid]" --> B9("Server: result REJECTED<br/>VALIDATION_ERROR (not stored)"):::server --> M4
     G3 -- "[otherwise]" --> B6("Server: in one transaction: apply it or not<br/>(APPLIED, IGNORED if a further position<br/>is stored, REJECTED with the code of a<br/>failed rule) and store the result<br/>in sync_operations"):::server --> M4
     M4 --> L1
@@ -1016,9 +1049,11 @@ sequenceDiagram
         C->>S: sync(userId, operations)
         S->>S: sort by recordedAt (a future time becomes the server time)
         loop each operation
-            S->>DB: SELECT sync_operations WHERE operation_id
-            DB-->>S: stored row or none
-            alt operationId already stored
+            S->>DB: SELECT sync_operations WHERE (user_id, operation_id)
+            DB-->>S: stored row (with payload digest) or none
+            alt receipt stored with a different digest
+                S->>S: result REJECTED, code OPERATION_ID_REUSED (not stored)
+            else receipt stored with the same digest (or no digest)
                 S->>S: result DUPLICATE with the stored previousStatus and code
             else new operationId, a field is missing or invalid
                 S->>S: result REJECTED, code VALIDATION_ERROR (not stored, checked again if sent again)
@@ -1027,8 +1062,9 @@ sequenceDiagram
                 S->>ST: savePosition(mode = FURTHEST) or complete
                 ST->>DB: apply the change (nothing for IGNORED or REJECTED)
                 ST-->>S: APPLIED, IGNORED, or REJECTED with the code of the rule
-                S->>DB: INSERT sync_operations (operation_id, result, code)
-                Note over S,DB: commit (same id sent twice at once: primary key error, DUPLICATE)
+                S->>DB: INSERT sync_operations (user_id, operation_id, result, code, digest)
+                Note over S,DB: commit (same id sent twice at once: the loser re-reads the winner receipt and answers DUPLICATE or OPERATION_ID_REUSED)
+                Note over S: COURSE_NOT_AVAILABLE, CONCURRENT_UPDATE and VALIDATION_ERROR are answered without a stored receipt
             end
         end
         S-->>C: results in the order sent, progress of each course touched

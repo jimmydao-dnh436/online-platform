@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.learning.EnrolmentStatus;
 import com.project.online_platform.learning.LearningEvents;
@@ -95,16 +96,22 @@ public class StudyService {
     /** FR-LRN-05 / FR-LRN-07 / FR-LRN-11: open a lesson with its saved position. Read-only. */
     @Transactional(readOnly = true)
     public LessonViewResponse openLesson(UUID userId, UUID courseId, UUID lessonId) {
-        LearningContext ctx = contextLoader.loadForLearner(userId, courseId);
+        LearningContext ctx = contextLoader.loadForStudy(userId, courseId);
         LessonRef lesson = requireOpen(ctx, lessonId);
         LessonSequence seq = ctx.sequence();
         LessonProgressEntity p = ctx.progressOf(lessonId).orElse(null);
+        // Read only now: the enrolment, the study permission and the lesson's access were all decided above, so the
+        // material of a lesson that is locked, missing or not in this course is never loaded. A lesson that vanished
+        // between the two reads is reported as missing instead of being shown without its material.
+        LessonMaterial material = courseApi.findLessonMaterial(courseId, lessonId)
+                .orElseThrow(() -> LearningErrors.lessonNotFound(lessonId));
         return new LessonViewResponse(courseId, lessonId, lesson.title(), lesson.type(), lesson.durationSeconds(),
                 seq.stateOf(lessonId),
                 p == null ? null : p.getPositionSeconds(),
                 p == null ? null : p.getPositionPercent(),
                 seq.previous(lessonId).map(LessonRef::lessonId).orElse(null),
-                seq.next(lessonId).map(LessonRef::lessonId).orElse(null));
+                seq.next(lessonId).map(LessonRef::lessonId).orElse(null),
+                material.contentUrl(), material.content());
     }
 
     /** FR-LRN-06 (online) or FR-OFF-07 (replayed by sync). A lesson reaching the threshold is completed (BR-LRN-02). */
@@ -113,7 +120,7 @@ public class StudyService {
         if (req.positionSeconds() == null && req.positionPercent() == null) {
             throw LearningErrors.invalidPosition();
         }
-        LearningContext ctx = contextLoader.loadForLearner(userId, courseId);
+        LearningContext ctx = contextLoader.loadForStudy(userId, courseId);
         LessonRef lesson = requireOpen(ctx, lessonId);
         Instant now = clock.instant();
         Instant at = clampToNow(req.recordedAt(), now);
@@ -141,7 +148,7 @@ public class StudyService {
 
     /** FR-LRN-08: idempotent. A video needs the threshold first (BR-LRN-02); documents, slides and text can be marked. */
     public CompleteLessonResponse complete(UUID userId, UUID courseId, UUID lessonId, Instant recordedAt) {
-        LearningContext ctx = contextLoader.loadForLearner(userId, courseId);
+        LearningContext ctx = contextLoader.loadForStudy(userId, courseId);
         LessonRef lesson = requireOpen(ctx, lessonId);
         Instant now = clock.instant();
         Instant at = clampToNow(recordedAt, now);

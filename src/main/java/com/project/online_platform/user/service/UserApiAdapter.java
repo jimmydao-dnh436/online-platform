@@ -2,9 +2,11 @@ package com.project.online_platform.user.service;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -64,5 +66,21 @@ class UserApiAdapter implements UserApi {
             return false;
         }
         return !activeUserIds(List.of(userId)).isEmpty();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> displayNames(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> distinct = new ArrayList<>(ids.stream().filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+        Map<UUID, String> names = new HashMap<>();
+        for (int from = 0; from < distinct.size(); from += CHUNK_SIZE) {
+            List<UUID> chunk = distinct.subList(from, Math.min(from + CHUNK_SIZE, distinct.size()));
+            users.findDisplayNamesByIdIn(chunk).forEach(row -> names.put(row.getId(), row.getDisplayName()));
+        }
+        return Map.copyOf(names);
     }
 }

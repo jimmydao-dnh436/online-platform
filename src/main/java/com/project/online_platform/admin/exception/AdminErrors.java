@@ -30,10 +30,6 @@ public final class AdminErrors {
                 "Administrator accounts are managed by the platform operators");
     }
 
-    public static ApiException courseNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found");
-    }
-
     public static ApiException reportNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "REPORT_NOT_FOUND", "Report not found");
     }

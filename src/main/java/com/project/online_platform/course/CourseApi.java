@@ -35,6 +35,15 @@ public interface CourseApi {
     /** Batch lookup of lessons by id; unknown ids are absent from the map. */
     Map<UUID, LessonRef> findLessons(Collection<UUID> lessonIds);
 
+    /**
+     * The material (URL and inline text) of one lesson; empty when the lesson does not exist or does not belong to
+     * {@code courseId}, so a caller cannot read a lesson of another course by pairing it with its own course id.
+     * <p>
+     * This method does not check who is asking. The caller (Learning) must have decided that the user may study the
+     * course before it exposes the result.
+     */
+    Optional<LessonMaterial> findLessonMaterial(UUID courseId, UUID lessonId);
+
     /** True when the user is the owner or a teaching assistant of the course (BR-CRS-03). */
     boolean isCourseTeamMember(UUID courseId, UUID userId);
 

@@ -1,9 +1,9 @@
 # Use Cases — Interaction Module
 
-Module: `interaction` · Use cases: UC-INT-01 to UC-INT-05 · Version 1.0 (2026-10-30)
+Module: `interaction` · Use cases: UC-INT-01 to UC-INT-05 · Version 1.1 (2026-12-12, aligned with the current source)
 
 Format follows SRS section 8 (UC-ACC-01). Every use case has an activity diagram and at least one sequence
-diagram. Endpoints are specified in [docs/api/interaction-api.md](../api/interaction-api.md). Business rules
+diagram. Endpoints are specified in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) (module interaction). Business rules
 (BR-…), functional requirements (FR-…) and use cases of other modules refer to the SRS and the other use-case
 documents.
 
@@ -12,7 +12,7 @@ documents.
 | UC-INT-01 | Discuss a lesson | Must | Specified, implemented |
 | UC-INT-02 | Edit or delete a comment | Must | Specified, implemented |
 | UC-INT-03 | Report and moderate inappropriate content | Must | Specified, implemented |
-| UC-INT-04 | Receive and manage notifications | Must (FR-INT-10, 12 Could) | Specified, implemented (email adapter logs) |
+| UC-INT-04 | Receive and manage notifications | Must (FR-INT-10, 12 Could) | Specified, implemented (the email adapter only logs; no mail is sent) |
 | UC-INT-05 | Publish announcements and deadline reminders | Must (FR-INT-09 Could) | Specified, implemented |
 
 Decisions applied by this module:
@@ -21,22 +21,31 @@ Decisions applied by this module:
   comment of the same lesson.
 - Deleting a comment is a soft delete (`status=REMOVED`): the row is kept so reports still show an excerpt.
   Deleting a root comment also removes its visible replies.
-- Enrolled learners and the course team take part in a discussion; an Administrator may inspect any discussion.
-  Only the author edits a comment; the author, the course team or an Administrator deletes it.
+- Enrolled learners and the course team (owner and teaching assistants) take part in a discussion; an Administrator
+  may inspect any discussion. Only the author edits a comment; the author or a moderator deletes it. A moderator is
+  a platform Administrator or a user holding the permission `discussion:moderate` in the course (the owner
+  `COURSE_ADMIN` and the teaching assistant `INSTRUCTOR`).
+- Posting and editing comments are refused on a hidden course (403 `COURSE_HIDDEN`); reading and deleting are not.
 - A participant reports a comment, but not their own comment and not the same comment twice while a report is
   Open. The Administrator resolves reports through `shared.contract.ContentModeration` (UC-ADM-03).
 - Notifications are created for comment replies, moderator removals, report resolutions, announcements,
   deadline reminders, course hiding, account status changes and course completion.
-- In-app and email delivery follow the user's preferences. A user without a saved preference row receives every
-  channel. The email channel is an adapter; the default adapter writes the message to the log until the auth
-  module exposes email addresses.
+- In-app notifications cannot be switched off. The preferences are `deadlineReminders` and `courseAnnouncements`
+  (default on) and `emailEnabled` (default off); only announcements and deadline reminders are gated by them and
+  only those two types have an email copy. A user without a saved preference row has the defaults. The email
+  channel is an adapter; the default adapter does not send anything and logs only the type and the number of
+  recipients at DEBUG level.
 - A deadline is reminded once, when it is due within 24 hours. An hourly scan looks for deadlines that have not
-  been reminded yet.
+  been reminded yet. Announcements and deadline reminders are managed by the course owner only (the permission
+  `course:update`), not by teaching assistants.
+- Notifications created from events of other modules are delivered at least once (Spring Modulith event
+  registry) and deduplicated by a key, so a replay does not create a second notification.
 - Courses, lessons and users are referenced by UUID without a cross-module foreign key (CON-10).
 
 All Must flows are implemented. The Could requirements share the same tables and services: notification preferences,
-the email channel and deadline reminders are not stubs, and the email channel sits behind the `EmailNotifier`
-adapter so a real mail provider can replace the logging adapter without changing the business flow.
+the email channel and deadline reminders are implemented, and the email channel sits behind the `EmailNotifier`
+adapter so a real mail provider can replace the logging adapter without changing the business flow. A real mail
+provider is not implemented in the current source.
 
 ---
 
@@ -71,36 +80,38 @@ adapter so a real mail provider can replace the logging adapter without changing
 1. The user writes a comment and submits it, or selects **Reply** on a root comment and submits the reply.
 2. The client sends `POST /api/v1/lessons/{lessonId}/discussion` with
    `{ "content": "...", "parentCommentId": null }`; for a reply, `parentCommentId` is the root comment id.
-3. The system repeats the lesson lookup and the participant check of the view flow (steps 3 and 4).
+3. The system repeats the lesson lookup and the participant check of the view flow (steps 3 and 4), and checks
+   that the course is not hidden.
 4. The system validates the body: `content` is required and at most 5 000 characters. For a reply, the parent
    must be a visible root comment of the same lesson.
 5. The system saves the comment with status `VISIBLE`, the author, the lesson and course ids and the creation
    time.
 6. If the comment is a reply and its author is not the parent author, the system creates a `COMMENT_REPLY`
-   notification for the parent author, subject to that user's preferences (UC-INT-04).
+   notification for the parent author in the same transaction (this type is not switchable in the preferences).
 7. The system returns **201 Created** with the new `CommentResponse` and `Location: /api/v1/comments/{id}`.
 8. The page shows the comment in the discussion; a reply appears under its root comment.
 
 **Alternate and exception flows**
 
-- 1a. The user is not logged in: **401 UNAUTHENTICATED**.
+- 1a. The user is not logged in: **401** (empty body from Spring Security).
 - 3a. The lesson does not exist: **404 LESSON_NOT_FOUND**.
 - 3b. The user is neither enrolled nor in the course team and is not an Administrator: **403 DISCUSSION_FORBIDDEN**.
+- 3c. (post only) The course is hidden: **403 COURSE_HIDDEN**. Reading a hidden course's discussion is allowed.
 - 4a. `content` is blank or longer than 5 000 characters: **400 VALIDATION_ERROR** with `errors.content`.
 - 4b. `parentCommentId` is unknown, removed, belongs to another lesson or is itself a reply:
   **400 VALIDATION_ERROR** with `errors.parentCommentId` = "must be a visible root comment of the same lesson".
 - 4c. The user replies to their own comment: the reply is saved and no `COMMENT_REPLY` notification is created.
 - 5a. The requested page is beyond the last page: **200** with an empty `content` list.
-- 6a. The parent author disabled in-app and email notifications: the reply is still saved and no notification is
-  delivered.
+- 6a. The comment and the `COMMENT_REPLY` notification are saved in one transaction: if either fails, neither is
+  kept.
 - **Any step.** A missing or expired token returns **401**; a user who loses access while the page is open
   receives **403 DISCUSSION_FORBIDDEN** on the next request.
 
 **Postconditions**
 
 - **View:** the visible discussion is displayed; no data is changed.
-- **Post:** a visible comment or reply exists; a reply notifies its parent author when that author is another user
-  and has notifications enabled. Removed comments remain hidden.
+- **Post:** a visible comment or reply exists; a reply notifies its parent author when that author is another user.
+  Removed comments remain hidden.
 
 **Activity diagram**
 
@@ -108,7 +119,7 @@ adapter so a real mail provider can replace the logging adapter without changing
 flowchart TD
     A(["User opens a lesson discussion"]) --> B["GET /api/v1/lessons/{lessonId}/discussion"]
     B --> C{"Logged in?"}
-    C -- no --> X1["401 UNAUTHENTICATED"]
+    C -- no --> X1["401"]
     C -- yes --> D{"Lesson exists?"}
     D -- no --> X2["404 LESSON_NOT_FOUND"]
     D -- yes --> E{"Enrolled, course team or Administrator?"}
@@ -117,7 +128,9 @@ flowchart TD
     F --> G(["Return 200 page and render the discussion"])
     G --> H{"User posts a comment or reply?"}
     H -- no --> Z(["Done"])
-    H -- yes --> I["Validate content and parentCommentId"]
+    H -- yes --> HH{"Course hidden?"}
+    HH -- yes --> X5["403 COURSE_HIDDEN"]
+    HH -- no --> I["Validate content and parentCommentId"]
     I --> J{"Valid?"}
     J -- no --> X4["400 VALIDATION_ERROR"]
     J -- yes --> K["Save comment with status VISIBLE"]
@@ -173,8 +186,10 @@ sequenceDiagram
         U->>P: write content, optionally select Reply
         P->>C: POST /api/v1/lessons/{lessonId}/discussion
         C->>S: post(userId, isAdmin, lessonId, request)
-        S->>A: requireLesson + requireParticipant
-        alt content invalid
+        S->>A: requireLesson + requireWritableParticipant (participant, course not hidden)
+        alt course hidden
+            S-->>P: 403 COURSE_HIDDEN
+        else content invalid
             S-->>P: 400 VALIDATION_ERROR (errors.content)
         else parent invalid
             S-->>P: 400 VALIDATION_ERROR (errors.parentCommentId)
@@ -182,8 +197,7 @@ sequenceDiagram
             S->>DB: INSERT comment (VISIBLE)
             opt reply to another author
                 S->>N: notifyCommentReply(reply, parent)
-                N->>DB: INSERT notification when in-app is enabled
-                N->>N: send email when email is enabled
+                N->>DB: INSERT COMMENT_REPLY notification (same transaction)
             end
             S-->>C: CommentResponse
             C-->>P: 201 Created + Location
@@ -200,10 +214,10 @@ sequenceDiagram
 |---|---|
 | ID | UC-INT-02 |
 | Name | Edit or Delete a Comment |
-| Primary actor | Author of the comment; course-team member or Administrator for moderation |
+| Primary actor | Author of the comment; moderator (Administrator, or a user holding `discussion:moderate` in the course) for moderation |
 | Goal | Correct an own comment, or remove an own or inappropriate comment |
 | Related FR | FR-INT-04, FR-INT-05 |
-| Preconditions | The user is logged in; the comment is visible; the user is its author, or a course-team member/Administrator for deletion |
+| Preconditions | The user is logged in; the comment is visible; the user is its author (still a participant of a non-hidden course, to edit), or a moderator for deletion |
 | Trigger | The user selects **Edit** or **Delete** on a comment |
 
 **Main flow (edit)**
@@ -212,7 +226,8 @@ sequenceDiagram
 2. The client sends `PATCH /api/v1/comments/{commentId}` with `{ "content": "..." }`.
 3. The system loads the comment and requires status `VISIBLE`; a missing or removed comment is
    **404 COMMENT_NOT_FOUND**.
-4. The system checks that the caller is the author; otherwise **403 COMMENT_FORBIDDEN**.
+4. The system checks that the caller is the author; otherwise **403 COMMENT_FORBIDDEN**. It then checks that the
+   author is still enrolled or in the course team and that the course is not hidden.
 5. The system validates `content` (required, at most 5 000 characters), trims it and updates the comment.
 6. The system sets `edited=true` and a new `updatedAt`.
 7. The system returns **200** with the updated `CommentResponse`; the page shows the edited marker.
@@ -223,29 +238,35 @@ sequenceDiagram
 2. The client sends `DELETE /api/v1/comments/{commentId}`.
 3. The system loads the comment and requires status `VISIBLE`; a missing or already removed comment is
    **404 COMMENT_NOT_FOUND**.
-4. The system checks that the caller is the author or a moderator (course-team member or Administrator).
+4. The system checks that the caller is the author or a moderator (platform Administrator, or a user whose course
+   roles hold `discussion:moderate`: the course owner or a teaching assistant). No participant or hidden-course
+   condition applies to a delete.
 5. The system soft-deletes the comment: status `REMOVED`, the actor and the removal time are stored.
 6. If the comment is a root comment, the system also soft-deletes its visible replies.
 7. If a moderator removes another author's comment, the system creates a `COMMENT_REMOVED` notification for the
-   author, subject to that user's preferences (UC-INT-04).
+   author (this type is not switchable in the preferences). The authors of the removed replies are not notified.
 8. The system returns **204 No Content**; the comment and its replies disappear from the discussion. The row is
    kept so reports still show an excerpt.
 
 **Alternate and exception flows**
 
-- 1a. The user is not logged in: **401 UNAUTHENTICATED**.
+- 1a. The user is not logged in: **401** (empty body from Spring Security).
 - 3a. The comment does not exist or is already removed: **404 COMMENT_NOT_FOUND**.
 - 4a. The caller edits a comment they did not write: **403 COMMENT_FORBIDDEN** ("You can only edit your own
   comment").
-- 4b. The caller deletes a comment without being its author, a course-team member or an Administrator:
-  **403 COMMENT_FORBIDDEN**.
+- 4b. The caller deletes a comment without being its author or a moderator (a learner, or a user outside the
+  course): **403 COMMENT_FORBIDDEN**.
+- 4c. (edit) The author is no longer enrolled or in the course team and is not an Administrator:
+  **403 DISCUSSION_FORBIDDEN**.
+- 4d. (edit) The course is hidden: **403 COURSE_HIDDEN**.
+- 5b. (edit) A concurrent change to the same comment is detected (optimistic lock `comments.version`):
+  **409 CONCURRENT_UPDATE**.
 - 5a. The edited content is blank or longer than 5 000 characters: **400 VALIDATION_ERROR** with
   `errors.content`.
 - 6a. The deleted comment is a reply: only that reply is removed; its root and the other replies stay.
 - 6b. The deleted comment is a root: all of its visible replies are removed with it.
-- 7a. The author deletes their own comment: no `COMMENT_REMOVED` notification is created.
-- 7b. The author disabled in-app and email notifications: the comment is removed but no notification is
-  delivered.
+- 7a. The author deletes their own comment, or a moderator deletes their own comment: no `COMMENT_REMOVED`
+  notification is created.
 - **Any step.** A second delete of the same comment returns **404 COMMENT_NOT_FOUND** because removed comments
   are no longer visible.
 
@@ -266,9 +287,9 @@ flowchart TD
     C --> E{"Comment visible?"}
     D --> E
     E -- no --> X1["404 COMMENT_NOT_FOUND"]
-    E -- yes --> F{"Edit: caller is author?"}
-    F -- no --> X2["403 COMMENT_FORBIDDEN"]
-    F -- yes --> G{"Delete: author, course team or Administrator?"}
+    E -- yes --> F{"Edit: caller is author and still a participant of a non-hidden course?"}
+    F -- no --> X2["403 COMMENT_FORBIDDEN, DISCUSSION_FORBIDDEN or COURSE_HIDDEN"]
+    F -- yes --> G{"Delete: author or moderator (discussion:moderate)?"}
     G -- no --> X2
     G -- yes --> H{"Edit or delete?"}
     H -- Edit --> I{"Content valid?"}
@@ -310,6 +331,8 @@ sequenceDiagram
             S-->>P: 404 COMMENT_NOT_FOUND
         else not the author
             S-->>P: 403 COMMENT_FORBIDDEN
+        else author no longer a participant, or course hidden
+            S-->>P: 403 DISCUSSION_FORBIDDEN or COURSE_HIDDEN
         else valid content
             S->>DB: update content, edited=true, updatedAt
             S-->>C: CommentResponse
@@ -327,13 +350,12 @@ sequenceDiagram
             S-->>P: 403 COMMENT_FORBIDDEN
         else allowed
             S->>A: isModerator(userId, isAdmin, courseId)
-            A->>CA: isCourseTeamMember(courseId, userId)
+            A->>CA: courseRolesOf(courseId, userId) and check discussion:moderate
             S->>R: remove(comment, actorId)
             R->>DB: status REMOVED on comment and visible replies
             opt moderator removes another author's comment
                 S->>N: notifyCommentRemoved(comment, actorId, reason)
-                N->>DB: INSERT notification when in-app is enabled
-                N->>N: send email when email is enabled
+                N->>DB: INSERT COMMENT_REMOVED notification
             end
             S-->>C: no content
             C-->>P: 204 No Content
@@ -366,31 +388,36 @@ sequenceDiagram
    otherwise **403 DISCUSSION_FORBIDDEN**.
 6. The system rejects a report of the reporter's own comment: **400 CANNOT_REPORT_OWN_COMMENT**.
 7. The system rejects a second report by the same user while one is Open: **409 ALREADY_REPORTED**.
-8. The system validates `reason` (required, at most 1 000 characters).
-9. The system saves the report with status `OPEN`, the reporter, the reason and the creation time.
-10. The system returns **201 Created** with the `ReportResponse`; the comment itself is unchanged.
+8. The system validates `reason` (required, at most 1 000 characters, trimmed). The request body is validated
+   when it is bound, so an invalid reason is answered before steps 4 to 7.
+9. The system saves the report with status `OPEN`, the reporter, the reason and the creation time. A unique index
+   on Open reports per user and comment settles two simultaneous requests (the loser gets **409 ALREADY_REPORTED**).
+10. The system returns **201 Created** with `Location: /api/v1/comments/{commentId}/reports/{reportId}` and the
+    `ReportResponse`; the comment itself is unchanged. No notification is created at report time.
 
 **Main flow (resolve a report)**
 
 1. The Administrator opens Reports; the client sends `GET /api/v1/admin/reports?status=OPEN&page=0&size=20`.
-2. The Administration module calls `ContentModeration.findReports`; the system returns Open reports, oldest
-   first, with the comment excerpt (at most 200 characters), comment id, author id, course id and lesson id.
+2. The Administration module calls `ContentModeration.findReports`; the system returns reports of the chosen
+   status (Open by default), oldest first, with the comment excerpt (at most 200 characters), comment id, author id, course id and lesson id.
 3. The Administrator opens one report: `GET /api/v1/admin/reports/{reportId}`.
 4. The Administrator selects **Remove content** or **Dismiss**, optionally with a note, and submits
    `POST /api/v1/admin/reports/{reportId}/resolution`.
 5. The Administration module calls `ContentModeration.resolve(reportId, removeContent, adminId, note)`.
 6. The system checks that the report exists and is still `OPEN`; otherwise **404 REPORT_NOT_FOUND** or
    **409 REPORT_ALREADY_RESOLVED**.
-7. For **Remove content**, the system soft-deletes the reported comment (and its visible replies when it is a
-   root) and marks the report `RESOLVED`. For **Dismiss**, the comment stays online and the report becomes
-   `DISMISSED`.
-8. The system creates a `REPORT_RESOLVED` notification for the reporter, subject to that user's preferences
-   (UC-INT-04). A moderator removal also notifies the comment author with `COMMENT_REMOVED`.
-9. The Administration module writes its audit entry and returns the resolved report.
+7. The report is saved first with an optimistic lock (`content_reports.version`), so two simultaneous decisions
+   cannot both take effect. For **Remove content**, the system soft-deletes the reported comment (and its visible
+   replies when it is a root) and marks the report `RESOLVED`. For **Dismiss**, the comment stays online and the
+   report becomes `DISMISSED`.
+8. The system creates a `REPORT_RESOLVED` notification for the reporter (not switchable in the preferences). A
+   removal also notifies the comment author with `COMMENT_REMOVED`.
+9. The Administration module writes its audit entry (`REPORT_RESOLVED` or `REPORT_DISMISSED`) in the same
+   transaction and returns the resolved report.
 
 **Alternate and exception flows**
 
-- 1a. The reporter is not logged in: **401 UNAUTHENTICATED**.
+- 1a. The reporter is not logged in: **401** (empty body from Spring Security).
 - 4a. The comment does not exist or is already removed: **404 COMMENT_NOT_FOUND**.
 - 5a. The reporter is neither enrolled nor in the course team and is not an Administrator:
   **403 DISCUSSION_FORBIDDEN**.
@@ -400,11 +427,10 @@ sequenceDiagram
 - 2a (resolve). The status filter is not `OPEN`, `RESOLVED` or `DISMISSED`: **400 VALIDATION_ERROR** with
   `errors.status`.
 - 6a (resolve). The report does not exist: **404 REPORT_NOT_FOUND**.
-- 6b (resolve). Another Administrator already decided it: **409 REPORT_ALREADY_RESOLVED**.
+- 6b (resolve). Another Administrator already decided it, also when two decisions collide at the same moment:
+  **409 REPORT_ALREADY_RESOLVED**; the loser causes no removal and no notification.
 - 7a (resolve). The comment was already removed before the resolution: the report is still closed and the
-  reporter is notified; no second `COMMENT_REMOVED` notification is created.
-- 8a (resolve). The reporter disabled notifications: the report is still closed and no notification is
-  delivered.
+  reporter is notified; no second removal and no second `COMMENT_REMOVED` notification is created.
 - **Any step (resolve).** The Interaction module does not provide `ContentModeration`: the Administration module
   returns **503 FEATURE_NOT_READY**.
 
@@ -500,12 +526,12 @@ sequenceDiagram
     else remove content
         M->>DB: report RESOLVED, comment and replies REMOVED
         M->>N: notifyCommentRemoved and notifyReportResolved
-        N->>DB: notifications according to preferences
+        N->>DB: REPORT_RESOLVED (reporter) and COMMENT_REMOVED (author)
         M-->>AD: resolved report
     else dismiss
         M->>DB: report DISMISSED, comment unchanged
         M->>N: notifyReportResolved
-        N->>DB: notification according to preferences
+        N->>DB: REPORT_RESOLVED (reporter)
         M-->>AD: dismissed report
     end
 ```
@@ -519,7 +545,7 @@ sequenceDiagram
 | ID | UC-INT-04 |
 | Name | Receive and Manage Notifications |
 | Primary actor | Any logged-in user |
-| Goal | Receive in-app and email notifications, read them, and choose which notifications to receive |
+| Goal | Receive in-app notifications (and an email copy of announcements and deadline reminders), read them, and choose which of those to receive |
 | Related FR | FR-INT-07, FR-INT-08, FR-INT-10, FR-INT-12 |
 | Preconditions | The user is logged in (UC-ACC-02) |
 | Trigger | A notification-worthy event occurs, the user opens the notification bell, or the user opens notification settings |
@@ -531,8 +557,8 @@ sequenceDiagram
 | `COMMENT_REPLY` | A reply is posted to another user's root comment | Parent comment author | Reply id |
 | `COMMENT_REMOVED` | A moderator removes another user's comment | Comment author | Comment id |
 | `REPORT_RESOLVED` | An Administrator resolves or dismisses a report | Reporter | Report id |
-| `COURSE_ANNOUNCEMENT` | The course team publishes an announcement | Every learner with an Active or Completed enrolment | Announcement id |
-| `DEADLINE_REMINDER` | A deadline enters the 24-hour reminder window | Every learner with an Active or Completed enrolment | Deadline id |
+| `COURSE_ANNOUNCEMENT` | The course owner publishes an announcement | Every learner with an Active or Completed enrolment and a usable (not locked, not deleted) account, unless the learner switched `courseAnnouncements` off | Announcement id |
+| `DEADLINE_REMINDER` | A deadline enters the 24-hour reminder window | The same learners, unless the learner switched `deadlineReminders` off | Deadline id |
 | `COURSE_HIDDEN` | An Administrator hides a course | Course owner | Course id |
 | `ACCOUNT_STATUS` | An Administrator changes an account status | The account owner | — |
 | `COURSE_COMPLETED` | A learner completes a course | The learner | Course id |
@@ -541,15 +567,18 @@ sequenceDiagram
 
 1. A notification-worthy event occurs (reply, moderation, report resolution, announcement, deadline, course
    hiding, account status or course completion).
-2. The system loads the recipient's notification preferences; a user without a saved row gets the defaults
-   `inApp=true`, `email=true`, `deadlineReminders=true`, `courseAnnouncements=true`.
+2. For announcements and deadline reminders only, the system loads the recipients' notification preferences in
+   batches; a user without a saved row gets the defaults `deadlineReminders=true`, `courseAnnouncements=true`,
+   `emailEnabled=false`. The other types do not consult the preferences.
 3. The system checks the switch of the event: `courseAnnouncements` for announcements and
-   `deadlineReminders` for deadlines. If the switch is off, the notification is skipped.
-4. If `inApp` is on, the system saves one notification row with its type, title, message, link, reference id
-   and creation time. If `inApp` is off, no row is created.
-5. If `email` is on, the system passes the recipient, title and message to the `EmailNotifier`. The default
-   `LoggingEmailNotifier` writes them to the log; replacing the bean with a real mail adapter sends the email
-   without changing this flow.
+   `deadlineReminders` for deadlines. If the switch is off, the notification is skipped for that user.
+4. The system saves one in-app notification row per remaining user with its type, title, message, link, reference
+   id and creation time. In-app notifications cannot be switched off. Notifications created from events carry a
+   deduplication key, so a redelivered event does not create a second row.
+5. After the transaction commits, if `emailEnabled` is on, the system passes the recipient, title and message of
+   an announcement or deadline reminder to the `EmailNotifier`. The default `LoggingEmailNotifier` sends nothing
+   and logs only the type and the number of recipients; a real mail adapter is not implemented in the current
+   source. A failure of the email step is logged and swallowed.
 6. The notification appears in the user's list and unread count.
 
 **Main flow (read notifications)**
@@ -570,11 +599,13 @@ sequenceDiagram
 1. The user opens notification settings.
 2. The client sends `GET /api/v1/notification-preferences`; the system returns the saved preferences or the
    defaults when the user has no row.
-3. The user toggles `inApp`, `email`, `deadlineReminders` or `courseAnnouncements` and saves.
+3. The user toggles `emailEnabled`, `deadlineReminders` or `courseAnnouncements` and saves. There is no `inApp` switch.
 4. The client sends `PATCH /api/v1/notification-preferences` with only the changed fields.
-5. The system keeps the current value for every absent or `null` field, creates the row when needed and saves
-   the complete preference object.
-6. The system returns **200** with the complete preferences; future notifications follow the new values.
+5. The system keeps the current value for every absent or `null` field, creates the row when needed (atomic
+   upsert; a new row starts from the defaults) and sets `updatedAt`.
+6. The system returns **200** with the complete preferences (`deadlineReminders`, `courseAnnouncements`,
+   `emailEnabled`, `updatedAt`); future notifications follow the new values. `updatedAt` is `null` until the first
+   change.
    Existing notifications are not deleted or changed.
 
 **Alternate and exception flows**
@@ -583,8 +614,9 @@ sequenceDiagram
 - 3a. The `courseAnnouncements` switch is off: no `COURSE_ANNOUNCEMENT` is created for that user, even if the
   announcement itself is published.
 - 3b. The `deadlineReminders` switch is off: no `DEADLINE_REMINDER` is created for that user.
-- 4a. `inApp` is off but `email` is on: only the email channel is used.
-- 5a. `email` is off but `inApp` is on: only the in-app row is created.
+- 4a. `emailEnabled` is on: the in-app row is still created, and an email copy is attempted for announcements and
+  deadline reminders only.
+- 5a. `emailEnabled` is off (the default): only the in-app row is created.
 - 5b. The email adapter fails: the in-app notification is still saved; the failure is logged. With the default
   logging adapter no message leaves the process.
 - 2a (read). The user has no notification: **200** with an empty `content` list.
@@ -592,13 +624,14 @@ sequenceDiagram
 - 5b (read). The notification is already read: the request is idempotent and returns **200** with the original
   `readAt`.
 - 7a (read). No unread notification exists: **200** with `{ "count": 0 }`.
-- 4a (preferences). A field is not a boolean: **400 VALIDATION_ERROR**.
-- **Any step.** A missing or expired token returns **401 UNAUTHENTICATED**.
+- 4a (preferences). A field is not a boolean, or the body is missing or not valid JSON: **400 VALIDATION_ERROR**. An empty body `{}` is valid and only updates `updatedAt`.
+- **Any step.** A missing or expired token returns **401** (empty body from Spring Security).
 
 **Postconditions**
 
-- **Receive:** one notification row per enabled in-app channel and/or one email message per enabled email
-  channel; the event itself is not rolled back by a disabled channel.
+- **Receive:** one in-app notification row per recipient that has the relevant switch on, and one email attempt
+  per such recipient with `emailEnabled` for announcements and deadline reminders; the event itself is not rolled
+  back by a disabled switch.
 - **Read:** the selected notifications have `readAt` set; the unread count reflects the change.
 - **Preferences:** the complete preference row is stored and applies to future notifications only.
 
@@ -606,15 +639,12 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A(["Notification-worthy event"]) --> B["Load user preferences or defaults"]
+    A(["Notification-worthy event"]) --> B["Load user preferences or defaults<br/>(announcement and deadline only)"]
     B --> C{"Specific switch enabled?<br/>announcement or deadline"}
     C -- no --> Z(["Skip the notification"])
-    C -- yes --> D{"inApp enabled?"}
-    D -- yes --> E["Save in-app notification"]
-    D -- no --> F["No in-app row"]
-    E --> G{"email enabled?"}
-    F --> G
-    G -- yes --> H["Send through EmailNotifier<br/>(default adapter logs)"]
+    C -- yes --> E["Save in-app notification"]
+    E --> G{"emailEnabled and announcement or deadline?"}
+    G -- yes --> H["After commit, send through EmailNotifier<br/>(default adapter only logs)"]
     G -- no --> I["No email"]
     H --> J(["Notification available in the list"])
     I --> J
@@ -649,18 +679,16 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     Note over S,E: A reply, removal, report resolution, announcement,<br/>deadline or module event triggers delivery
-    S->>PR: findById(userId)
+    S->>PR: findAllById(recipient ids) (announcement and deadline only)
     PR-->>S: preferences or defaults
-    alt event switch off
-        S-->>S: skip
+    alt event switch off for a user
+        S-->>S: skip that user
     else enabled
-        opt inApp
-            S->>N: save notification
-            N->>DB: INSERT notifications
-        end
-        opt email
-            S->>E: send(userId, title, message)
-            E->>E: log the message (default adapter)
+        S->>N: save notification
+        N->>DB: INSERT notifications
+        opt emailEnabled (announcement or deadline)
+            S->>E: after commit: send(type, recipients, title, message)
+            E->>E: log type and recipient count only (default adapter)
         end
     end
 
@@ -712,20 +740,16 @@ sequenceDiagram
     C->>S: getPreferences(userId)
     S->>PR: findById(userId)
     alt no saved row
-        S-->>P: 200 defaults (all channels on)
+        S-->>P: 200 defaults (reminders and announcements on, email off, updatedAt null)
     else saved row
         S-->>P: 200 saved preferences
     end
     U->>P: toggle channels and save
     P->>C: PATCH /api/v1/notification-preferences
     C->>S: updatePreferences(userId, request)
+    S->>DB: upsert notification_preferences<br/>(INSERT ... ON CONFLICT DO UPDATE, null keeps the stored value)
     S->>PR: findById(userId)
-    alt no saved row
-        S->>S: start from defaults
-    end
-    S->>S: null fields keep their current value
-    S->>DB: upsert notification_preferences
-    S-->>C: complete preferences
+    PR-->>S: complete preferences
     C-->>P: 200 OK
     P-->>U: show the saved settings
 ```
@@ -738,57 +762,72 @@ sequenceDiagram
 |---|---|
 | ID | UC-INT-05 |
 | Name | Publish Announcements and Deadline Reminders |
-| Primary actor | Course-team member (instructor/owner); learners receive the notifications |
+| Primary actor | Course owner (the user holding `course:update`); learners receive the notifications |
 | Goal | Inform the learners of a course about an announcement, and remind them before a deadline |
 | Related FR | FR-INT-11, FR-INT-09 |
-| Preconditions | The user is logged in; the course exists; the user is a member of its course team |
-| Trigger | The course team publishes an announcement or creates a deadline, or the hourly scan reaches a deadline |
+| Preconditions | The user is logged in; the course exists; the user is the owner of the course (teaching assistants cannot do this) |
+| Trigger | The course owner publishes an announcement or creates a deadline, or the hourly scan reaches a deadline |
 
 **Main flow (publish an announcement)**
 
-1. The course-team member opens the course management page and selects **New announcement**.
+1. The course owner opens the course management page and selects **New announcement**.
 2. The member enters a title and content and submits.
 3. The client sends `POST /api/v1/instructor/courses/{courseId}/announcements` with
    `{ "title": "...", "content": "..." }`.
 4. The system checks that the course exists; otherwise **404 COURSE_NOT_FOUND**.
-5. The system checks that the caller is a course-team member; otherwise **403 NOT_COURSE_TEAM**.
+5. The system checks that the caller is the course owner (`CourseApi.canManageCourse`); otherwise **403 NOT_COURSE_TEAM** (message "Only the course owner can do this").
 6. The system validates the body: `title` is required and at most 200 characters, `content` is required and at
-   most 10 000 characters.
+   most 10 000 characters (both trimmed). The body is validated when it is bound, before steps 4 and 5.
 7. The system saves the announcement with the course, the author and the creation time.
 8. The system loads every learner with an Active or Completed enrolment in batches through
-   `learning.LearningApi.findCourseEnrolments`.
-9. For each learner, the system delivers a `COURSE_ANNOUNCEMENT` notification when the learner's
-   `courseAnnouncements` switch is on, using the in-app and email channels according to the other preferences
-   (UC-INT-04).
-10. The system returns **201 Created** with the announcement.
-11. Enrolled learners, the course team and Administrators read the announcements through
-    `GET /api/v1/courses/{courseId}/announcements`, newest first, paged. The page shows the announcement and
+   `learning.LearningApi.findCourseEnrolments`, removes duplicates and drops locked or deleted accounts
+   (`UserApi.activeUserIds`).
+9. For each remaining learner whose `courseAnnouncements` switch is on, the system saves a `COURSE_ANNOUNCEMENT`
+   notification in the same transaction, and after the commit attempts an email copy for learners with
+   `emailEnabled` (UC-INT-04).
+10. The system returns **201 Created** with the announcement and a `Location` header.
+11. Enrolled learners, the course team (owner and teaching assistants) and Administrators read the announcements
+    through `GET /api/v1/courses/{courseId}/announcements`, newest first, paged; a hidden course can still be read. The page shows the announcement and
     the notification appears for the learners.
 
 **Main flow (create a deadline reminder)**
 
-1. The course-team member selects **New deadline**.
+1. The course owner selects **New deadline**.
 2. The member enters a title and a due date/time in the future and submits.
 3. The client sends `POST /api/v1/instructor/courses/{courseId}/deadline-reminders` with
    `{ "title": "...", "dueAt": "2026-11-05T23:59:00Z" }`.
 4. The system repeats the course and course-team checks of the announcement flow (steps 4 and 5).
 5. The system validates `title` (required, at most 200 characters) and `dueAt` (required and after the current
    time).
-6. The system saves the deadline with `remindedAt=null` and returns **201 Created**.
+6. The system saves the deadline with `remindedAt=null` and returns **201 Created**. No notification is created
+   at this moment.
 7. The hourly scan runs with an initial delay of 60 seconds and then every hour (configurable with
    `app.interaction.deadline-initial-delay-ms` and `app.interaction.deadline-scan-ms`).
-8. The scan selects deadlines with `remindedAt=null` and `dueAt` between now and now + 24 hours, ordered by
-   `dueAt`.
-9. For each deadline, the system loads the Active and Completed learners and delivers a `DEADLINE_REMINDER`
-   when the learner's `deadlineReminders` switch is on, using the in-app and email channels according to the
-   other preferences (UC-INT-04).
+8. The scan claims deadlines with `remindedAt=null` and `dueAt` between now and now + 24 hours, ordered by
+   `dueAt`, in batches of 50 (`FOR UPDATE SKIP LOCKED`, so several instances never take the same row). A claim
+   older than 15 minutes is considered stale and may be taken again.
+9. For each claimed deadline, in its own transaction, the system loads the Active and Completed learners with a
+   usable account and inserts a `DEADLINE_REMINDER` for each learner whose `deadlineReminders` switch is on
+   (an insert that conflicts with an existing reminder of the same user and deadline is ignored), then attempts
+   an email copy after the commit for learners with `emailEnabled` (UC-INT-04).
 10. The system sets `remindedAt` on the deadline, so the same deadline is never reminded twice.
+
+**Main flow (list, edit or delete a deadline reminder)**
+
+1. The course owner opens the deadlines of the course; the client sends
+   `GET /api/v1/instructor/courses/{courseId}/deadline-reminders`; the system returns the reminders, latest due
+   date first, paged, including those already sent.
+2. To change one, the client sends `PATCH /api/v1/instructor/courses/{courseId}/deadline-reminders/{reminderId}`
+   with `title` and/or `dueAt` (absent fields keep their value; `dueAt` must be in the future); the system
+   updates it only while `remindedAt` is still null and returns **200** with the reminder.
+3. To remove one, the client sends `DELETE .../deadline-reminders/{reminderId}`; the system deletes it only while
+   `remindedAt` is still null and returns **204**.
 
 **Alternate and exception flows**
 
-- 1a. The user is not logged in: **401 UNAUTHENTICATED**.
-- 4a. The course does not exist: **404 COURSE_NOT_FOUND**.
-- 5a. The caller is not a course-team member: **403 NOT_COURSE_TEAM**.
+- 1a. The user is not logged in: **401** (empty body from Spring Security).
+- 4a. The course does not exist: **404 COURSE_NOT_FOUND** (checked before ownership).
+- 5a. The caller is not the course owner (a teaching assistant included): **403 NOT_COURSE_TEAM**.
 - 6a. The title is blank or too long, or the content is blank or too long: **400 VALIDATION_ERROR** with the
   invalid fields in `errors`.
 - 5a (deadline). `dueAt` is missing or not after the current time: **400 VALIDATION_ERROR** with
@@ -796,22 +835,29 @@ sequenceDiagram
 - 8a. The course has no Active or Completed learner: the announcement is saved, and the deadline is marked as
   reminded by the scan, but no notification is delivered.
 - 9a. A learner disabled `courseAnnouncements` or `deadlineReminders`: that learner receives nothing.
-- 9b. A learner disabled only `email`: the in-app notification is still created. Disabling only `inApp` leaves
-  the email channel active.
-- 9c. The email adapter fails: the in-app notification is still saved; the failure is logged.
+- 9b. A learner has `emailEnabled` off (the default): only the in-app notification is created. In-app
+  notifications cannot be switched off.
+- 9c. The email adapter fails: the in-app notification is still saved; the failure is logged and swallowed.
 - 7a (deadline). The scan runs before the deadline enters the 24-hour window: nothing is sent; a later scan
-  handles it.
-- 7b (deadline). The scan fails before marking a deadline: the next scan retries it. Once `remindedAt` is set,
-  no duplicate reminder is sent.
+  handles it. A deadline already past when the scan first sees it is never sent.
+- 7b (deadline). The scan fails while delivering one deadline: only that delivery is rolled back; the deadline
+  stays claimed and is retried once its claim is older than 15 minutes. Once `remindedAt` is set, no duplicate
+  reminder is sent.
+- 1b (reminders list, edit, delete). Unknown course: **404 COURSE_NOT_FOUND**; caller not the owner:
+  **403 NOT_COURSE_TEAM**.
+- 2a (reminders edit). `title` is blank or longer than 200 characters, or `dueAt` is not in the future:
+  **400 VALIDATION_ERROR**.
+- 2b (reminders edit, delete). No reminder with this id in this course: **404 DEADLINE_REMINDER_NOT_FOUND**.
+- 2c (reminders edit, delete). The reminder was already sent: **409 DEADLINE_REMINDER_ALREADY_SENT**.
 - 11a (announcement list). The caller is neither enrolled nor in the course team and is not an Administrator:
   **403 DISCUSSION_FORBIDDEN**.
 - 11b (announcement list). The course does not exist: **404 COURSE_NOT_FOUND**.
-- **Any step.** A missing or expired token returns **401 UNAUTHENTICATED**.
+- **Any step.** A missing or expired token returns **401** (empty body from Spring Security).
 
 **Postconditions**
 
 - **Announcement:** the announcement exists and is visible to the course participants; each eligible learner
-  with the announcement switch on has one in-app notification and/or one email message.
+  with the announcement switch on has one in-app notification and, with `emailEnabled`, one email attempt.
 - **Deadline:** the deadline exists with `remindedAt=null` until the scan reaches it. After the scan, every
   eligible learner with the deadline switch on has one reminder and `remindedAt` is set.
 - **Failure:** no partial announcement or deadline is saved; a failed notification channel does not remove the
@@ -821,13 +867,13 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A(["Course team selects New announcement or New deadline"]) --> B{"Announcement or deadline?"}
+    A(["Course owner selects New announcement or New deadline"]) --> B{"Announcement or deadline?"}
     B -- Announcement --> C["POST /instructor/courses/{courseId}/announcements"]
     B -- Deadline --> D["POST /instructor/courses/{courseId}/deadline-reminders"]
-    C --> E{"Course exists and caller in course team?"}
+    C --> E{"Course exists and caller is the owner?"}
     D --> E
     E -- "course missing" --> X1["404 COURSE_NOT_FOUND"]
-    E -- "not course team" --> X2["403 NOT_COURSE_TEAM"]
+    E -- "not the course owner" --> X2["403 NOT_COURSE_TEAM"]
     E -- yes --> F{"Input valid?"}
     F -- no --> X3["400 VALIDATION_ERROR"]
     F -- yes --> G{"Announcement or deadline?"}
@@ -851,7 +897,7 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-    actor I as Course-team member
+    actor I as Course owner
     actor L as Learner
     participant P as PWA (React)
     participant C as InstructorAnnouncementController
@@ -867,23 +913,22 @@ sequenceDiagram
     I->>P: create an announcement
     P->>C: POST /api/v1/instructor/courses/{courseId}/announcements
     C->>S: publish(userId, courseId, request)
-    S->>A: requireCourseTeam(userId, courseId)
-    A->>CA: findCourse(courseId)
+    S->>A: requireCourseManager(userId, courseId)
+    A->>CA: findCourse(courseId), canManageCourse(courseId, userId)
     alt course missing
         A-->>P: 404 COURSE_NOT_FOUND
-    else not course team
-        A-->>P: 403 NOT_COURSE_TEAM
+    else not the course owner
+        A-->>P: 403 NOT_COURSE_TEAM (not the owner)
     else valid
         S->>DB: INSERT course_announcement
         S->>ER: ofCourse(courseId)
         ER->>LA: findCourseEnrolments(ACTIVE and COMPLETED)
         LA-->>ER: learner ids
         ER-->>S: recipients
-        loop each learner
-            S->>N: notifyCourseAnnouncement(learnerId, announcement)
-            N->>DB: INSERT notification when in-app is enabled
-            N->>N: send email when email is enabled
-        end
+        S->>N: notifyCourseAnnouncement(recipients, announcement)
+        N->>DB: preference gate, then INSERT notifications for learners with the switch on (saveAll)
+        N->>N: after commit, email copy for learners with emailEnabled
+
         S-->>C: AnnouncementResponse
         C-->>P: 201 Created
         P-->>I: show the announcement
@@ -908,26 +953,18 @@ sequenceDiagram
 
     loop every hour after the initial delay
         SC->>S: sendDueSoonReminders()
-        S->>DB: findByRemindedAtIsNullAndDueAtBetween(now, now + 24h)
+        S->>DB: claim deadlines with remindedAt null and dueAt in [now, now + 24h]<br/>(FOR UPDATE SKIP LOCKED, batches of 50)
         DB-->>S: List[DeadlineReminder]
         loop each deadline
             S->>ER: ofCourse(courseId)
             ER->>LA: Active and Completed enrolments
             LA-->>ER: learner ids
             ER-->>S: recipients
-            loop each learner
-                S->>N: notifyDeadline(learnerId, reminder)
-                alt deadline switch on
-                    opt inApp
-                        N->>DB: INSERT notification
-                    end
-                    opt email
-                        N->>E: send(userId, title, message)
-                        E->>E: log the message (default adapter)
-                    end
-                else deadline switch off
-                    N-->>S: skipped
-                end
+            S->>N: notifyDeadline(recipients, reminder) (own transaction per reminder)
+            N->>DB: drop users with deadlineReminders off, INSERT notifications<br/>(ON CONFLICT DO NOTHING)
+            opt emailEnabled
+                N->>E: after commit: send(type, recipients, title, message)
+                E->>E: log type and recipient count only (default adapter)
             end
             S->>DB: set remindedAt
         end
@@ -941,14 +978,22 @@ sequenceDiagram
 | Contract or event | Used by | Purpose |
 |---|---|---|
 | `course.CourseApi.findLessons` | `DiscussionAccess` | Resolve a lesson and its course. |
-| `course.CourseApi.findCourse` | `DiscussionAccess`, `AnnouncementService` | Check that a course exists. |
-| `course.CourseApi.isCourseTeamMember` | `DiscussionAccess` | Allow the course team to moderate, announce and set deadlines. |
+| `course.CourseApi.findCourse` | `DiscussionAccess`, `AnnouncementService` | Check that a course exists, and whether it is hidden. |
+| `course.CourseApi.isCourseTeamMember` | `DiscussionAccess` | Allow the course team (owner and teaching assistants) into a discussion and the announcement list. |
+| `course.CourseApi.canManageCourse` | `DiscussionAccess` | Allow only the course owner to publish announcements and manage deadline reminders. |
+| `course.CourseApi.courseRolesOf` | `DiscussionAccess` | Decide whether the caller holds `discussion:moderate` in the course. |
+| `user.UserApi.activeUserIds` | `EnrolmentRecipients` | Drop locked or deleted accounts from the recipients. |
 | `learning.LearningApi.isEnrolled` | `DiscussionAccess` | Allow enrolled learners into a discussion. |
 | `learning.LearningApi.findCourseEnrolments` | `EnrolmentRecipients` | Collect Active and Completed learners for announcements and deadlines. |
 | `shared.contract.ContentModeration` | Administration module | List reports and resolve them with `REMOVE_CONTENT` or `DISMISS`. |
 | `AdminEvents.CourseHiddenByAdmin` | `InteractionEventListener` | Create `COURSE_HIDDEN` for the course owner. |
 | `AdminEvents.AccountStatusChanged` | `InteractionEventListener` | Create `ACCOUNT_STATUS` for the account owner. |
 | `LearningEvents.CourseCompleted` | `InteractionEventListener` | Create `COURSE_COMPLETED` for the learner. |
+
+The three events are stored by Spring Modulith in `event_publication` and delivered to the listener after the
+publisher commits, at least once. Each notification carries a deduplication key `kind:subjectId:occurredAt`
+(unique per user), so a redelivery inserts nothing. Incomplete publications are resubmitted every 5 minutes and
+completed ones are purged after 7 days (`EventPublicationMaintenance`).
 
 The interaction module stores only UUID references to users, courses and lessons. It does not declare foreign keys
 to tables owned by other modules (CON-10). The email channel is the `EmailNotifier` interface; the default

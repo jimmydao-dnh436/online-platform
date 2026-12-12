@@ -22,6 +22,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -33,13 +34,16 @@ import com.project.online_platform.course.dto.response.PageResponse;
 import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.repository.CategoryRepository;
+import com.project.online_platform.shared.AuditEvent;
 import com.project.online_platform.shared.error.ApiException;
 
 /** UC-CRS-01: public category list and administrator category management (no hard delete). */
 class CategoryServiceTest {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
-    private final CategoryService service = new CategoryService(categories);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final CategoryService service = new CategoryService(categories, events);
+    private final UUID admin = UUID.randomUUID();
 
     private static CategoryEntity category(String title, CategoryStatus status) {
         CategoryEntity category = new CategoryEntity();
@@ -48,6 +52,14 @@ class CategoryServiceTest {
         category.setSlug(title.toLowerCase());
         category.setStatus(status);
         return category;
+    }
+
+    /** The JPA provider assigns the id when it persists the row; the mocked repository does it here. */
+    private static CategoryEntity withId(CategoryEntity entity) {
+        if (entity.getId() == null) {
+            entity.setId(UUID.randomUUID());
+        }
+        return entity;
     }
 
     private static void assertCode(String code, Executable call) {
@@ -116,7 +128,7 @@ class CategoryServiceTest {
         when(categories.findByIdForUpdate(category.getId())).thenReturn(Optional.of(category));
         when(categories.save(category)).thenReturn(category);
 
-        CategoryResponse response = service.changeCategoryVisibility(category.getId(), CategoryStatus.PRIVATE);
+        CategoryResponse response = service.changeCategoryVisibility(admin, category.getId(), CategoryStatus.PRIVATE);
 
         assertEquals(CategoryStatus.PRIVATE, response.status());
         verify(categories).findByIdForUpdate(category.getId());
@@ -124,14 +136,47 @@ class CategoryServiceTest {
     }
 
     @Test
+    void changingVisibilityPublishesOneAuditEventWithTheOldAndNewStatus() {
+        CategoryEntity category = category("Music", CategoryStatus.PUBLIC);
+        when(categories.findByIdForUpdate(category.getId())).thenReturn(Optional.of(category));
+        when(categories.save(category)).thenReturn(category);
+
+        service.changeCategoryVisibility(admin, category.getId(), CategoryStatus.PRIVATE);
+
+        ArgumentCaptor<AuditEvent> event = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(events).publishEvent(event.capture());
+        assertEquals(admin, event.getValue().actorId());
+        assertEquals("CATEGORY_VISIBILITY_CHANGED", event.getValue().action());
+        assertEquals("CATEGORY", event.getValue().targetType());
+        assertEquals(category.getId().toString(), event.getValue().targetId());
+        assertEquals(java.util.Map.of("from", "PUBLIC", "to", "PRIVATE"), event.getValue().details());
+    }
+
+    @Test
+    void createCategoryPublishesAnAuditEventForTheNewCategory() {
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> withId(inv.getArgument(0)));
+
+        CategoryResponse response = service.createCategory(admin,
+                new CreateCategoryRequest("Music", null, CategoryStatus.PRIVATE));
+
+        ArgumentCaptor<AuditEvent> event = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(events).publishEvent(event.capture());
+        assertEquals("CATEGORY_CREATED", event.getValue().action());
+        assertEquals(response.id().toString(), event.getValue().targetId());
+        assertEquals(admin, event.getValue().actorId());
+        assertEquals("Music", event.getValue().details().get("title"));
+    }
+
+    @Test
     void changingToTheSameVisibilityWritesNothing() {
         CategoryEntity category = category("Music", CategoryStatus.PRIVATE);
         when(categories.findByIdForUpdate(category.getId())).thenReturn(Optional.of(category));
 
-        CategoryResponse response = service.changeCategoryVisibility(category.getId(), CategoryStatus.PRIVATE);
+        CategoryResponse response = service.changeCategoryVisibility(admin, category.getId(), CategoryStatus.PRIVATE);
 
         assertEquals(CategoryStatus.PRIVATE, response.status());
         verify(categories, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(events);
     }
 
     @Test
@@ -139,7 +184,7 @@ class CategoryServiceTest {
         UUID unknown = UUID.randomUUID();
         when(categories.findByIdForUpdate(unknown)).thenReturn(Optional.empty());
 
-        assertCode("CATEGORY_NOT_FOUND", () -> service.changeCategoryVisibility(unknown, CategoryStatus.PUBLIC));
+        assertCode("CATEGORY_NOT_FOUND", () -> service.changeCategoryVisibility(admin, unknown, CategoryStatus.PUBLIC));
     }
 
     @Test
@@ -147,14 +192,13 @@ class CategoryServiceTest {
         CategoryEntity category = category("Music", CategoryStatus.PUBLIC);
         when(categories.findByIdForUpdate(category.getId())).thenReturn(Optional.of(category));
 
-        assertCode("VALIDATION_ERROR", () -> service.changeCategoryVisibility(category.getId(), null));
+        assertCode("VALIDATION_ERROR", () -> service.changeCategoryVisibility(admin, category.getId(), null));
     }
 
     @Test
     void createCategoryUsesAUniqueSlugAndRecordsTheAdmin() {
-        UUID admin = UUID.randomUUID();
         when(categories.existsBySlug("data-science")).thenReturn(true);
-        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> withId(inv.getArgument(0)));
 
         CategoryResponse response = service.createCategory(admin,
                 new CreateCategoryRequest("Data Science", "desc", CategoryStatus.PUBLIC));
@@ -166,7 +210,7 @@ class CategoryServiceTest {
     @Test
     void createCategoryWithoutADescriptionStoresNullInsteadOfFailing() {
         // The request only declares @Size on the description, so omitting it is valid input and must not be a 500.
-        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> withId(inv.getArgument(0)));
 
         CategoryResponse response = service.createCategory(UUID.randomUUID(),
                 new CreateCategoryRequest("Data Science", null, CategoryStatus.PUBLIC));
@@ -176,7 +220,7 @@ class CategoryServiceTest {
 
     @Test
     void createCategoryTrimsAPresentDescriptionAndKeepsABlankOneAsAnEmptyString() {
-        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(categories.saveAndFlush(any(CategoryEntity.class))).thenAnswer(inv -> withId(inv.getArgument(0)));
 
         // Unchanged behaviour: a present description is trimmed, so a blank one is stored as "".
         assertEquals("notes", service.createCategory(UUID.randomUUID(),

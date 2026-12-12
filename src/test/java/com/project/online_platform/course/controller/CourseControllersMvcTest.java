@@ -364,7 +364,7 @@ class CourseControllersMvcTest {
         CategoryResponse created = new CategoryResponse(categoryId, "Music", null, CategoryStatus.PUBLIC, "music",
                 Instant.parse("2026-01-01T00:00:00Z"), userId);
         when(categoryService.createCategory(eq(userId), any(CreateCategoryRequest.class))).thenReturn(created);
-        when(categoryService.changeCategoryVisibility(categoryId, CategoryStatus.PRIVATE)).thenReturn(created);
+        when(categoryService.changeCategoryVisibility(userId, categoryId, CategoryStatus.PRIVATE)).thenReturn(created);
 
         mvc.perform(post("/api/v1/categories/add")
                         .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))

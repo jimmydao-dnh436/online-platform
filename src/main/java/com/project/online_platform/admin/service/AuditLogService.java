@@ -28,9 +28,13 @@ import jakarta.persistence.criteria.Predicate;
 @Service
 public class AuditLogService {
 
-    /** The six values of AuditAction (admin-api.md, section 5). */
+    /**
+     * The values of AuditAction (admin-api.md, section 5) and of the {@code audit_entries.action} CHECK (V4, V19).
+     * Must equal {@link AuditEvent#ACTIONS}; a unit test keeps the two lists in step.
+     */
     static final List<String> ACTIONS = List.of("ACCOUNT_LOCKED", "ACCOUNT_UNLOCKED", "COURSE_HIDDEN",
-            "COURSE_RESTORED", "REPORT_RESOLVED", "REPORT_DISMISSED");
+            "COURSE_RESTORED", "REPORT_RESOLVED", "REPORT_DISMISSED", "CATEGORY_CREATED",
+            "CATEGORY_VISIBILITY_CHANGED");
 
     private final AuditEntryRepository repository;
     private final Clock clock;

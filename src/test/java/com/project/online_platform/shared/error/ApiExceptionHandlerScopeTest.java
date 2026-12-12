@@ -36,7 +36,9 @@ import com.project.online_platform.accessibility.service.PreferenceService;
 import com.project.online_platform.assessment.controller.AssessmentAuthoringController;
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
+import com.project.online_platform.assessment.service.AssessmentAccess;
 import com.project.online_platform.assessment.service.AssessmentAuthoringService;
+import com.project.online_platform.assessment.service.AssessmentDraftEditingService;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.offline.controller.OfflineSyncController;
@@ -67,7 +69,9 @@ class ApiExceptionHandlerScopeTest {
         mvc = MockMvcBuilders.standaloneSetup(
                         new AssessmentAuthoringController(
                                 new AssessmentAuthoringService(
-                                        assessments, questions, courseApi, learningApi, RbacTestPolicies.seededPolicy())),
+                                        assessments, questions, courseApi, learningApi, RbacTestPolicies.seededPolicy()),
+                                new AssessmentDraftEditingService(assessments, questions,
+                                        new AssessmentAccess(courseApi, learningApi, RbacTestPolicies.seededPolicy()))),
                         new OfflineSyncController(offlineGuard),
                         new PreferenceController(preferences),
                         new OutOfScopeController())

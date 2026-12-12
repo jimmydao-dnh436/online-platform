@@ -27,7 +27,7 @@ public final class CourseErrors {
 
     public static ApiException forbidden() {
         return new ApiException(HttpStatus.FORBIDDEN, "COURSE_FORBIDDEN",
-                "Only the course owner can change this course");
+                "You do not have permission to do this in this course");
     }
 
     public static ApiException invalidVisibility(String from, String to) {
@@ -132,9 +132,5 @@ public final class CourseErrors {
     public static ApiException invalidField(String field, String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
                 Map.of("errors", Map.of(field, detail)));
-    }
-
-    public static ApiException invalidMaterial(String detail) {
-        return invalidField("material", detail);
     }
 }

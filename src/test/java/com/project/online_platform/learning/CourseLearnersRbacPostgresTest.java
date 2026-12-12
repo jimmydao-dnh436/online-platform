@@ -96,16 +96,19 @@ class CourseLearnersRbacPostgresTest extends PostgresIntegrationTest {
     // ---- the migration and the registry
 
     @Test
-    void v16LeavesTheTeachingAssistantWithExactlyOneGrantAndTheRegistryLoadsIt() {
-        assertEquals(List.of("course:learners:read"), jdbc.queryForList(
-                "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR'", String.class));
+    void v16AndV21GiveTheTeachingAssistantItsGrantsAndTheRegistryLoadsThem() {
+        // V16 grants the learners list, V21 lets the assistant moderate discussion (delete comments).
+        assertEquals(List.of("course:learners:read", "discussion:moderate"), jdbc.queryForList(
+                "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR' ORDER BY permission_code",
+                String.class));
         assertEquals(Boolean.TRUE, jdbc.queryForObject(
                 "SELECT success FROM flyway_schema_history WHERE version = '16'", Boolean.class));
-        // 16 grants of V8 plus the one of V16.
-        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM role_permissions", Integer.class));
+        // 16 grants of V8, one of V16 and the two of V21 (course owner and teaching assistant).
+        assertEquals(19, jdbc.queryForObject("SELECT count(*) FROM role_permissions", Integer.class));
 
-        // The application context started, so the registry accepted the tables; it exposes the new grant.
-        assertEquals(EnumSet.of(Permission.COURSE_LEARNERS_READ), registry.permissionsOf(RoleCode.INSTRUCTOR));
+        // The application context started, so the registry accepted the tables; it exposes the grants.
+        assertEquals(EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),
+                registry.permissionsOf(RoleCode.INSTRUCTOR));
     }
 
     // ---- the learners list through the real service

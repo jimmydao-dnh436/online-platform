@@ -165,6 +165,40 @@ class ChangePasswordServiceTest {
         verifyNoInteractions(refreshTokens);
     }
 
+    @Test
+    void refusesTheSixthAttemptInAMinuteBeforeAnyPasswordHashing() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
+        ChangePasswordRequest guess = new ChangePasswordRequest("Wrong1!", "NewPass2@");
+
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            assertError(guess, HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+        }
+
+        // The 6th call is refused even before BCrypt runs, so guessing cannot also burn CPU.
+        assertError(guess, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED");
+        verify(passwordEncoder, org.mockito.Mockito.times(5)).matches("Wrong1!", "old-bcrypt-hash");
+    }
+
+    @Test
+    void theAttemptBudgetBelongsToTheUserNotToTheService() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            assertError(new ChangePasswordRequest("Wrong1!", "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+        }
+
+        UUID other = UUID.randomUUID();
+        UserEntity otherUser = new UserEntity();
+        otherUser.setId(other);
+        otherUser.setPasswordHash("other-hash");
+        when(users.findById(other)).thenReturn(Optional.of(otherUser));
+        when(passwordEncoder.matches("Wrong1!", "other-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.changePassword(other, new ChangePasswordRequest("Wrong1!", "NewPass2@")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_CREDENTIALS"));
+    }
+
     private void assertError(ChangePasswordRequest request, HttpStatus expectedStatus, String expectedCode) {
         assertThatThrownBy(() -> service.changePassword(userId, request))
                 .isInstanceOfSatisfying(ApiException.class, e -> {

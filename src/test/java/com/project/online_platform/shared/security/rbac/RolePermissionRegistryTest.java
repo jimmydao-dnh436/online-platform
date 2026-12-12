@@ -64,10 +64,11 @@ class RolePermissionRegistryTest {
     }
 
     @Test
-    void theSeededInstructorHoldsExactlyTheLearnersReadGrantFromV16() {
+    void theSeededInstructorHoldsTheLearnersReadGrantOfV16AndTheModerationGrantOfV21() {
         RolePermissionRegistry registry = RolePermissionRegistry.fromTables(seed);
 
-        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ), registry.permissionsOf(RoleCode.INSTRUCTOR));
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),
+                registry.permissionsOf(RoleCode.INSTRUCTOR));
     }
 
     @Test
@@ -190,9 +191,14 @@ class RolePermissionRegistryTest {
         RbacTables v8 = parseV8Tables(stripped);
         // V16 adds one grant on top of V8 (teaching assistants may read learners), so the expected matrix is both.
         String v16 = readMigration("V16__grant_learners_read_to_instructor.sql").replaceAll("(?m)--.*$", "");
+        // V21 adds the discussion:moderate permission and its two grants (COURSE_ADMIN and INSTRUCTOR).
+        String v21 = readMigration("V21__notification_preferences.sql").replaceAll("(?m)--.*$", "");
         List<RbacTables.Grant> grants = new ArrayList<>(v8.grants());
         grants.addAll(parseGrants(v16));
-        RbacTables fromSql = new RbacTables(v8.roles(), v8.permissions(), grants);
+        grants.addAll(parseGrants(v21));
+        Map<String, String> permissions = new LinkedHashMap<>(v8.permissions());
+        permissions.putAll(parseTwoColumnInsert(v21, "permissions"));
+        RbacTables fromSql = new RbacTables(v8.roles(), permissions, grants);
 
         assertEquals(seed.roles(), fromSql.roles());
         assertEquals(seed.permissions(), fromSql.permissions());

@@ -1,0 +1,143 @@
+import { apiJson } from "./api";
+import { toQuery, type Page } from "./pagination";
+
+export type AssessmentMode = "PRACTICE" | "GRADED";
+export type AssessmentStatus = "DRAFT" | "PUBLISHED";
+export type QuestionType = "MULTIPLE_CHOICE" | "ESSAY";
+export type AttemptStatus = "IN_PROGRESS" | "SUBMITTED" | "GRADED";
+
+export interface AssessmentSummary {
+  id: string;
+  courseId: string;
+  lessonId: string | null;
+  title: string;
+  description: string | null;
+  mode: AssessmentMode;
+  status: AssessmentStatus;
+  timeLimitMinutes: number | null;
+  maxAttempts: number | null;
+  totalPoints: number;
+  gradesPublished: boolean;
+  createdAt: string;
+}
+
+export interface Question {
+  id: string;
+  questionOrder: number;
+  questionType: QuestionType;
+  content: string;
+  optionsJson: string | null;
+  correctAnswer: string | null;
+  explanation: string | null;
+  points: number;
+}
+
+export interface Assessment extends AssessmentSummary {
+  questions: Question[];
+}
+
+export interface Attempt {
+  attemptId: string;
+  assessmentId: string;
+  status: AttemptStatus;
+  startedAt: string;
+  deadlineAt: string | null;
+  submittedAt: string | null;
+  score: number | null;
+  questions: Question[];
+}
+
+export interface AttemptDetail {
+  attemptId: string;
+  assessmentId: string;
+  status: AttemptStatus;
+  startedAt: string;
+  deadlineAt: string | null;
+  submittedAt: string | null;
+  questions: Array<Pick<Question, "id" | "questionOrder" | "questionType" | "content" | "optionsJson" | "points"> & { savedAnswer: string | null }>;
+}
+
+export interface QuestionResult {
+  questionId: string;
+  questionOrder: number;
+  questionType: QuestionType;
+  content: string;
+  studentAnswer: string | null;
+  correctAnswer: string | null;
+  explanation: string | null;
+  earnedPoints: number | null;
+  maxPoints: number;
+  instructorFeedback: string | null;
+}
+
+export interface AttemptResult {
+  attemptId: string;
+  assessmentId: string;
+  status: AttemptStatus;
+  gradesPublished: boolean;
+  totalScore: number | null;
+  maxPoints: number;
+  submittedAt: string | null;
+  details: QuestionResult[];
+}
+
+export interface AttemptSummary {
+  attemptId: string;
+  assessmentId: string;
+  studentId: string;
+  status: AttemptStatus;
+  offlineSync: boolean;
+  score: number | null;
+  startedAt: string;
+  deadlineAt: string | null;
+  submittedAt: string | null;
+}
+
+export const parseOptions = (raw: string | null): string[] => {
+  if (!raw) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value.filter((option): option is string => typeof option === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+export const listAssessments = (courseId: string, page = 0, signal?: AbortSignal) =>
+  apiJson<Page<AssessmentSummary>>(`/courses/${encodeURIComponent(courseId)}/assessments${toQuery({ page, size: 20 })}`, { signal });
+
+export const createAssessment = (courseId: string, body: { title: string; description: string; mode: AssessmentMode; timeLimitMinutes: number | null; maxAttempts: number | null }) =>
+  apiJson<Assessment>(`/courses/${encodeURIComponent(courseId)}/assessments`, { method: "POST", json: body });
+
+export const getAuthoring = (id: string, signal?: AbortSignal) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/authoring`, { signal });
+
+export const addQuestion = (id: string, body: { questionOrder: number; questionType: QuestionType; content: string; optionsJson: string | null; correctAnswer: string | null; explanation: string | null; points: number }) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/questions`, { method: "POST", json: body });
+
+export const publishAssessment = (id: string) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/publish`, { method: "POST" });
+
+export const startAttempt = (id: string) =>
+  apiJson<Attempt>(`/assessments/${encodeURIComponent(id)}/attempts`, { method: "POST" });
+
+export const getAttempt = (id: string, signal?: AbortSignal) =>
+  apiJson<AttemptDetail>(`/attempts/${encodeURIComponent(id)}`, { signal });
+
+export const submitAttempt = (id: string, answers: Array<{ questionId: string; answerText: string }>) =>
+  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/submit`, { method: "POST", json: { answers } });
+
+export const getResult = (id: string, signal?: AbortSignal) =>
+  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/result`, { signal });
+
+export const listAttempts = (id: string, page = 0, signal?: AbortSignal) =>
+  apiJson<Page<AttemptSummary>>(`/assessments/${encodeURIComponent(id)}/attempts${toQuery({ page, size: 20 })}`, { signal });
+
+export const getGrading = (id: string, signal?: AbortSignal) =>
+  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/grading`, { signal });
+
+export const gradeAttempt = (id: string, grades: Array<{ questionId: string; earnedPoints: number; instructorFeedback: string }>) =>
+  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/grade`, { method: "PUT", json: { grades } });
+
+export const publishGrades = (id: string) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/publish-grades`, { method: "POST" });

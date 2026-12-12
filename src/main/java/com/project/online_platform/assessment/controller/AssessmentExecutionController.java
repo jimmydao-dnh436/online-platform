@@ -3,6 +3,7 @@ package com.project.online_platform.assessment.controller;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,7 +13,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.project.online_platform.assessment.dto.AssessmentResponse;
@@ -20,11 +20,15 @@ import com.project.online_platform.assessment.dto.AttemptDetailResponse;
 import com.project.online_platform.assessment.dto.AttemptResponse;
 import com.project.online_platform.assessment.dto.AttemptResultResponse;
 import com.project.online_platform.assessment.dto.AttemptSummaryResponse;
+import com.project.online_platform.assessment.dto.DraftSavedResponse;
 import com.project.online_platform.assessment.dto.GradeEssayRequest;
 import com.project.online_platform.assessment.dto.PageResponse;
+import com.project.online_platform.assessment.dto.SaveDraftRequest;
 import com.project.online_platform.assessment.dto.SubmitAttemptRequest;
 import com.project.online_platform.assessment.model.AttemptStatus;
 import com.project.online_platform.assessment.service.AssessmentExecutionService;
+import com.project.online_platform.assessment.service.AttemptDraftService;
+import com.project.online_platform.assessment.service.StartAttemptResult;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -38,17 +42,20 @@ import jakarta.validation.Valid;
 public class AssessmentExecutionController {
 
     private final AssessmentExecutionService executionService;
+    private final AttemptDraftService draftService;
 
-    public AssessmentExecutionController(AssessmentExecutionService executionService) {
+    public AssessmentExecutionController(AssessmentExecutionService executionService,
+                                         AttemptDraftService draftService) {
         this.executionService = executionService;
+        this.draftService = draftService;
     }
 
     @PostMapping("/assessments/{assessmentId}/attempts")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Start or resume an assessment attempt (hides answers for GRADED mode)")
-    public AttemptResponse startAttempt(@PathVariable UUID assessmentId,
-                                        @AuthenticationPrincipal Jwt jwt) {
-        return executionService.startAttempt(assessmentId, UUID.fromString(jwt.getSubject()));
+    @Operation(summary = "Start an attempt (201) or resume the open one (200); hides answers for GRADED mode")
+    public ResponseEntity<AttemptResponse> startAttempt(@PathVariable UUID assessmentId,
+                                                        @AuthenticationPrincipal Jwt jwt) {
+        StartAttemptResult result = executionService.startAttempt(assessmentId, UUID.fromString(jwt.getSubject()));
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.attempt());
     }
 
     @GetMapping("/attempts/{attemptId}")
@@ -56,6 +63,14 @@ public class AssessmentExecutionController {
     public AttemptDetailResponse getAttempt(@PathVariable UUID attemptId,
                                             @AuthenticationPrincipal Jwt jwt) {
         return executionService.getAttemptForResume(attemptId, UUID.fromString(jwt.getSubject()));
+    }
+
+    @PutMapping("/attempts/{attemptId}/answers")
+    @Operation(summary = "Autosave the answers typed so far (409 DRAFT_REVISION_CONFLICT when the revision is stale)")
+    public DraftSavedResponse saveDraft(@PathVariable UUID attemptId,
+                                        @AuthenticationPrincipal Jwt jwt,
+                                        @Valid @RequestBody SaveDraftRequest request) {
+        return draftService.save(attemptId, UUID.fromString(jwt.getSubject()), request);
     }
 
     @GetMapping("/assessments/{assessmentId}/attempts")

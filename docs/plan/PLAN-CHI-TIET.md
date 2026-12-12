@@ -1,5 +1,7 @@
 # Plan kỹ thuật chi tiết sửa Backend LearnAnywhere (Toàn bộ Module & Course)
 
+> **Design/history, not current implementation status.** Several fixes specified below are already in the 12 December `feat/fix-backend` working tree. See [current architecture/API inventory](../final/ARCHITECTURE_AND_API.md), [final report draft](../final/FINAL_REPORT.md) and [verification report](../qa/TEST_REPORT.md) before using this plan to claim an open defect.
+
 > Tài liệu này gộp trọn vẹn toàn bộ đặc tả kỹ thuật backend: **Quyết định thiết kế `D1–D16`**, **Ma trận phân quyền RBAC 16 quyền**, **Hợp đồng chi tiết 7 bước của Module Course**, và **Đặc tả từng PR từ `P0` đến `P11`**.
 > Xem tiến độ hiện tại và checklist các việc cần code tiếp tại [TIEN-DO-VA-BAN-GIAO.md](./TIEN-DO-VA-BAN-GIAO.md).
 

@@ -83,6 +83,33 @@ class PreferenceServiceTest {
     }
 
     @Test
+    void aMatchingExpectedRevisionAppliesTheConditionalWriteOnly() {
+        when(repository.upsertIfRevision(userId, 135, "DARK", true, 2)).thenReturn(1);
+        when(repository.findById(userId)).thenReturn(Optional.of(entity(135, ThemeMode.DARK, true, 3)));
+
+        PreferenceResponse response = service.updatePreferences(
+                userId, new UpdatePreferenceRequest(135, ThemeMode.DARK, true, 2));
+
+        assertThat(response.revision()).isEqualTo(3);
+        verify(repository, never()).upsert(any(), org.mockito.ArgumentMatchers.anyInt(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void aStaleExpectedRevisionIsRefusedWithTheCurrentRevision() {
+        when(repository.upsertIfRevision(userId, 135, "DARK", true, 1)).thenReturn(0);
+        when(repository.findById(userId)).thenReturn(Optional.of(entity(110, ThemeMode.DARK, true, 2)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.updatePreferences(
+                userId, new UpdatePreferenceRequest(135, ThemeMode.DARK, true, 1)))
+                .isInstanceOfSatisfying(com.project.online_platform.shared.error.ApiException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("PREFERENCES_REVISION_CONFLICT");
+                    assertThat(e.getStatus().value()).isEqualTo(409);
+                    assertThat(e.getProperties()).containsEntry("currentRevision", 2);
+                });
+    }
+
+    @Test
     void resetPreferencesUpsertsDefaultsAndReturnsPersistedEntity() {
         UserPreferenceEntity resetEntity = entity(100, ThemeMode.LIGHT, false, 6);
         when(repository.findById(userId)).thenReturn(Optional.of(resetEntity));

@@ -33,6 +33,16 @@ public class OfflineSyncController {
         this.offlineGuardService = offlineGuardService;
     }
 
+    /**
+     * Downloads a PRACTICE assessment for offline use. <b>The package deliberately contains the correct answers and
+     * explanations</b>: a device without a network has to grade a practice attempt itself, so it needs them. This is
+     * a decided product behaviour, not an oversight, and it is acceptable because PRACTICE attempts carry no grade
+     * (GRADED assessments are never packaged and are always scored by the server).
+     * <p>
+     * The only protection is therefore who may download: the Assessment module gives the package only to a learner
+     * enrolled in the course, only for a PUBLISHED PRACTICE assessment (see {@code OfflineGuardService}). Do not add
+     * answer stripping here without changing the offline grading design; PracticePackagePostgresTest locks the rule.
+     */
     @GetMapping("/practice-packages/{assessmentId}")
     @Operation(summary = "Download a PRACTICE assessment package with answers for offline self-grading")
     public PracticePackageView getPracticePackage(@AuthenticationPrincipal Jwt jwt,

@@ -69,7 +69,8 @@ export async function registerAndLogin(
   prefix: string,
 ): Promise<Required<TestAccount>> {
   const acc = uniqueAccount(prefix);
-  const reg = await request.post(`${API_BASE}/auth/register`, {
+  // Register shares the 5 requests/minute/IP limiter with login, so back off on 429 like loginWithRetry does.
+  let reg = await request.post(`${API_BASE}/auth/register`, {
     data: {
       username: acc.username,
       email: acc.email,
@@ -77,6 +78,17 @@ export async function registerAndLogin(
       displayName: acc.displayName,
     },
   });
+  for (let attempt = 0; attempt < 3 && reg.status() === 429; attempt++) {
+    await sleep(62_000);
+    reg = await request.post(`${API_BASE}/auth/register`, {
+      data: {
+        username: acc.username,
+        email: acc.email,
+        password: acc.password,
+        displayName: acc.displayName,
+      },
+    });
+  }
   if (!reg.ok()) {
     throw new Error(`Register failed (${reg.status()}): ${await reg.text()}`);
   }

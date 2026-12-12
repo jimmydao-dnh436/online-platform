@@ -35,9 +35,10 @@ const NavProfileMenu = () => {
 
   const handleLogout = async () => {
     setOpen(false);
-    await logout();
-    // Leave any protected page; the home page is public.
+    // Leave the protected page first: if the user were cleared while still on it, RequireAuth would
+    // redirect to the login page and win the race against a navigation issued after logout().
     navigate("/");
+    await logout();
   };
 
   return (

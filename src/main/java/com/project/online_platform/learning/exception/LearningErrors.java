@@ -42,6 +42,15 @@ public final class LearningErrors {
         return new ApiException(HttpStatus.FORBIDDEN, "STUDY_FORBIDDEN", "You are not allowed to study in this course");
     }
 
+    /**
+     * The learner is enrolled but the course is no longer PUBLISHED (hidden by an administrator or back to DRAFT).
+     * A 403 and not a 404: the enrolment and the course still exist, and the client shows "course unavailable"
+     * instead of "not found". Restoring the course lifts the block without any change to the enrolment.
+     */
+    public static ApiException courseNotAvailable() {
+        return new ApiException(HttpStatus.FORBIDDEN, "COURSE_NOT_AVAILABLE", "This course is not available right now");
+    }
+
     public static ApiException enrolmentNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "ENROLMENT_NOT_FOUND", "You are not enrolled in this course");
     }

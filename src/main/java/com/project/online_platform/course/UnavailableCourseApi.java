@@ -55,6 +55,11 @@ class UnavailableCourseApi implements CourseApi {
     }
 
     @Override
+    public Optional<LessonMaterial> findLessonMaterial(UUID courseId, UUID lessonId) {
+        throw notReady();
+    }
+
+    @Override
     public boolean isCourseTeamMember(UUID courseId, UUID userId) {
         throw notReady();
     }

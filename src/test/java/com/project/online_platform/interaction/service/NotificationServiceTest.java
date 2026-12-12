@@ -24,6 +24,7 @@ import com.project.online_platform.interaction.entity.NotificationType;
 import com.project.online_platform.interaction.repository.DeadlineReminderClaims;
 import com.project.online_platform.interaction.repository.DeadlineReminderClaims.ClaimedReminder;
 import com.project.online_platform.interaction.repository.NotificationInserts;
+import com.project.online_platform.interaction.repository.NotificationPreferenceRepository;
 import com.project.online_platform.interaction.repository.NotificationRepository;
 
 /** FR-INT-07, FR-INT-10, FR-INT-12: how notifications are created. */
@@ -34,7 +35,9 @@ class NotificationServiceTest {
     private final NotificationRepository notifications = mock(NotificationRepository.class);
     private final DeadlineReminderClaims deadlineClaims = mock(DeadlineReminderClaims.class);
     private final NotificationService service = new NotificationService(notifications, deadlineClaims,
-            mock(NotificationInserts.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            mock(NotificationInserts.class), Clock.fixed(NOW, ZoneOffset.UTC),
+            // No stored preference rows: every user has the defaults (both types on, email off).
+            new NotificationPreferenceGate(mock(NotificationPreferenceRepository.class), mock(EmailNotifier.class)));
 
     @Test
     @SuppressWarnings("unchecked")

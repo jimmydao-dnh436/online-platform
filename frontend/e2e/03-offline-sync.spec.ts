@@ -304,6 +304,8 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         items: [
           {
             assessmentId: practiceId,
+            // Required since backend fix batch 1: it is the idempotency key, items without it are REJECTED.
+            localAttemptId: randomUUID(),
             score: 10,
             startedAt: new Date(Date.now() - 60_000).toISOString(),
             completedAt: new Date().toISOString(),
@@ -327,6 +329,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         items: [
           {
             assessmentId: gradedId,
+            localAttemptId: randomUUID(),
             score: 10,
             startedAt: new Date(Date.now() - 60_000).toISOString(),
             completedAt: new Date().toISOString(),

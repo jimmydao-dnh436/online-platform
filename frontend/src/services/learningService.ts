@@ -79,9 +79,8 @@ export interface LessonView {
   positionPercent: number | null;
   previousLessonId: string | null;
   nextLessonId: string | null;
-  // NOT sent by the backend today: LessonViewResponse carries metadata only ("the materials come
-  // from the Course module" and no learner endpoint serves them). Declared optional so the player
-  // starts rendering material as soon as the API adds these fields, without another UI change.
+  // Material of this one lesson (GET .../lessons/{id} only, never the outline); null when the
+  // instructor has not added it. Optional so an older server that omits the fields still works.
   contentUrl?: string | null;
   content?: string | null;
 }

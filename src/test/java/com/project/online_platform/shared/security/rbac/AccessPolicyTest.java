@@ -98,20 +98,24 @@ class AccessPolicyTest {
         assertTrue(policy.allows(grader, Permission.ASSESSMENT_GRADE));
         // V16 gives every assistant course:learners:read (UC-LRN-06 is open to the whole course team).
         assertTrue(policy.allows(grader, Permission.COURSE_LEARNERS_READ));
+        // V21 lets every assistant remove comments of the course discussion.
+        assertTrue(policy.allows(grader, Permission.DISCUSSION_MODERATE));
         for (Permission permission : Permission.values()) {
-            if (permission != Permission.ASSESSMENT_GRADE && permission != Permission.COURSE_LEARNERS_READ) {
+            if (permission != Permission.ASSESSMENT_GRADE && permission != Permission.COURSE_LEARNERS_READ
+                    && permission != Permission.DISCUSSION_MODERATE) {
                 assertFalse(policy.allows(grader, permission), permission.code());
             }
         }
     }
 
     @Test
-    void anAssistantWithoutTheGradingFlagMayOnlyReadLearners() {
+    void anAssistantWithoutTheGradingFlagMayOnlyReadLearnersAndModerateComments() {
         CourseRoles assistant = CourseRoles.instructor(false);
 
         assertTrue(policy.allows(assistant, Permission.COURSE_LEARNERS_READ));
+        assertTrue(policy.allows(assistant, Permission.DISCUSSION_MODERATE));
         for (Permission permission : Permission.values()) {
-            if (permission != Permission.COURSE_LEARNERS_READ) {
+            if (permission != Permission.COURSE_LEARNERS_READ && permission != Permission.DISCUSSION_MODERATE) {
                 assertFalse(policy.allows(assistant, permission), permission.code());
             }
         }

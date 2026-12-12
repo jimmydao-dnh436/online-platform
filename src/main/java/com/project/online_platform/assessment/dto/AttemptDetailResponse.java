@@ -15,6 +15,7 @@ public record AttemptDetailResponse(
         Instant startedAt,
         Instant deadlineAt,
         Instant submittedAt,
+        int draftRevision,
         List<QuestionWithSavedAnswerDto> questions) {
 
     public record QuestionWithSavedAnswerDto(

@@ -17,17 +17,21 @@ import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 
-/** A teaching assistant participates but does not moderate or announce. */
+/** A teaching assistant participates and moderates comments, but does not announce or create deadlines. */
 class DiscussionAccessTest {
 
     private final CourseApi courseApi = mock(CourseApi.class);
     private final LearningApi learningApi = mock(LearningApi.class);
-    private final DiscussionAccess access = new DiscussionAccess(courseApi, learningApi);
+    private final DiscussionAccess access = new DiscussionAccess(courseApi, learningApi,
+            RbacTestPolicies.seededPolicy());
 
     private final UUID courseId = UUID.randomUUID();
     private final UUID owner = UUID.randomUUID();
     private final UUID assistant = UUID.randomUUID();
+    private final UUID stranger = UUID.randomUUID();
 
     @Test
     void teachingAssistantMayParticipate() {
@@ -37,10 +41,22 @@ class DiscussionAccessTest {
     }
 
     @Test
-    void teachingAssistantCannotModerate() {
-        when(courseApi.canManageCourse(courseId, assistant)).thenReturn(false);
+    void teachingAssistantCanModerateLikeTheOwner() {
+        when(courseApi.courseRolesOf(courseId, assistant)).thenReturn(CourseRoles.instructor(false));
 
-        assertFalse(access.isModerator(assistant, false, courseId));
+        assertTrue(access.isModerator(assistant, false, courseId));
+    }
+
+    @Test
+    void aLearnerOrStrangerCannotModerate() {
+        when(courseApi.courseRolesOf(courseId, stranger)).thenReturn(CourseRoles.NONE);
+
+        assertFalse(access.isModerator(stranger, false, courseId));
+    }
+
+    @Test
+    void anAdministratorModeratesWithoutAnyCourseRole() {
+        assertTrue(access.isModerator(stranger, true, courseId));
     }
 
     @Test
@@ -60,6 +76,7 @@ class DiscussionAccessTest {
         when(courseApi.findCourse(courseId)).thenReturn(Optional.of(
                 new CourseRef(courseId, "Java", "PUBLISHED", owner, "Owner", null)));
         when(courseApi.canManageCourse(courseId, owner)).thenReturn(true);
+        when(courseApi.courseRolesOf(courseId, owner)).thenReturn(CourseRoles.courseAdmin());
 
         assertTrue(access.isModerator(owner, false, courseId));
         assertDoesNotThrow(() -> access.requireCourseManager(owner, courseId));

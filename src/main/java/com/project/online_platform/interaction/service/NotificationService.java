@@ -39,6 +39,7 @@ public class NotificationService {
     private final DeadlineReminderClaims deadlineClaims;
     private final NotificationInserts inserts;
     private final Clock clock;
+    private final NotificationPreferenceGate preferences;
 
     public void notifyCommentReply(CommentEntity reply, CommentEntity parent) {
         if (parent.getAuthorId().equals(reply.getAuthorId())) {
@@ -63,31 +64,42 @@ public class NotificationService {
     }
 
     /**
-     * One COURSE_ANNOUNCEMENT notification per recipient, written with a single {@code saveAll} so Hibernate can
-     * group the INSERTs into JDBC batches ({@code hibernate.jdbc.batch_size}) instead of one round trip per learner.
+     * One COURSE_ANNOUNCEMENT notification per recipient who has not switched announcements off, written with a single
+     * {@code saveAll} so Hibernate can group the INSERTs into JDBC batches ({@code hibernate.jdbc.batch_size}) instead
+     * of one round trip per learner. Users who enabled email also get an email copy after the transaction commits.
      */
     public void notifyCourseAnnouncement(Collection<UUID> userIds, CourseAnnouncementEntity announcement) {
         Instant now = clock.instant();
         String title = truncate(announcement.getTitle(), TITLE_MAX_LENGTH);
         String message = excerpt(announcement.getContent());
         String link = "/courses/" + announcement.getCourseId() + "/announcements";
-        List<NotificationEntity> batch = userIds.stream()
+        NotificationPreferenceGate.Audience audience =
+                preferences.audienceFor(userIds, NotificationType.COURSE_ANNOUNCEMENT);
+        List<NotificationEntity> batch = audience.recipients().stream()
                 .map(userId -> NotificationEntity.create(userId, NotificationType.COURSE_ANNOUNCEMENT, title,
                         message, link, announcement.getId(), now))
                 .toList();
         notifications.saveAll(batch);
+        preferences.emailAfterCommit(audience, NotificationType.COURSE_ANNOUNCEMENT, title, message, link);
     }
 
     /**
-     * Writes the DEADLINE_REMINDER notifications of one reminder. Idempotent: a user who already has a notification
-     * for this reminder is skipped by the database (unique index), so a retried reminder never notifies twice.
+     * Writes the DEADLINE_REMINDER notifications of one reminder for the users who have not switched deadline
+     * reminders off. Idempotent: a user who already has a notification for this reminder is skipped by the database
+     * (unique index), so a retried reminder never notifies twice.
      *
      * @return how many notifications were newly created
      */
     public int notifyDeadline(Collection<UUID> userIds, ClaimedReminder reminder) {
-        return deadlineClaims.insertNotifications(userIds, reminder.id(),
-                truncate("Deadline approaching: " + reminder.title(), TITLE_MAX_LENGTH),
-                "Due at " + reminder.dueAt(), "/courses/" + reminder.courseId() + "/deadlines", clock.instant());
+        NotificationPreferenceGate.Audience audience =
+                preferences.audienceFor(userIds, NotificationType.DEADLINE_REMINDER);
+        String title = truncate("Deadline approaching: " + reminder.title(), TITLE_MAX_LENGTH);
+        String message = "Due at " + reminder.dueAt();
+        String link = "/courses/" + reminder.courseId() + "/deadlines";
+        int created = deadlineClaims.insertNotifications(audience.recipients(), reminder.id(), title, message, link,
+                clock.instant());
+        preferences.emailAfterCommit(audience, NotificationType.DEADLINE_REMINDER, title, message, link);
+        return created;
     }
 
     /*

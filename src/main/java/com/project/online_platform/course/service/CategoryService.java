@@ -1,8 +1,10 @@
 package com.project.online_platform.course.service;
 
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -20,6 +22,7 @@ import com.project.online_platform.course.exception.ConstraintViolations;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.utils.SlugUtils;
+import com.project.online_platform.shared.AuditEvent;
 
 /**
  * UC-CRS-01: categories available to the public catalogue filter, and their administration. Categories are never
@@ -35,9 +38,12 @@ public class CategoryService {
     private static final String SLUG_CONSTRAINT = "uk_categories_slug";
 
     private final CategoryRepository categoryRepository;
+    /** Announces completed administrator actions; the Administration module stores them after commit. */
+    private final ApplicationEventPublisher events;
 
-    public CategoryService(CategoryRepository categoryRepository) {
+    public CategoryService(CategoryRepository categoryRepository, ApplicationEventPublisher events) {
         this.categoryRepository = categoryRepository;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -70,7 +76,11 @@ public class CategoryService {
         newCategory.setCreatedBy(adminId);
         try {
             // Flush inside the try block so a unique-slug race is seen here and not later at commit time.
-            return toResponse(categoryRepository.saveAndFlush(newCategory));
+            CategoryEntity saved = categoryRepository.saveAndFlush(newCategory);
+            // Published inside the transaction: the entry is stored only if this create commits (FR-ADM-09).
+            events.publishEvent(new AuditEvent(adminId, "CATEGORY_CREATED", "CATEGORY", saved.getId().toString(), null,
+                    Map.of("title", abbreviate(saved.getTitle()), "status", saved.getStatus().name()), null));
+            return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             if (ConstraintViolations.isUniqueViolationOf(ex, SLUG_CONSTRAINT)) {
                 throw CourseErrors.slugConflict();
@@ -84,7 +94,7 @@ public class CategoryService {
      * course create/move that holds the category under {@code FOR SHARE}; once this commits, a later assignment
      * to the category is refused. Courses that already use the category are not touched.
      */
-    public CategoryResponse changeCategoryVisibility(UUID categoryId, CategoryStatus targetStatus)
+    public CategoryResponse changeCategoryVisibility(UUID adminId, UUID categoryId, CategoryStatus targetStatus)
     {
         CategoryEntity category = categoryRepository.findByIdForUpdate(categoryId)
         .orElseThrow(() -> CourseErrors.categoryNotFound(categoryId));
@@ -93,8 +103,13 @@ public class CategoryService {
 
         if (targetStatus == category.getStatus()) return toResponse(category);
 
+        CategoryStatus previous = category.getStatus();
         category.setStatus(targetStatus);
-        return toResponse(categoryRepository.save(category));
+        CategoryEntity saved = categoryRepository.save(category);
+        // Only a real change is audited; the idempotent repeat above returns before reaching this point.
+        events.publishEvent(new AuditEvent(adminId, "CATEGORY_VISIBILITY_CHANGED", "CATEGORY", categoryId.toString(),
+                null, Map.of("from", previous.name(), "to", targetStatus.name()), null));
+        return toResponse(saved);
     }
 
 
@@ -102,6 +117,11 @@ public class CategoryService {
     private static CategoryResponse toResponse(CategoryEntity category) {
         return new CategoryResponse(category.getId(), category.getTitle(), category.getDescription(), category.getStatus(),
         category.getSlug(), category.getCreatedAt(), category.getCreatedBy());
+    }
+
+    /** Detail values are capped by the audit table; a title is at most 200 characters, so this is a safety net. */
+    private static String abbreviate(String text) {
+        return text == null || text.length() <= 200 ? text : text.substring(0, 200);
     }
 
     private static int clampSize(int size) {

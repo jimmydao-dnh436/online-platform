@@ -39,6 +39,18 @@ public abstract class CoursePostgresTestBase extends PostgresIntegrationTest {
     @AfterEach
     void removeSeededRows() {
         for (UUID user : users) {
+            // A category created or changed through the service publishes an audit event that the Administration
+            // listener stores after commit with this user as actor. Let it finish, then drop what it wrote, or the
+            // audit row (foreign key to users) would block the user delete or arrive after it.
+            await().atMost(TIMEOUT).until(() -> jdbc.queryForObject("SELECT count(*) FROM event_publication "
+                    + "WHERE completion_date IS NULL AND serialized_event LIKE ?", Integer.class,
+                    "%" + user + "%") == 0);
+            jdbc.update("DELETE FROM event_publication WHERE serialized_event LIKE ?", "%" + user + "%");
+            jdbc.update("DELETE FROM audit_entry_details WHERE audit_entry_id IN "
+                    + "(SELECT id FROM audit_entries WHERE actor_id = ?)", user);
+            jdbc.update("DELETE FROM audit_entries WHERE actor_id = ?", user);
+        }
+        for (UUID user : users) {
             jdbc.update("DELETE FROM course_team_members WHERE user_id = ?", user);
             jdbc.update("DELETE FROM courses WHERE instructor_id = ?", user);
         }

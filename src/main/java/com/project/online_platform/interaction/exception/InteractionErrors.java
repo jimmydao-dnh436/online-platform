@@ -81,6 +81,15 @@ public final class InteractionErrors {
         return new ApiException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "Notification not found");
     }
 
+    public static ApiException deadlineReminderNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "DEADLINE_REMINDER_NOT_FOUND", "Deadline reminder not found");
+    }
+
+    public static ApiException deadlineReminderAlreadySent() {
+        return new ApiException(HttpStatus.CONFLICT, "DEADLINE_REMINDER_ALREADY_SENT",
+                "Learners were already reminded, so this deadline can no longer be changed or deleted");
+    }
+
     public static ApiException invalidDeadline(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
                 Map.of("errors", Map.of("dueAt", detail)));

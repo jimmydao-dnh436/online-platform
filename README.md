@@ -1,63 +1,40 @@
-# online-platform
+# LearnAnywhere
 
-## Settings (.vscode/settings.json)
-{
-    "java.configuration.updateBuildConfiguration": "interactive",
-    "java.compile.nullAnalysis.mode": "disabled",
-    "files.associations": {"*.css": "tailwindcss"},
-    "rainbow_csv.virtual_alignment_mode": "always",
-    "rainbow_csv.virtual_alignment_char": "space",
-    "python.terminal.useEnvFile": true
-}
+LearnAnywhere is a course platform built with a React 19 and TypeScript frontend, a Java 25 / Spring Boot 4 modular-monolith API, and PostgreSQL. This describes the checked-out `feat/fix-backend` source, including uncommitted files; a deployed release may differ.
 
-## Set up .env
-"Create a .env file"
-"provide DB_NAME, DB_USER, DB_PASSWORD, DB_URL, DB_USERNAME, JWT_SECRET, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_PASSWORD"
-example:
-DB_NAME=online_platform
-DB_USER=postgres
-DB_PASSWORD=quynhan2006
-DB_URL=jdbc:postgresql://localhost:5432/online_platform 
-DB_USERNAME=postgres
-JWT_SECRET=nHffCgucddgBAJkT8RUzUYUnAwqsoqi6mTBrtW+d0DQ=
-ADMIN_EMAIL=danghoangquynhan321@gmail.com
-ADMIN_USERNAME=quynhan
-ADMIN_PASSWORD=Hackingtothegate2000*
+## Read first
 
-## Activate database
+- [Final report draft](docs/final/FINAL_REPORT.md) states what the current source implements and what remains unverified.
+- [Installation and reproduction](docs/final/INSTALL_AND_DEMO.md) gives local and Docker instructions.
+- [Architecture and API inventory](docs/final/ARCHITECTURE_AND_API.md) maps modules, requests, and events.
+- [Verification and open issues](docs/qa/TEST_REPORT.md) records reproducible checks.
+- [Submission checklist](docs/final/SUBMISSION_CHECKLIST.md) tracks items that require team-owned links or accounts.
+
+## Local development
+
+Install JDK 25, Node.js compatible with Vite 8, and PostgreSQL 17. Create a local `.env` from `.env.example` and set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a fresh `JWT_SECRET`. Never commit `.env` or real credentials. The backend imports that file and uses Flyway migrations; Hibernate schema generation is disabled.
+
 ```powershell
-    docker compose up -d
+.\mvnw.cmd spring-boot:run
 ```
-## Run backend
+
+In a second terminal:
+
 ```powershell
-    .\mvnw.cmd spring-boot:run
+cd frontend
+npm ci
+npm run dev
 ```
-## Run frontend
+
+Set `VITE_API_BASE_URL=http://localhost:8080/api/v1` in `frontend/.env.local` for local development. A deployed frontend **must** supply its public API URL at build time. See the installation guide before using Docker or deploying.
+
+## Checks
+
 ```powershell
-    cd frontend
-    npm install
-    npm run dev
+.\mvnw.cmd test
+cd frontend
+npm run build
+npm run lint
 ```
-## View live database
-"just open pdAdmin4, register servers for the database"
 
-## End session
-"Ctrl+C for server and client, docker compose down( -v)?"
-
-
-## Run Tests & NFR Benchmark
-*(Requires DB, Backend on `8080`, and Frontend on `5173` running first)*
-
-### Playwright E2E Tests
-```powershell
-    cd frontend
-    npx playwright install chromium   # first time only
-    npx playwright test
-    npx playwright show-report
-```
-See `frontend/e2e/README.md` for details.
-
-### NFR Performance Benchmark (run from project root)
-```powershell
-    node docs/qa/nfr-benchmark.mjs
-```
+PostgreSQL integration tests require a disposable test database and `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. Playwright additionally requires a running backend, browser binary, and test admin account; its API-driven cases create data. See the test report for observed results and limits. `.github/workflows/ci.yaml` runs Maven verification on pull requests and pushes to `main`; it does not currently build the frontend or deploy the application.
