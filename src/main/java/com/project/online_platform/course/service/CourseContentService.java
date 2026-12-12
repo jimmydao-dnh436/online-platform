@@ -19,12 +19,15 @@ import com.project.online_platform.course.dto.request.UpdateSectionRequest;
 import com.project.online_platform.course.dto.response.SectionResponse;
 import com.project.online_platform.course.entity.ContentType;
 import com.project.online_platform.course.entity.Course;
+import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.entity.Lesson;
 import com.project.online_platform.course.entity.Section;
 import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
+import com.project.online_platform.shared.security.rbac.Permission;
+import com.project.online_platform.shared.web.HttpUrls;
 
 /** UC-CRS-04 Organise chapters and lessons, UC-CRS-05 Manage lesson materials. */
 @Service
@@ -44,13 +47,14 @@ public class CourseContentService {
 
     @Transactional(readOnly = true)
     public List<SectionResponse> listSections(UUID userId, UUID courseId) {
-        courseAccess.requireOwned(courseId, userId);
+        // Reading the outline is part of editing the content, so it asks for the same permission; no lock is needed.
+        courseAccess.requirePermission(courseId, userId, Permission.COURSE_CONTENT_UPDATE);
         return toSectionResponses(courseId);
     }
 
     @Transactional
     public SectionResponse createSection(UUID userId, UUID courseId, CreateSectionRequest request) {
-        Course course = courseAccess.requireOwned(courseId, userId);
+        Course course = lockDraftCourse(userId, courseId);
 
         Section section = new Section();
         section.setCourse(course);
@@ -63,7 +67,7 @@ public class CourseContentService {
 
     @Transactional
     public SectionResponse updateSection(UUID userId, UUID courseId, UUID sectionId, UpdateSectionRequest request) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         Section section = requireSection(courseId, sectionId);
 
         if (request.title() != null) {
@@ -83,7 +87,7 @@ public class CourseContentService {
 
     @Transactional
     public void deleteSection(UUID userId, UUID courseId, UUID sectionId) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         Section section = requireSection(courseId, sectionId);
         if (lessons.countBySectionId(sectionId) > 0) {
             throw CourseErrors.sectionNotEmpty();
@@ -94,7 +98,7 @@ public class CourseContentService {
     /** FR-CRS-07: rewrite every position in one transaction; the offset avoids unique-key clashes. */
     @Transactional
     public List<SectionResponse> reorderSections(UUID userId, UUID courseId, ReorderRequest request) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         List<Section> current = sections.findByCourseIdOrderByPositionAsc(courseId);
         requireExactOrder(current.stream().map(Section::getId).toList(), request.ids(), "ids");
         Map<UUID, Section> byId = current.stream()
@@ -116,7 +120,7 @@ public class CourseContentService {
     @Transactional
     public SectionResponse.LessonResponse createLesson(UUID userId, UUID courseId, UUID sectionId,
             CreateLessonRequest request) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         Section section = requireSection(courseId, sectionId);
 
         Lesson lesson = new Lesson();
@@ -137,24 +141,35 @@ public class CourseContentService {
     @Transactional
     public SectionResponse.LessonResponse updateLesson(UUID userId, UUID courseId, UUID sectionId, UUID lessonId,
             UpdateLessonRequest request) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         requireSection(courseId, sectionId);
         Lesson lesson = requireLesson(sectionId, lessonId);
 
+        // Merge the request into the stored values first and change the entity only after the final state is
+        // valid, so a rejected patch leaves nothing half-applied on the managed entity.
+        String title = lesson.getTitle();
         if (request.title() != null) {
-            String title = request.title().trim();
+            title = request.title().trim();
             if (title.isBlank()) {
                 throw CourseErrors.invalidField("title", "Title is required");
             }
-            lesson.setTitle(title);
         }
-        if (request.description() != null) {
-            lesson.setDescription(normalizeNullable(request.description()));
-        }
-
+        String description = request.description() == null ? lesson.getDescription()
+                : normalizeNullable(request.description());
+        // null/missing keeps the stored value; a blank string clears it. contentType is never patched.
+        String url = request.contentUrl() == null ? lesson.getContentUrl()
+                : normalizeNullable(request.contentUrl());
+        String body = request.content() == null ? lesson.getContent() : normalizeContent(request.content());
         Integer duration = request.durationSeconds() == null ? lesson.getDurationSeconds()
                 : request.durationSeconds();
 
+        // Validate the final state as a whole, so a patch can never leave a VIDEO without a URL or duration.
+        validateMaterial(lesson.getContentType(), url, body, duration);
+
+        lesson.setTitle(title);
+        lesson.setDescription(description);
+        lesson.setContentUrl(url);
+        lesson.setContent(body);
         lesson.setDurationSeconds(duration);
 
         return CourseMapper.toLessonResponse(lessons.save(lesson));
@@ -162,7 +177,7 @@ public class CourseContentService {
 
     @Transactional
     public void deleteLesson(UUID userId, UUID courseId, UUID sectionId, UUID lessonId) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         requireSection(courseId, sectionId);
         lessons.delete(requireLesson(sectionId, lessonId));
     }
@@ -170,7 +185,7 @@ public class CourseContentService {
     @Transactional
     public List<SectionResponse.LessonResponse> reorderLessons(UUID userId, UUID courseId, UUID sectionId,
             ReorderRequest request) {
-        courseAccess.requireOwned(courseId, userId);
+        lockDraftCourse(userId, courseId);
         requireSection(courseId, sectionId);
 
         List<Lesson> current = lessons.findBySectionIdOrderByPositionAsc(sectionId);
@@ -189,6 +204,25 @@ public class CourseContentService {
         lessons.flush();
 
         return request.ids().stream().map(byId::get).map(CourseMapper::toLessonResponse).toList();
+    }
+
+    /**
+     * Entry point of every write in this class. It takes the course row lock first (lock order: Course, then
+     * Section, then Lesson), so a concurrent publish, team change or other content write waits for this
+     * transaction, and only then refuses once the course has left DRAFT. Checking the status after the lock is
+     * what keeps "publish" and "add a lesson" strictly one after the other.
+     */
+    private Course lockDraftCourse(UUID userId, UUID courseId) {
+        Course course = courseAccess.requirePermissionForUpdate(courseId, userId, Permission.COURSE_CONTENT_UPDATE);
+        requireDraft(course);
+        return course;
+    }
+
+    /** PUBLISHED and HIDDEN courses may already have learners with progress, so their structure is frozen. */
+    private static void requireDraft(Course course) {
+        if (course.getStatus() != CourseStatus.DRAFT) {
+            throw CourseErrors.contentLocked();
+        }
     }
 
     private List<SectionResponse> toSectionResponses(UUID courseId) {
@@ -225,6 +259,10 @@ public class CourseContentService {
     private static void validateMaterial(ContentType type, String contentUrl, String content, Integer duration) {
         if (type == null) {
             throw CourseErrors.invalidField("contentType", "is required");
+        }
+        // A stored URL is always checked, whatever the type, so a bad link can never be saved.
+        if (contentUrl != null && !HttpUrls.isHttpUrl(contentUrl)) {
+            throw CourseErrors.invalidField("contentUrl", "must be an absolute http or https URL");
         }
         switch (type) {
             case VIDEO -> {

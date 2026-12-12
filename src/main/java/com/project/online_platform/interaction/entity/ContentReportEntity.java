@@ -11,6 +11,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 /** A report of an inappropriate comment (FR-INT-06, UC-INT-03). */
 @Entity
@@ -49,6 +50,17 @@ public class ContentReportEntity {
 
     @Column(name = "resolution_note", length = 500)
     private String resolutionNote;
+
+    /**
+     * Optimistic-lock counter (migration V15). Hibernate adds {@code AND version = ?} to the UPDATE that decides a
+     * report, so two administrators who loaded the same OPEN report cannot both write their decision: the second
+     * UPDATE matches no row and fails. A wrapper type, so a new entity (null) is told apart from a stored one and
+     * is inserted without a preliminary SELECT.
+     * Go equivalent: {@code UPDATE ... WHERE id = ? AND version = ?} checked for zero rows affected.
+     */
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
 
     protected ContentReportEntity() {
         // JPA

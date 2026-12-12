@@ -1,121 +1,129 @@
 import {
-  createContext,
-  useContext,
+  useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
+import { AuthContext, type AuthContextType } from "./authContext";
 import {
   login as loginRequest,
   logout as logoutRequest,
   clearTokens,
+  hasStoredSession,
   type ProfileResponse,
 } from "./services/authService";
+import { apiJson } from "./services/api";
+import { ApiError } from "./services/errors";
+import { onSessionExpired, type SessionEndReason } from "./services/session";
 
-import { apiFetch } from "./services/api";
-
-interface AuthContextType {
-  user: ProfileResponse | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  login: (identifier: string, password: string) => Promise<ProfileResponse>;
-  logout: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextType | null>(null);
-
-export const AuthProvider = ({
-  children,
-}: {
-  children: ReactNode;
-}) => {
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<ProfileResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Why the last session ended; null for a guest who never had one or after it was shown/dismissed.
+  const [sessionEnd, setSessionEnd] = useState<SessionEndReason | null>(null);
+
+  // While the stored session is restored, a failed refresh just means "stale token": the visitor
+  // stays a guest and is not pushed to the login page. Only an expiry during use is announced.
+  const restoring = useRef(true);
 
   useEffect(() => {
-    const restoreSession = async () => {
-      const accessToken = sessionStorage.getItem("accessToken");
-      const refreshToken = sessionStorage.getItem("refreshToken");
+    let cancelled = false;
 
-      if (!accessToken && !refreshToken) {
+    const restoreSession = async () => {
+      if (!hasStoredSession()) {
+        restoring.current = false;
         setIsLoading(false);
         return;
       }
 
       try {
-        const response = await apiFetch("/auth/me");
-
-        if (!response.ok) {
-          throw new Error("Could not restore session.");
-        }
-
-        const profile: ProfileResponse = await response.json();
-        setUser(profile);
+        const profile = await apiJson<ProfileResponse>("/auth/me");
+        if (!cancelled) setUser(profile);
       } catch (error) {
-        clearTokens();
-        setUser(null);
+        // Keep the tokens on transient failures (offline, 5xx) so a reload can recover; drop them
+        // when the server refused them.
+        const transient =
+          error instanceof ApiError && (error.status === 0 || error.status >= 500);
+        if (!transient) clearTokens();
+        if (!cancelled) setUser(null);
       } finally {
-        setIsLoading(false);
+        restoring.current = false;
+        if (!cancelled) setIsLoading(false);
       }
     };
 
-    restoreSession();
+    void restoreSession();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const login = async (
-    identifier: string,
-    password: string
-  ) => {
+  // The API layer announces a refused refresh; reset the user so no screen keeps showing
+  // "logged in". No navigation happens here: RequireAuth sends the visitor to the login page only
+  // when they are on a protected route, and hands it the reason below.
+  useEffect(
+    () =>
+      onSessionExpired((reason) => {
+        setUser(null);
+        if (!restoring.current) setSessionEnd(reason);
+      }),
+    [],
+  );
+
+  const clearSessionEnd = useCallback(() => setSessionEnd(null), []);
+
+  const login = useCallback(async (identifier: string, password: string) => {
     try {
       await loginRequest(identifier, password);
-
-      const response = await apiFetch("/auth/me");
-
-      if (!response.ok) {
-        throw new Error("Could not retrieve user profile.");
-      }
-
-      const profile: ProfileResponse = await response.json();
+      const profile = await apiJson<ProfileResponse>("/auth/me");
       setUser(profile);
-      return profile
+      setSessionEnd(null);
+      return profile;
     } catch (error) {
       clearTokens();
       setUser(null);
       throw error;
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const terminateSession = useCallback(async (reason: SessionEndReason) => {
+    try {
+      // Best effort: the server may already have revoked the refresh token; logoutRequest never throws
+      // and always clears the local tokens.
+      await logoutRequest();
+    } finally {
+      setUser(null);
+      setSessionEnd(reason);
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
     try {
       await logoutRequest();
     } finally {
       setUser(null);
+      setSessionEnd(null);
     }
-  };
+  }, []);
 
-  const value: AuthContextType = {
-    user,
-    isAuthenticated: user !== null,
-    isLoading,
-    login,
-    logout,
-  };
-
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      isAuthenticated: user !== null,
+      isAdmin: user?.platformRole === "ADMIN",
+      isLoading,
+      sessionEnd,
+      clearSessionEnd,
+      terminateSession,
+      login,
+      logout,
+    }),
+    [user, isLoading, sessionEnd, clearSessionEnd, terminateSession, login, logout],
   );
-};
 
-// Access authentication state from child components.
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error("useAuth must be used inside AuthProvider");
-  }
-
-  return context;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

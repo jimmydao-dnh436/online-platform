@@ -13,10 +13,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
 
 import com.project.online_platform.course.dto.request.AddCourseTeamMemberRequest;
 import com.project.online_platform.course.dto.request.CreateCategoryRequest;
@@ -170,19 +168,23 @@ class CourseSlugAndConstraintPostgresTest extends CoursePostgresTestBase {
                 course, assistant)).isEqualTo(1);
     }
 
+    /**
+     * Changed on purpose with the account check of {@code CourseTeamService.add}: an unknown user used to reach the
+     * INSERT and fail on {@code fk_course_team_user}; it is now refused earlier with a 400 and a stable code. The
+     * rule "a foreign key failure is never reported as a duplicate member" is still covered, with a mocked
+     * repository, by {@code CourseTeamServiceTest}; on a real database it can only happen if the account is
+     * deleted between the check and the insert.
+     */
     @Test
-    void aForeignKeyFailureWhenAddingAMemberIsNotReportedAsADuplicate() {
+    void anUnknownUserIsRefusedByTheAccountCheckBeforeTheForeignKeyCanFail() {
         UUID owner = seedUser();
         UUID category = seedCategory(owner, "PUBLIC");
         UUID course = seedCourse(owner, category, "Team fk " + UUID.randomUUID(), "team-fk-" + UUID.randomUUID(),
                 "DRAFT");
-        UUID nobody = UUID.randomUUID(); // no such user: fk_course_team_user fails, not uk_course_team_member
+        UUID nobody = UUID.randomUUID(); // no such user
 
         assertThatThrownBy(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(nobody, false)))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasRootCauseInstanceOf(java.sql.SQLException.class)
-                .satisfies(e -> assertThat(e.getCause()).isInstanceOfSatisfying(ConstraintViolationException.class,
-                        cve -> assertThat(cve.getConstraintName()).isEqualTo("fk_course_team_user")));
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo("TEAM_USER_NOT_AVAILABLE"));
 
         assertThat(countCourses("SELECT count(*) FROM course_team_members WHERE course_id = ?", course)).isZero();
     }

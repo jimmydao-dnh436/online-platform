@@ -1,202 +1,107 @@
-import { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import {
-  ChevronDown,
-  Bell,
-  UserCircle,
-  BookOpen,
-  PlusCircle,
-  User,
-  LogOut,
-  Search,
-} from "lucide-react";
+import { useRef, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import { BookOpen, GraduationCap, Menu, ShieldCheck, X } from "lucide-react";
 
 import Logo from "./Logo";
-import { useAuth } from "../Context";
+import NavProfileMenu from "./NavProfileMenu";
+import NavSearch from "./NavSearch";
+import { useAuth } from "../useAuth";
 
+const MENU_ID = "main-menu";
+
+// Below `lg` everything except the logo lives in a collapsible panel under the top row, so a
+// 375px viewport never needs a horizontal scrollbar. From `lg` up the panel is one inline row.
 const Navbar = () => {
-  const {
-    user,
-    isAuthenticated,
-    isLoading,
-    logout,
-  } = useAuth();
+  const { isAuthenticated, isAdmin, isLoading } = useAuth();
+  const location = useLocation();
 
-  const navigate = useNavigate();
+  // Storing the location key instead of a boolean closes the panel on every navigation
+  // without an effect: a new location has a new key, so the stored value stops matching.
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const menuOpen = openKey === location.key;
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [notificationOpen, setNotificationOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (menuOpen && event.key === "Escape") {
+      setOpenKey(null);
+      toggleRef.current?.focus();
+    }
+  };
 
   const linkStyle = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 px-3 py-2 rounded-lg whitespace-nowrap transition-colors ${
+    `flex items-center gap-2 px-3 py-2 rounded-lg lg:whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
       isActive
-        ? "text-blue-600 bg-blue-50"
-        : "text-gray-600 hover:text-blue-600 hover:bg-gray-100"
+        ? "text-blue-700 bg-blue-50"
+        : "text-gray-700 hover:text-blue-700 hover:bg-gray-100"
     }`;
-
-  const handleSearch = (e: React.SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    if (!searchQuery.trim()) return;
-
-    navigate(`/explore?search=${encodeURIComponent(searchQuery.trim())}`);
-  };
 
   return (
     <header className="w-full bg-white border-b border-gray-200">
-      <nav className="bg-white flex items-center justify-start h-20 w-full px-8 gap-7">
-
-        <div className="shrink-0">
-          <Logo />
+      <nav
+        aria-label="Main"
+        onKeyDown={onKeyDown}
+        className="flex flex-wrap items-center gap-x-7 px-4 sm:px-8 lg:min-h-20"
+      >
+        <div className="flex h-16 shrink-0 items-center lg:h-auto">
+          <NavLink to="/" aria-label="LearnAnywhere home">
+            <Logo />
+          </NavLink>
         </div>
 
-        <div className="flex flex-1 min-w-0 items-center gap-7">
+        <button
+          ref={toggleRef}
+          type="button"
+          onClick={() => setOpenKey(menuOpen ? null : location.key)}
+          aria-expanded={menuOpen}
+          aria-controls={MENU_ID}
+          aria-label="Main menu"
+          className="ml-auto rounded-lg p-2 text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 lg:hidden"
+        >
+          {menuOpen ? <X size={24} aria-hidden="true" /> : <Menu size={24} aria-hidden="true" />}
+        </button>
 
-          <NavLink to="/explore" className={linkStyle}>
+        <div
+          id={MENU_ID}
+          className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-3 pb-4 lg:flex lg:w-auto lg:min-w-0 lg:flex-1 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-7 lg:gap-y-2 lg:py-2`}
+        >
+          <NavLink to="/courses" className={linkStyle}>
             Explore
-            <ChevronDown size={16} />
           </NavLink>
 
-          <form
-            onSubmit={handleSearch}
-            className="flex-1 min-w-0"
-          >
-            <div className="flex items-center bg-gray-100 rounded-lg px-3 py-2 border border-transparent focus-within:border-blue-400 focus-within:bg-white transition-colors">
-
-              <Search size={19} className="text-gray-400 shrink-0" />
-
-              <input
-                type="text"
-                placeholder="Search courses..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent outline-none px-2 text-sm text-gray-700 placeholder:text-gray-400"
-              />
-            </div>
-
-          </form>          
           {isAuthenticated && (
             <>
-              <NavLink to="/courses" className={linkStyle}><BookOpen size={18} />My Courses</NavLink>
-              <NavLink to="/courses/create" className={linkStyle}><PlusCircle size={18} />Create Course</NavLink>  
+              <NavLink to="/learn" className={linkStyle}><GraduationCap size={18} aria-hidden="true" />My learning</NavLink>
+              <NavLink to="/instructor" className={linkStyle}><BookOpen size={18} aria-hidden="true" />Instructor</NavLink>
             </>
           )}
-        </div>
-
-        <div className="flex items-center gap-4 shrink-0">
-
-          {isLoading ? (
-            <span className="text-gray-400 text-sm">Loading...</span>
-          ) : isAuthenticated ? (
-            <>
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setNotificationOpen(!notificationOpen);
-                    setProfileOpen(false);
-                  }}
-                  aria-label="Notifications"
-                  aria-expanded={notificationOpen}
-                  className="relative p-2 rounded-full hover:bg-gray-100"
-                >
-                  <Bell size={22} className="text-gray-600" />
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full" />
-                </button>
-
-                {notificationOpen && (
-                  <div className="absolute right-0 top-full mt-3 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-50 p-4">
-                    <h3 className="font-semibold text-gray-800">
-                      Notifications
-                    </h3>
-                    <p className="text-sm text-gray-500 mt-3">
-                      You're all caught up!
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setProfileOpen(!profileOpen);
-                    setNotificationOpen(false);
-                  }}
-                  aria-expanded={profileOpen}
-                  aria-haspopup="true"
-                  className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100"
-                >
-                  <UserCircle size={28} className="text-gray-600" />
-
-                  <span className="text-sm font-medium text-gray-700 max-w-28 truncate">
-                    {user?.displayName || "Account"}
-                  </span>
-
-                  <ChevronDown
-                    size={16}
-                    className={`text-gray-500 transition-transform ${
-                      profileOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-
-                {profileOpen && (
-                  <div className="absolute right-0 top-full mt-3 w-52 bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-2">
-
-                    <div className="px-4 py-2 border-b border-gray-100">
-                      <p className="font-medium text-gray-800">
-                        {user?.displayName}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {user?.platformRole}
-                      </p>
-                    </div>
-
-                    <NavLink
-                      to="/profile"
-                      className="flex items-center gap-3 px-4 py-3 text-sm text-gray-600 hover:bg-gray-100"
-                      onClick={() => setProfileOpen(false)}
-                    >
-                      <User size={17} />
-                      Profile
-                    </NavLink>
-
-
-                    <div className="border-t border-gray-100 mt-1 pt-1">
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false);
-                          logout();
-                        }}
-                        className="flex items-center gap-3 w-full px-4 py-3 text-sm text-red-600 hover:bg-red-50"
-                      >
-                        <LogOut size={17} />
-                        Log out
-                      </button>
-                    </div>
-
-                  </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <NavLink
-                to="/auth/login"
-                className="text-gray-600 hover:text-blue-600 font-medium whitespace-nowrap"
-              >
-                Log In
-              </NavLink>
-
-              <NavLink
-                to="/auth/register"
-                className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 whitespace-nowrap"
-              >
-                Register
-              </NavLink>
-            </>
+          {isAdmin && (
+            <NavLink to="/admin" className={linkStyle}><ShieldCheck size={18} aria-hidden="true" />Admin</NavLink>
           )}
 
+          <NavSearch />
+
+          <div className="flex flex-wrap items-center gap-4 lg:shrink-0">
+            {isLoading ? (
+              <span className="text-gray-600 text-sm">Loading...</span>
+            ) : isAuthenticated ? (
+              <NavProfileMenu />
+            ) : (
+              <>
+                <NavLink
+                  to="/auth/login"
+                  className="text-gray-700 hover:text-blue-700 font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                >
+                  Log In
+                </NavLink>
+                <NavLink
+                  to="/auth/register"
+                  className="px-5 py-2.5 bg-blue-700 text-white rounded-lg hover:bg-blue-800 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                >
+                  Register
+                </NavLink>
+              </>
+            )}
+          </div>
         </div>
       </nav>
     </header>

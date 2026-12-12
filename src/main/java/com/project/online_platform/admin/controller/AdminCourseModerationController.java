@@ -3,6 +3,7 @@ package com.project.online_platform.admin.controller;
 import java.util.UUID;
 
 import org.springframework.data.web.PagedModel;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -45,11 +46,15 @@ public class AdminCourseModerationController {
         return new PagedModel<>(service.search(q, status, Pages.of(page, size)).map(AdminCourseResponse::from));
     }
 
-    /** 5. Hide or restore (FR-ADM-04). */
+    /**
+     * 5. Hide or restore (FR-ADM-04). Guarded by the permission {@code course:moderate} (granted to ADMIN by the
+     * default RBAC matrix) instead of a role name. Spring Security answers 403 {@code ACCESS_DENIED} before this
+     * method runs; the caller's id is still needed for the audit entry.
+     */
     @PatchMapping("/{courseId}/visibility")
+    @PreAuthorize("hasAuthority('course:moderate')")
     public AdminCourseResponse changeVisibility(@PathVariable UUID courseId,
             @Valid @RequestBody ChangeCourseVisibilityRequest body, HttpServletRequest request) {
-        currentUser.requireAdmin(request);
         return AdminCourseResponse.from(service.changeVisibility(currentUser.requireUserId(request), courseId,
                 body.visibility(), body.reason()));
     }

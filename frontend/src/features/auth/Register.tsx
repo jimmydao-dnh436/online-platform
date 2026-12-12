@@ -1,84 +1,83 @@
 import AuthCard from "../../components/AuthCard"
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
-
+import { Link, NavLink } from "react-router-dom";
+import { MAIN_ID } from "../../mainId";
+import { register } from "../../services/authService";
+import { ApiError, errorMessage } from "../../services/errors";
+import AuthField from "./AuthField";
 
 const Register = () => {
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [displayName, setDisplayName] = useState("");
+    // Per-field messages from the backend `errors` map (VALIDATION_ERROR, duplicate username/email).
     const [errors, setErrors] = useState<Record<string, string>>({});
+    // Anything that is not tied to one field: network failure, 429, 5xx.
+    const [formError, setFormError] = useState("");
     const [successMessage, setSuccessMessage] = useState("");
+    const [submitting, setSubmitting] = useState(false);
 
     const submit = async () => {
-        setSuccessMessage("")
+        setSuccessMessage("");
         setErrors({});
-        const formData = {
-            username,
-            email,
-            password,
-            displayName
-        };
+        setFormError("");
+        setSubmitting(true);
         try {
-            const response = await fetch(
-                "http://localhost:8080/api/v1/auth/register",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(formData)
-                }
-            );
-
-            const data = await response.json();
-            if (response.ok) {
-                setErrors({});
-                setSuccessMessage("Registration successful!");
+            await register({ username, email, password, displayName });
+            setSuccessMessage("Registration successful!");
+        } catch (err) {
+            if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
+                setErrors(err.fieldErrors);
+            } else if (err instanceof ApiError && err.code === "USERNAME_ALREADY_EXISTS") {
+                setErrors({ username: err.detail });
+            } else if (err instanceof ApiError && err.code === "EMAIL_ALREADY_EXISTS") {
+                setErrors({ email: err.detail });
             } else {
-                setSuccessMessage("");
-                setErrors(data.errors ?? {
-                    server: data.detail || "Registration failed."
-                });
+                setFormError(errorMessage(err));
             }
-
-        } catch (error) {
-            console.error("Could not connect to the backend:", error);
+        } finally {
+            setSubmitting(false);
         }
     };
-    return (
-        <main className="min-h-screen w-full bg-background flex justify-center">
-            <div className="mx-auto mt-40 w-full max-w-md">
-                <AuthCard title="Create New Account!">
-                    <form className="mt-6 flex flex-col gap-4" onSubmit={(e)=>{e.preventDefault(); submit();}}>
-                        <label htmlFor="username" className="font-bold">Username</label>
-                        <input id="username" type="text" placeholder="JohnDoe2006" className="border rounded-lg p-3" value={username} onChange={(e) => setUsername(e.target.value)}/>
-                        {errors.username && (<p role="alert" className="text-red-500 text-sm">{errors.username}</p>)}
-                        <label htmlFor="displayname" className="font-bold">Display name</label>
-                        <input id="displayname" type="text" placeholder="John Doe" className="border rounded-lg p-3" value={displayName} onChange={(e) => setDisplayName(e.target.value)}/>
-                        {errors.displayName && (<p role="alert"className="text-red-500 text-sm">{errors.displayName}</p>)}
-                        <label htmlFor="email" className="font-bold">Email</label>
-                        <input id="email" type="email" placeholder="JohnDoeHacker@gmail.com" className="border rounded-lg p-3" value={email} onChange={(e) => setEmail(e.target.value)}/>
-                        {errors.email && (<p role="alert"className="text-red-500 text-sm">{errors.email}</p>)}
-                        <label htmlFor="password" className="font-bold">Password</label>
-                        <input id="password" type="password" placeholder="Sample123*" className="border rounded-lg p-3" value={password} onChange={(e) => setPassword(e.target.value)}/>
-                        {errors.password && (<p role="alert" className="text-red-500 text-sm">{errors.password}</p>)}
 
+    const link = "text-blue-700 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded";
+
+    return (
+        <main id={MAIN_ID} tabIndex={-1} className="min-h-screen w-full bg-background flex justify-center px-4 focus:outline-none">
+            <div className="mx-auto mt-16 w-full max-w-md pb-10 sm:mt-40">
+                <AuthCard title="Create New Account!">
+                    <form className="mt-6 flex flex-col gap-4" onSubmit={(e)=>{e.preventDefault(); void submit();}}>
+                        <AuthField id="username" label="Username" type="text" autoComplete="username" placeholder="JohnDoe2006"
+                            value={username} onChange={(e) => setUsername(e.target.value)} error={errors.username} />
+                        <AuthField id="displayname" label="Display name" type="text" autoComplete="name" placeholder="John Doe"
+                            value={displayName} onChange={(e) => setDisplayName(e.target.value)} error={errors.displayName} />
+                        <AuthField id="email" label="Email" type="email" autoComplete="email" placeholder="name@example.com"
+                            value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
+                        <AuthField id="password" label="Password" type="password" autoComplete="new-password"
+                            value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
+
+                        {formError && (<p role="alert" className="text-red-600 text-sm">{formError}</p>)}
 
                         {successMessage ? (
                             <div className="flex flex-col gap-3 mt-3">
-                                <p className="text-green-600 text-center">{successMessage}</p>
+                                <p role="status" className="text-green-700 text-center">{successMessage}</p>
                                 <NavLink to="/auth/login" className="bg-blue-600 text-white rounded-lg p-3 text-center cursor-pointer">
                                     Go to Log In
                                 </NavLink>
                             </div>
                         ) : (
-                            <button type="submit" className="bg-blue-600 text-white rounded-lg p-3 mt-3 cursor-pointer">
+                            <button type="submit" disabled={submitting} className="bg-blue-600 text-white rounded-lg p-3 mt-3 cursor-pointer hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60">
                                 Register
                             </button>
                         )}
                     </form>
+
+                    {/* Always offered, not only after success: an existing user should not have to hunt for it. */}
+                    <div className="mt-4 flex flex-col items-center gap-2 text-sm">
+                        <p>Already have an account? <Link to="/auth/login" className={link}>Log in</Link></p>
+                        <Link to="/" className={link}>Back to home</Link>
+                    </div>
                 </AuthCard>
             </div>
         </main>

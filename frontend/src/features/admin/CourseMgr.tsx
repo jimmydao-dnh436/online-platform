@@ -1,107 +1,207 @@
-import { useEffect, useState } from "react";
-import { apiFetch } from "../../services/api";
-import type { AdminCourseResponse, PageResponse } from "../../services/interfaces";
-import SearchCourses from "./components/SearchCourses";
+import { useState } from "react";
+import Button from "../../components/ui/Button";
+import EmptyState from "../../components/ui/EmptyState";
+import Pagination from "../../components/ui/Pagination";
+import Spinner from "../../components/ui/Spinner";
+import { useToast } from "../../components/ui/useToast";
+import { useAsync } from "../../hooks/useAsync";
+import {
+  changeCourseVisibility,
+  searchCourses,
+  type AdminCourse,
+  type CourseStatus,
+} from "../../services/adminService";
+import { ApiError } from "../../services/errors";
+import { AdminError, PageHeader, StatusBadge, TableScroll } from "./AdminParts";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import { adminErrorMessage } from "./format";
+import { usePageFor, usePatchedRows } from "./listState";
+import { FIELD_CLASS, TD_CLASS, TH_CLASS } from "./styles";
+import { useDebouncedValue } from "./useDebouncedValue";
 
-const gridLayout =
-    "grid grid-cols-[minmax(240px,1fr)_136px_142px_100px] items-center gap-6 px-5";
+const PAGE_SIZE = 20;
 
-const columns = [
-    "COURSE",
-    "OWNER",
-    "STATUS",
-    "ACTION",
-];
+interface PendingChange {
+  course: AdminCourse;
+  target: "HIDDEN" | "PUBLISHED";
+}
 
 const CourseMgr = () => {
-    const [courses, setCourses] = useState<AdminCourseResponse[]>([]);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [submittedQuery, setSubmittedQuery] = useState("");
+  const toast = useToast();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<CourseStatus | "">("");
+  const [pending, setPending] = useState<PendingChange | null>(null);
 
-    useEffect(() => {
-        const timeoutId = window.setTimeout(() => {
-            setSubmittedQuery(searchQuery.trim());
-        }, 250);
+  const q = useDebouncedValue(query.trim());
+  const [page, setPage] = usePageFor(`${q}|${status}`);
 
-        return () => window.clearTimeout(timeoutId);
-    }, [searchQuery]);
+  const { data, error, loading, reload } = useAsync(
+    (signal) => searchCourses({ q, status, page, size: PAGE_SIZE }, signal),
+    [q, status, page],
+    { keepPreviousData: true },
+  );
+  const { rows, patch } = usePatchedRows<AdminCourse>(data);
 
-    useEffect(() => {
-        let isActive = true;
+  const applyChange = async (change: PendingChange, note: string) => {
+    try {
+      const updated = await changeCourseVisibility(change.course.id, change.target, note);
+      patch(updated);
+      toast.show(
+        `"${updated.title}" is now ${updated.status === "HIDDEN" ? "hidden" : "visible to learners again"}.`,
+        "success",
+      );
+      setPending(null);
+      reload();
+    } catch (err) {
+      // 409 (COURSE_NOT_HIDDEN_BY_ADMIN, INVALID_VISIBILITY_CHANGE, COURSE_VERSION_CONFLICT, ...) and
+      // 404 mean the course is not in the state this row showed. Retrying cannot help, so close the
+      // dialog, say why, and reload to show the real state.
+      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        toast.show(adminErrorMessage(err), "error");
+        setPending(null);
+        reload();
+        return;
+      }
+      throw err;
+    }
+  };
 
-        const fetchCourses = async () => {
-            try {
-                const params = new URLSearchParams();
-                if (submittedQuery) {
-                    params.set("q", submittedQuery);
-                }
-                const queryString = params.toString();
-                const endpoint = queryString ? `/admin/courses?${queryString}` : "/admin/courses";
-                const response = await apiFetch(endpoint);
-                if (!response.ok) return;
-                const data: PageResponse<AdminCourseResponse> = await response.json();
+  const filtering = q !== "" || status !== "";
 
-                if (isActive) {
-                    setCourses(data.content);
-                }
-            } catch {
-                // Preserve current view if the request fails
-            }
-        };
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Courses"
+        description="Hide a published course that breaks the rules, or restore one an administrator hid."
+      />
 
-        fetchCourses();
-
-        return () => {
-            isActive = false;
-        };
-    }, [submittedQuery]);
-
-    return (
-        <div className="space-y-6">
-            <p className="text-sm text-muted-foreground">Admin &gt; Courses</p>
-            <div>
-                <h1 className="text-3xl font-bold">Courses</h1>
-                <p className="text-muted-foreground mt-1">
-                Hide a course that breaks the rule, or restore it when it is fixed.
-                </p>
-            </div>
-
-            <SearchCourses
-                value={searchQuery}
-                onChange={setSearchQuery}
-                onSubmit={(value) => setSubmittedQuery(value.trim())}
-            />
-
-            <div className="w-full min-w-0 overflow-x-auto">
-                <div className="min-w-225">
-
-                    <div className={`${gridLayout} h-15 border-y border-slate-200 bg-slate-100`}>
-
-                    {columns.map((column) => (
-                        <div
-                        key={column}
-                        className="min-w-0 text-[14px] font-semibold tracking-[0.3px] text-slate-500 whitespace-nowrap"
-                        >
-                        {column}
-                        </div>
-                    ))}
-
-                    </div>
-                    <div>
-                        {courses.map(course => (
-                            <div
-                                key={course.id} className={`${gridLayout} h-15 border-b border-slate-200`}>
-                                <div>{course.title}</div>
-                                <div>{course.ownerName}</div>
-                                <div>{course.status}</div>
-                                <div>Action</div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </div>
+      <form
+        role="search"
+        aria-label="Filter courses"
+        className="flex flex-wrap items-end gap-4"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <div className="flex min-w-48 flex-1 flex-col gap-1">
+          <label htmlFor="course-search" className="text-sm font-medium text-gray-800">
+            Search
+          </label>
+          <input
+            id="course-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Course title"
+            className={FIELD_CLASS}
+          />
         </div>
-    );
+        <div className="flex flex-col gap-1">
+          <label htmlFor="course-status" className="text-sm font-medium text-gray-800">
+            Status
+          </label>
+          <select
+            id="course-status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value as CourseStatus | "")}
+            className={FIELD_CLASS}
+          >
+            <option value="">All</option>
+            <option value="PUBLISHED">Published</option>
+            <option value="HIDDEN">Hidden</option>
+            <option value="DRAFT">Draft</option>
+          </select>
+        </div>
+      </form>
+
+      {error !== undefined ? (
+        <AdminError error={error} onRetry={reload} />
+      ) : !data ? (
+        <Spinner label="Loading courses" />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title={filtering ? "No courses match" : "No courses yet"}
+          description={filtering ? "Try a different search or status." : undefined}
+        />
+      ) : (
+        <div className="space-y-4" aria-busy={loading}>
+          <TableScroll label="Courses">
+            <table className="min-w-full divide-y divide-gray-200">
+              <caption className="sr-only">
+                Courses, page {data.page.number + 1} of {Math.max(data.page.totalPages, 1)}
+              </caption>
+              <thead className="bg-gray-50">
+                <tr>
+                  <th scope="col" className={TH_CLASS}>Title</th>
+                  <th scope="col" className={TH_CLASS}>Owner</th>
+                  <th scope="col" className={TH_CLASS}>Status</th>
+                  <th scope="col" className={TH_CLASS}>Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {rows.map((course) => (
+                  <tr key={course.id}>
+                    <th scope="row" className={`${TD_CLASS} text-left font-medium`}>{course.title}</th>
+                    <td className={TD_CLASS}>{course.ownerName ?? "-"}</td>
+                    <td className={TD_CLASS}><StatusBadge status={course.status} /></td>
+                    <td className={TD_CLASS}>
+                      {course.status === "PUBLISHED" && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          aria-label={`Hide course ${course.title}`}
+                          onClick={() => setPending({ course, target: "HIDDEN" })}
+                        >
+                          Hide
+                        </Button>
+                      )}
+                      {course.status === "HIDDEN" && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Restore course ${course.title}`}
+                          onClick={() => setPending({ course, target: "PUBLISHED" })}
+                        >
+                          Restore
+                        </Button>
+                      )}
+                      {course.status === "DRAFT" && (
+                        <span className="text-sm text-gray-600">Not published</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+          <Pagination page={data.page} onChange={setPage} />
+        </div>
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          open
+          errorMessage={adminErrorMessage}
+          title={pending.target === "HIDDEN" ? "Hide course" : "Restore course"}
+          confirmLabel={pending.target === "HIDDEN" ? "Hide course" : "Restore course"}
+          danger={pending.target === "HIDDEN"}
+          noteLabel="Reason (optional, kept in the audit log)"
+          onConfirm={(note) => applyChange(pending, note)}
+          onCancel={() => setPending(null)}
+        >
+          {pending.target === "HIDDEN" ? (
+            <p>
+              &quot;{pending.course.title}&quot; will disappear from the catalogue and its owner will be
+              told it was hidden by an administrator.
+            </p>
+          ) : (
+            <p>
+              &quot;{pending.course.title}&quot; will be published again. Only courses hidden by an
+              administrator can be restored here; a course its owner hid stays hidden.
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+    </div>
+  );
 };
 
-export default CourseMgr
+export default CourseMgr;

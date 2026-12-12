@@ -11,13 +11,17 @@ import java.util.Set;
 /**
  * Test fixtures for the RBAC core, usable by the tests of every module.
  * <p>
- * {@link #EXPECTED_SEED} is the permission matrix written out by hand, independently of migration V8. Tests compare
- * the real database to it ({@code RbacSeedIntegrationTest}) and compare the policy built from it to the same
+ * {@link #EXPECTED_SEED} is the permission matrix written out by hand, independently of migrations V8 and V16. Tests
+ * compare the real database to it ({@code RbacSeedIntegrationTest}) and compare the policy built from it to the same
  * table, so a change to the seed has to be made here as well, on purpose, and shows up in review.
  */
 public final class RbacTestPolicies {
 
-    /** Role to permissions, exactly as seeded by V8. INSTRUCTOR holds none: grading comes from can_grade. */
+    /**
+     * Role to permissions, exactly as seeded by V8 plus the one grant added by V16. INSTRUCTOR holds only
+     * course:learners:read (V16, so teaching assistants keep UC-LRN-06 "course team" access); grading still comes
+     * from can_grade, and INSTRUCTOR has no course:update, so CourseApi.canManageCourse stays owner-only.
+     */
     public static final Map<RoleCode, Set<Permission>> EXPECTED_SEED = expectedSeed();
 
     private RbacTestPolicies() {
@@ -53,7 +57,7 @@ public final class RbacTestPolicies {
                 Permission.COURSE_TEAM_MANAGE, Permission.COURSE_LEARNERS_READ,
                 Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_UPDATE, Permission.ASSESSMENT_PUBLISH,
                 Permission.ASSESSMENT_GRADES_PUBLISH, Permission.ASSESSMENT_GRADE));
-        seed.put(RoleCode.INSTRUCTOR, EnumSet.noneOf(Permission.class));
+        seed.put(RoleCode.INSTRUCTOR, EnumSet.of(Permission.COURSE_LEARNERS_READ));
         seed.put(RoleCode.STUDENT, EnumSet.of(Permission.LEARNING_STUDY, Permission.ASSESSMENT_TAKE));
         return seed;
     }

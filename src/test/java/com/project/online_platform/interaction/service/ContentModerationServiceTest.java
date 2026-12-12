@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -92,6 +93,38 @@ class ContentModerationServiceTest {
         service.resolve(report.getId(), false, admin, null);
 
         assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(report.getId(), true, admin, null));
+
+        // The second call changed nothing: still DISMISSED, one notification, the comment never removed.
+        assertEquals(ReportStatus.DISMISSED, report.getStatus());
+        verify(notifications, times(1)).notifyReportResolved(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+        verifyNoInteractions(removal);
+    }
+
+    @Test
+    void anAdminWhoLosesTheVersionCheckCausesNoRemovalAndNoNotification() {
+        openReport();
+        // Another administrator decided this report after it was loaded: the UPDATE matches no row.
+        when(reports.saveAndFlush(report)).thenThrow(
+                new org.springframework.orm.ObjectOptimisticLockingFailureException(ContentReportEntity.class,
+                        report.getId()));
+
+        assertCode("REPORT_ALREADY_RESOLVED", () -> service.resolve(report.getId(), true, admin, "insult"));
+
+        // The conflict surfaced before any side effect ran.
+        verifyNoInteractions(removal, notifications);
+    }
+
+    @Test
+    void theDecisionIsFlushedBeforeTheCommentIsRemoved() {
+        openReport();
+
+        service.resolve(report.getId(), true, admin, "insult");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(reports, removal, notifications);
+        order.verify(reports).saveAndFlush(report);
+        order.verify(removal).remove(comment, admin);
+        order.verify(notifications).notifyReportResolved(report, true);
     }
 
     @Test

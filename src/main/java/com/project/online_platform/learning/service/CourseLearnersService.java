@@ -18,6 +18,8 @@ import com.project.online_platform.learning.exception.LearningErrors;
 import com.project.online_platform.learning.repository.EnrolmentRepository;
 import com.project.online_platform.shared.contract.AccountAdministration;
 import com.project.online_platform.shared.contract.UserAccountView;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.Permission;
 
 /** UC-LRN-06 View learners' progress (FR-LRN-12, Could): only the course team of that course. */
 @Service
@@ -28,18 +30,22 @@ public class CourseLearnersService {
     private final EnrolmentProgressCalculator progressCalculator;
     private final CourseApi courseApi;
     private final ObjectProvider<AccountAdministration> accounts;
+    private final AccessPolicy policy;
 
     public CourseLearnersService(EnrolmentRepository enrolments, EnrolmentProgressCalculator progressCalculator,
-            CourseApi courseApi, ObjectProvider<AccountAdministration> accounts) {
+            CourseApi courseApi, ObjectProvider<AccountAdministration> accounts, AccessPolicy policy) {
         this.enrolments = enrolments;
         this.progressCalculator = progressCalculator;
         this.courseApi = courseApi;
         this.accounts = accounts;
+        this.policy = policy;
     }
 
     public Page<LearnerProgressItem> learners(UUID callerId, UUID courseId, EnrolmentStatus status, Pageable pageable) {
         courseApi.findCourse(courseId).orElseThrow(() -> LearningErrors.courseNotFound(courseId));
-        if (!courseApi.isCourseTeamMember(courseId, callerId)) {
+        // Ask for the permission, not for team membership, so the matrix (role_permissions) decides who may read
+        // learners. V16 grants it to teaching assistants, which keeps UC-LRN-06 "course team only" unchanged.
+        if (!policy.allows(courseApi.courseRolesOf(courseId, callerId), Permission.COURSE_LEARNERS_READ)) {
             throw LearningErrors.notCourseTeam();
         }
         Page<EnrolmentEntity> page = status == null ? enrolments.findByCourse(courseId, pageable)

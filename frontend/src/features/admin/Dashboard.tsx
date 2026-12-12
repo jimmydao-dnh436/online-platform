@@ -1,159 +1,113 @@
-import { useState, useEffect } from "react";
-import { apiFetch } from "../../services/api";
-import { Users, UserPlus, CircleCheck, Activity, Percent} from "lucide-react";
-import type { Figures, CourseFigures, DashboardResponse } from "../../services/interfaces";
+import { Activity, BookCheck, GraduationCap, Percent, UserPlus } from "lucide-react";
+import EmptyState from "../../components/ui/EmptyState";
+import Spinner from "../../components/ui/Spinner";
+import { getDashboard } from "../../services/adminService";
+import { useAsync } from "../../hooks/useAsync";
+import { AdminError, PageHeader, StatusBadge, TableScroll } from "./AdminParts";
+import { formatDateTime, formatRate } from "./format";
+import { TD_CLASS, TH_CLASS } from "./styles";
 
-const gridLayout =
-    "grid grid-cols-[minmax(240px,1fr)_136px_142px_100px_136px_111px_88px_200px] items-center gap-6 px-5";
+const numberFormat = new Intl.NumberFormat();
 
-const columns = [
-    "COURSE",
-    "STATUS",
-    "ENROLMENTS",
-    "ACTIVE",
-    "COMPLETED",
-    "DROPPED",
-    "RATE",
-    "AVG. PROGRESS",
-];
-
+// The backend exposes enrolment and completion figures only. It has no total user, total course or
+// pending report count, so none is shown here rather than inventing one.
 const Dashboard = () => {
-    const [rows, setRows] = useState<CourseFigures[]>([]);
-    const [figures, setFigures] = useState<Figures>();
+  const { data, error, loading, reload } = useAsync(
+    (signal) => getDashboard(signal),
+    [],
+  );
 
-    const stats = [
-    {
-        title: "Total enrolments",
-        value: figures?.totalEnrolments.toLocaleString() ?? "0",
-        description: "All time",
-        icon: Users,
-    },
-    {
-        title: "New enrolments",
-        value: figures?.newEnrolmentsLast30Days.toLocaleString() ?? "0",
-        description: "Last 30 days",
-        icon: UserPlus,
-    },
-    {
-        title: "Completion",
-        value: figures?.completionsLast30Days.toLocaleString() ?? "0",
-        description: "Last 30 days",
-        icon: CircleCheck,
-    },
-    {
-        title: "Active learners",
-        value: figures?.activeLearnersLast7Days.toLocaleString() ?? "0",
-        description: "Last 7 days",
-        icon: Activity,
-    },
-    {
-        title: "Avg. completion rate",
-        value: `${((figures?.averageCompletionRate ?? 0)* 100).toFixed(0) }%`,
-        description: "Published courses",
-        icon: Percent,
-    },
-    ];
-
-    useEffect(() => {
-        const fetchCourses = async () => {
-            const response = await apiFetch("/admin/dashboard");
-            const data: DashboardResponse = await response.json();
-
-            setRows(data.courses);
-            setFigures(data.figures);
-        };
-
-        fetchCourses();
-    }, []);
-
+  if (error !== undefined) {
     return (
-          <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        Admin &gt; Dashboard
-      </p>
-
-      <div>
-        <h1 className="text-3xl font-bold">Dashboard</h1>
-        <p className="text-muted-foreground mt-1">
-          Overview of your learning platform.
-        </p>
+      <div className="space-y-6">
+        <PageHeader title="Dashboard" description="Enrolment and completion figures." />
+        <AdminError error={error} onRetry={reload} />
       </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-        {stats.map(({ title, value, description, icon: Icon }) => (
-          <div
-            key={title}
-            className="flex flex-col items-start gap-2.5 flex-1 p-4 rounded-xl border border-slate-200 bg-white"
-          >
-            <Icon
-              size={22}
-              className="text-muted-foreground"
-            />
-
-            <p className="text-2xl font-bold">
-              {value}
-            </p>
-
-            <h2 className="text-lg font-semibold">
-              {title}
-            </h2>
-
-            <p className="text-sm text-muted-foreground">
-              {description}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex flex-col items-start self-stretch min-w-0 rounded-xl border border-slate-200 bg-white">
-
-        <div className="flex flex-col items-start gap-1 self-stretch px-4 sm:px-6 pt-4 sm:pt-5 pb-4">
-          <h2 className="font-semibold text-lg sm:text-xl">
-            By course
-          </h2>
-
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Sorted by enrolments. Completion rate = completed ÷ all enrolments of the course.
-          </p>
-        </div>
-
-        <div className="w-full min-w-0 overflow-x-auto">
-          <div className="min-w-225">
-
-            {/* Table header */}
-            <div className={`${gridLayout} h-15 border-y border-slate-200 bg-slate-100`}>
-
-              {columns.map((column) => (
-                <div
-                  key={column}
-                  className="min-w-0 text-[14px] font-semibold tracking-[0.3px] text-slate-500 whitespace-nowrap"
-                >
-                  {column}
-                </div>
-              ))}
-
-            </div>
-            <div>
-                {rows.map(row => (
-                    <div
-                        key={row.courseId} className={`${gridLayout} h-15 border-b border-slate-200`}>
-                        <div>{row.title}</div>
-                        <div>{row.status}</div>
-                        <div>{row.enrolments}</div>
-                        <div>{row.active}</div>
-                        <div>{row.completed}</div>
-                        <div>{row.dropped}</div>
-                        <div>{Math.trunc(100*row.completionRate)}%</div>
-                        <div>{Math.trunc(row.averageProgressPercent)}%</div>
-                    </div>
-                ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
     );
+  }
+
+  if (loading || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Dashboard" description="Enrolment and completion figures." />
+        <Spinner label="Loading dashboard" />
+      </div>
+    );
+  }
+
+  const { figures, courses } = data;
+  const cards = [
+    { label: "Total enrolments", value: numberFormat.format(figures.totalEnrolments), icon: GraduationCap },
+    { label: "New enrolments (30 days)", value: numberFormat.format(figures.newEnrolmentsLast30Days), icon: UserPlus },
+    { label: "Completions (30 days)", value: numberFormat.format(figures.completionsLast30Days), icon: BookCheck },
+    { label: "Active learners (7 days)", value: numberFormat.format(figures.activeLearnersLast7Days), icon: Activity },
+    { label: "Average completion rate", value: formatRate(figures.averageCompletionRate), icon: Percent },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Dashboard"
+        description={`Enrolment and completion figures. Updated ${formatDateTime(data.generatedAt)}.`}
+      />
+
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {cards.map(({ label, value, icon: Icon }) => (
+          <li key={label} className="rounded-xl border border-gray-200 bg-white p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-700">{label}</p>
+              <Icon size={20} className="text-gray-600" aria-hidden="true" />
+            </div>
+            <p className="mt-3 text-2xl font-bold text-gray-900">{value}</p>
+          </li>
+        ))}
+      </ul>
+
+      <section aria-labelledby="dashboard-courses">
+        <h2 id="dashboard-courses" className="mb-3 text-lg font-semibold text-gray-900">
+          Courses with enrolments
+        </h2>
+        {courses.length === 0 ? (
+          <EmptyState
+            title="No enrolments yet"
+            description="Courses appear here once at least one learner has enrolled."
+          />
+        ) : (
+          <TableScroll label="Courses with enrolments">
+            <table className="min-w-full divide-y divide-gray-200">
+              <caption className="sr-only">Enrolment figures for each course</caption>
+              <thead className="bg-gray-50">
+                <tr>
+                  <th scope="col" className={TH_CLASS}>Course</th>
+                  <th scope="col" className={TH_CLASS}>Status</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Enrolments</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Active</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Completed</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Dropped</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Completion</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Avg. progress</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {courses.map((course) => (
+                  <tr key={course.courseId}>
+                    <th scope="row" className={`${TD_CLASS} text-left font-medium`}>{course.title}</th>
+                    <td className={TD_CLASS}><StatusBadge status={course.status} /></td>
+                    <td className={`${TD_CLASS} text-right`}>{numberFormat.format(course.enrolments)}</td>
+                    <td className={`${TD_CLASS} text-right`}>{numberFormat.format(course.active)}</td>
+                    <td className={`${TD_CLASS} text-right`}>{numberFormat.format(course.completed)}</td>
+                    <td className={`${TD_CLASS} text-right`}>{numberFormat.format(course.dropped)}</td>
+                    <td className={`${TD_CLASS} text-right`}>{formatRate(course.completionRate)}</td>
+                    <td className={`${TD_CLASS} text-right`}>{course.averageProgressPercent}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        )}
+      </section>
+    </div>
+  );
 };
 
 export default Dashboard;

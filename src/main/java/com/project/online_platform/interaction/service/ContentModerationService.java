@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,15 @@ public class ContentModerationService implements ContentModeration {
 
         Instant now = clock.instant();
         report.resolve(removeContent ? ReportStatus.RESOLVED : ReportStatus.DISMISSED, adminId, note, now);
+        // Write the decision now, before the comment is removed and anyone is notified. If another administrator
+        // decided this report after we loaded it, the version check fails here and nothing below runs, so the
+        // loser causes no second removal, notification or audit entry. Without the flush the failure would only
+        // appear at commit, in the caller's transaction, where this catch cannot map it.
+        try {
+            reports.saveAndFlush(report);
+        } catch (OptimisticLockingFailureException ex) {
+            throw InteractionErrors.reportDecidedConcurrently();
+        }
         if (removeContent) {
             comments.findById(report.getCommentId()).filter(CommentEntity::isVisible).ifPresent(comment -> {
                 removal.remove(comment, adminId);

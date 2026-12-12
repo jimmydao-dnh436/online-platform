@@ -1,5 +1,6 @@
 package com.project.online_platform.admin.service;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -32,7 +33,7 @@ public class ReportModerationService {
     /** Default: the OPEN reports, oldest first, so none waits forever. */
     @Transactional(readOnly = true)
     public Page<ContentReportView> list(String status, Pageable pageable) {
-        String s = status == null || status.isBlank() ? "OPEN" : status.trim().toUpperCase();
+        String s = status == null || status.isBlank() ? "OPEN" : status.trim().toUpperCase(Locale.ROOT);
         if (!STATUSES.contains(s)) {
             throw AdminErrors.invalidFilter("status", "must be OPEN, RESOLVED or DISMISSED");
         }

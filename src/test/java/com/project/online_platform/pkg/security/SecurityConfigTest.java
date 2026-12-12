@@ -281,6 +281,23 @@ class SecurityConfigTest {
     }
 
     @Test
+    void theAdminUrlSpaceIsClosedToNonAdminsEvenWhereAnEndpointHasNoAnnotation() throws Exception {
+        // No controller is mapped here, so only the URL-level rule can answer. It is the safety net for a future
+        // admin endpoint that forgets @PreAuthorize: the request never reaches the handler.
+        String userToken = jwtUtils.generateAccessToken(UUID.randomUUID(), "learner@example.com", List.of("USER"), 0);
+        String adminToken = jwtUtils.generateAccessToken(UUID.randomUUID(), "admin@example.com", List.of("ADMIN"), 0);
+
+        mvc.perform(get("/api/v1/admin/not-mapped-anywhere").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(PROBLEM))
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        // An administrator passes the rule and then meets the missing handler, not a refusal.
+        mvc.perform(get("/api/v1/admin/not-mapped-anywhere").header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/admin/not-mapped-anywhere")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void anAdminEndpointWithoutATokenIsUnauthorized() throws Exception {
         mvc.perform(get("/api/v1/admin/ping")).andExpect(status().isUnauthorized());
     }

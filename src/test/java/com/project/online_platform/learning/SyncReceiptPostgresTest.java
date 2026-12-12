@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -32,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.AdditionalAnswers;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import com.project.online_platform.learning.dto.request.SyncOperation;
@@ -41,6 +41,7 @@ import com.project.online_platform.learning.dto.response.SyncResponse.Status;
 import com.project.online_platform.learning.repository.SyncOperationRepository;
 import com.project.online_platform.learning.service.OfflineSyncService;
 import com.project.online_platform.learning.service.StudyService;
+import com.project.online_platform.learning.service.SyncTestWiring;
 import com.project.online_platform.support.ConcurrentRunner;
 import com.project.online_platform.support.ConcurrentRunner.Outcome;
 import com.project.online_platform.support.PostgresIntegrationTest;
@@ -68,6 +69,8 @@ class SyncReceiptPostgresTest extends PostgresIntegrationTest {
     private StudyService study;
     @Autowired
     private SyncOperationRepository receipts;
+    @Autowired
+    private ApplicationContext context;
 
     private final List<UUID> seededUsers = new ArrayList<>();
     private final List<UUID> seededCourses = new ArrayList<>();
@@ -286,7 +289,7 @@ class SyncReceiptPostgresTest extends PostgresIntegrationTest {
     private OfflineSyncService blindFirstLookup() {
         SyncOperationRepository delegating = mock(SyncOperationRepository.class, AdditionalAnswers.delegatesTo(receipts));
         doReturn(Optional.empty()).doAnswer(AdditionalAnswers.delegatesTo(receipts)).when(delegating).findById(any());
-        return new OfflineSyncService(study, delegating, Clock.systemUTC());
+        return SyncTestWiring.serviceWithLookups(context, study, delegating);
     }
 
     // ------------------------------------------------------------------ operations and assertions

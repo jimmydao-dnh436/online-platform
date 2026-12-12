@@ -3,6 +3,7 @@ package com.project.online_platform.admin.service;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -58,7 +59,7 @@ public class AuditLogService {
     @Transactional(readOnly = true)
     public Page<AuditEntryResponse> search(AuditFilter filter, Pageable pageable) {
         if (filter.action() != null && !filter.action().isBlank()
-                && !ACTIONS.contains(filter.action().trim().toUpperCase())) {
+                && !ACTIONS.contains(filter.action().trim().toUpperCase(Locale.ROOT))) {
             throw AdminErrors.invalidFilter("action", "must be one of " + String.join(", ", ACTIONS));
         }
         Pageable newestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
@@ -70,7 +71,7 @@ public class AuditLogService {
         return (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
             if (f.action() != null && !f.action().isBlank()) {
-                ps.add(cb.equal(root.get("action"), f.action().trim().toUpperCase()));
+                ps.add(cb.equal(root.get("action"), f.action().trim().toUpperCase(Locale.ROOT)));
             }
             if (f.targetId() != null) {
                 ps.add(cb.equal(root.get("targetId"), f.targetId()));

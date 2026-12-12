@@ -3,11 +3,21 @@ import type { APIRequestContext, Page } from '@playwright/test';
 export const API_BASE = 'http://localhost:8080/api/v1';
 
 
-// Tài khoản Admin mặc định (ưu tiên lấy từ biến môi trường nếu có)
-export const ADMIN_CREDS = {
-  identifier: process.env.ADMIN_USERNAME || 'quynhan',
-  password: process.env.ADMIN_PASSWORD || 'Hackingtothegate2000*',
-};
+/**
+ * Admin credentials come only from the environment; there is deliberately no fallback
+ * so that no real password is ever committed. Read lazily (not at import time) so that
+ * specs which never log in as admin still run without these variables.
+ */
+export function getAdminCreds(): { identifier: string; password: string } {
+  const identifier = process.env.ADMIN_USERNAME;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!identifier || !password) {
+    throw new Error(
+      'Set ADMIN_USERNAME and ADMIN_PASSWORD (a throw-away admin) before running e2e',
+    );
+  }
+  return { identifier, password };
+}
 
 export interface TestAccount {
   username: string;
@@ -101,7 +111,8 @@ export async function loginAdmin(request: APIRequestContext) {
   if (cachedAdmin) {
     return cachedAdmin;
   }
-  cachedAdmin = await loginWithRetry(request, ADMIN_CREDS.identifier, ADMIN_CREDS.password);
+  const creds = getAdminCreds();
+  cachedAdmin = await loginWithRetry(request, creds.identifier, creds.password);
   return cachedAdmin;
 }
 
@@ -112,6 +123,10 @@ export async function loginViaUi(
   expectedUrlPattern: RegExp,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
+    // A signed-in visitor opening /auth/login is redirected away (no form to fill), so end any
+    // previous session first. sessionStorage is only reachable from a page of the app's origin.
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.clear());
     await page.goto('/auth/login');
     await page.locator('#identifier').fill(identifier);
     await page.locator('#password').fill(password);

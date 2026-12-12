@@ -3,6 +3,7 @@ package com.project.online_platform.course.controller;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,24 +36,25 @@ public class CategoryController {
         this.userProvider = currentUserProvider;
     }
     
-    /**List all the categories to the frontend when accessing the home page, so the user can chose one to filter the courses */
+    /** List all the categories to the frontend when accessing the home page, so the user can choose one to filter the courses. */
     @GetMapping
     public List<CategoryResponse> list() {
         return categoryService.listCategories();
     }
 
-    /**Only admin can create category, the it is created before so instructors can choose one whenn creating course*/
+    /** Only an admin can create a category, so it exists before instructors choose one when creating a course. */
+    @PreAuthorize("hasAuthority('category:manage')")
     @PostMapping("/add")
     public CategoryResponse createCategory(@Valid @RequestBody CreateCategoryRequest body, HttpServletRequest request) {
-        userProvider.requireAdmin(request);
         return categoryService.createCategory(userProvider.requireUserId(request), body);
     }
 
+    /** The platform permission {@code category:manage} is held by the ADMIN role only. */
+    @PreAuthorize("hasAuthority('category:manage')")
     @PatchMapping("/{categoryId}/visibility")
     public CategoryResponse changeCategoryVisibility(@PathVariable UUID categoryId,
-    @Valid @RequestBody ChangeCategoryVisibilityRequest body, HttpServletRequest request)
+    @Valid @RequestBody ChangeCategoryVisibilityRequest body)
     {
-        userProvider.requireAdmin(request);
         return categoryService.changeCategoryVisibility(categoryId, body.visibility());
     }
 

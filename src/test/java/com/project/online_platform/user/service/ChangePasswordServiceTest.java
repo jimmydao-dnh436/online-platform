@@ -9,6 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -25,6 +27,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.project.online_platform.pkg.exception.ApiException;
 import com.project.online_platform.user.dto.ChangePasswordRequest;
 import com.project.online_platform.user.model.UserEntity;
+import com.project.online_platform.user.repository.PasswordResetTokenRepository;
 import com.project.online_platform.user.repository.UserRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,7 +40,11 @@ class ChangePasswordServiceTest {
     @Mock
     private RefreshTokenService refreshTokens;
 
-    @InjectMocks
+    @Mock
+    private PasswordResetTokenRepository resetTokens;
+
+    private static final Instant NOW = Instant.parse("2026-12-03T12:00:00Z");
+
     private ChangePasswordService service;
 
     private UUID userId;
@@ -45,6 +52,8 @@ class ChangePasswordServiceTest {
 
     @BeforeEach
     void setUp() {
+        service = new ChangePasswordService(users, passwordEncoder, refreshTokens, resetTokens,
+                Clock.fixed(NOW, ZoneOffset.UTC));
         userId = UUID.randomUUID();
         user = new UserEntity();
         user.setId(userId);
@@ -63,6 +72,29 @@ class ChangePasswordServiceTest {
         assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
         verify(users).save(user);
         verify(refreshTokens).revokeAllOfUser(userId);
+    }
+
+    @Test
+    void invalidatesTheUnusedResetTokensSoAnOlderResetLinkCannotOverwriteTheNewPassword() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.bumpAuthVersion(userId)).thenReturn(1);
+        when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
+
+        service.changePassword(userId, new ChangePasswordRequest("OldPass1!", "NewPass2@"));
+
+        verify(resetTokens).invalidateActiveOfUser(userId, NOW);
+    }
+
+    @Test
+    void aWrongCurrentPasswordLeavesTheResetTokensAlone() {
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.changePassword(userId, new ChangePasswordRequest("Wrong1!", "NewPass2@")))
+                .isInstanceOf(ApiException.class);
+
+        verifyNoInteractions(resetTokens);
     }
 
     @Test

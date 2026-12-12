@@ -4,8 +4,8 @@
  *           cho đến khi hoàn thành khóa học và nhận điểm bài kiểm tra.
  *
  * Mô tả 3 TEST CASE:
- * - 1A (Browser UI): Đăng ký tài khoản mới -> Đăng nhập Learner (/user) & Admin (/admin) -> Lưu lại token Learner.
- * - 1B (Browser UI): Truy cập trang quản lý người dùng /admin/users (xác nhận hiển thị danh sách ).
+ * - 1A (Browser UI): Đăng ký tài khoản mới -> Đăng nhập Learner (/learn) & Admin (/admin) -> Lưu lại token Learner.
+ * - 1B (Browser UI): Truy cập trang quản lý người dùng /admin/users (phát hiện lỗi HTTP 500 do bug KI-03).
  * - 1C (Backend API E2E): Chạy trọn vẹn vòng đời khóa học qua API:
  *      1. [Instructor] Tạo Course -> Tạo Section -> Tạo Lesson -> Publish khóa học
  *      2.[Learner]    Đăng ký học (Enrol) -> Mở bài -> Học đạt 95% thời lượng (tự động Completed)
@@ -17,10 +17,10 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  ADMIN_CREDS,
   API_BASE,
   authHeaders,
   ensurePublicCategory,
+  getAdminCreds,
   loginAdmin,
   loginViaUi,
   registerAndLogin,
@@ -42,18 +42,20 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     await page.getByRole('button', { name: 'Register' }).click();
     await expect(page.getByText('Registration successful!')).toBeVisible();
 
-    // Đăng nhập Learner -> Kiểm tra điều hướng đúng sang /user và lấy accessToken từ sessionStorage
-    await loginViaUi(page, uiLearner.username, uiLearner.password, /\/user$/);
-    await expect(page.getByText('Hello User')).toBeVisible();
+    // Đăng nhập Learner -> Kiểm tra điều hướng đúng sang /learn (My learning) và lấy accessToken từ sessionStorage
+    await loginViaUi(page, uiLearner.username, uiLearner.password, /\/learn$/);
+    // The page body is owned by the learning feature, so assert on the Navbar account button instead.
+    await expect(page.getByRole('button', { name: new RegExp(uiLearner.displayName, 'i') })).toBeVisible();
     learnerToken = (await page.evaluate(() => sessionStorage.getItem('accessToken'))) || '';
     expect(learnerToken).toBeTruthy();
 
     // Đăng nhập Admin -> Kiểm tra điều hướng đúng sang /admin
-    await loginViaUi(page, ADMIN_CREDS.identifier, ADMIN_CREDS.password, /\/admin$/);
+    const adminCreds = getAdminCreds();
+    await loginViaUi(page, adminCreds.identifier, adminCreds.password, /\/admin$/);
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   });
 
-  test('1B. Browser UI: Admin /admin/users loads user list successfully', async ({
+  test('1B. Browser UI: Admin /admin/users loads user list (detects HTTP 500 bug if unfixed)', async ({
     page,
     request,
   }) => {
@@ -68,11 +70,9 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     );
     await page.goto('/admin/users');
 
-    // UserMgr.tsx bản mới đã dựng bảng UI thật (thay cho thẻ <pre> tạm trước đây).
-    // Danh sách sắp xếp mới nhất trước (createdAt desc), nên kiểm tra có ít nhất 1 dòng dữ liệu ('Action') đã tải lên bảng.
-    await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible({ timeout: 8000 });
-    await expect(page.getByText('EMAIL', { exact: true })).toBeVisible();
-    await expect(page.getByText('Action', { exact: true }).first()).toBeVisible({ timeout: 8000 });
+    // UserMgr.tsx now renders the accounts as a table (it used to dump raw JSON into a <pre>).
+    // If the backend fails with HTTP 500 (KI-03) the table never appears and an error alert shows instead.
+    await expect(page.getByRole('table', { name: /user accounts/i })).toBeVisible({ timeout: 8000 });
   });
 
   test('1C. Full Backend E2E: Create/Publish Course -> Enrol -> Study 95% -> Assessment -> Grade -> Publish Grades', async ({
@@ -87,7 +87,7 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
 
     const category = await ensurePublicCategory(request, adminTokens.accessToken);
 
-    // 1. Instructor tạo Course ở trạng thái nháp (DRAFT)
+    // 1. Instructor tạo Course ở trạng thái nháp (DRAFT) — hiện bị chặn bởi bug KI-01 (lệch cột sub_title)
     const courseRes = await request.post(`${API_BASE}/instructor/courses`, {
       headers: authHeaders(instructor.accessToken),
       data: {
@@ -130,15 +130,14 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     expect(lessonRes.status()).toBe(201);
     const lesson = await lessonRes.json();
 
-    // Publish khóa học: áp dụng Optimistic Locking nên bắt buộc gửi kèm expectedVersion = course.version
     const publishRes = await request.patch(
       `${API_BASE}/instructor/courses/${course.id}/visibility`,
       {
         headers: authHeaders(instructor.accessToken),
+        // Contract: expectedVersion (the course "version" last read) is mandatory on PATCH visibility.
         data: { visibility: 'PUBLISHED', expectedVersion: course.version },
       },
     );
-    
     expect(publishRes.status()).toBe(200);
     expect((await publishRes.json()).status).toBe('PUBLISHED');
 

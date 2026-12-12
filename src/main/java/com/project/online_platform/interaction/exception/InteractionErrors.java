@@ -67,6 +67,16 @@ public final class InteractionErrors {
         return new ApiException(HttpStatus.CONFLICT, "REPORT_ALREADY_RESOLVED", "This report is already " + status);
     }
 
+    /**
+     * Two administrators decided the same report at the same moment; the other decision committed first. Same code
+     * as a report that was already decided when it was loaded, because for the client both mean "someone else
+     * decided this report" (docs: admin-api.md, resolve a report).
+     */
+    public static ApiException reportDecidedConcurrently() {
+        return new ApiException(HttpStatus.CONFLICT, "REPORT_ALREADY_RESOLVED",
+                "This report was decided by another administrator at the same time");
+    }
+
     public static ApiException notificationNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "Notification not found");
     }

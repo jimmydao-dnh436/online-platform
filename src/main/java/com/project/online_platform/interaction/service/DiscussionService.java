@@ -62,7 +62,8 @@ public class DiscussionService {
     /** FR-INT-01 / FR-INT-02: a root comment, or a reply to a root comment of the same lesson. */
     public CommentResponse post(UUID userId, boolean admin, UUID lessonId, CreateCommentRequest request) {
         LessonRef lesson = access.requireLesson(lessonId);
-        access.requireParticipant(userId, admin, lesson.courseId());
+        // Same rule as edit: a hidden course takes no new comments, so moderation cannot be undone by fresh posts.
+        access.requireWritableParticipant(userId, admin, lesson.courseId());
 
         UUID parentId = request.parentCommentId();
         CommentEntity parent = null;

@@ -92,24 +92,31 @@ class AccessPolicyTest {
     }
 
     @Test
-    void anAssistantWithTheGradingFlagMayOnlyGrade() {
+    void anAssistantWithTheGradingFlagMayOnlyGradeAndReadLearners() {
         CourseRoles grader = CourseRoles.instructor(true);
 
         assertTrue(policy.allows(grader, Permission.ASSESSMENT_GRADE));
+        // V16 gives every assistant course:learners:read (UC-LRN-06 is open to the whole course team).
+        assertTrue(policy.allows(grader, Permission.COURSE_LEARNERS_READ));
         for (Permission permission : Permission.values()) {
-            if (permission != Permission.ASSESSMENT_GRADE) {
+            if (permission != Permission.ASSESSMENT_GRADE && permission != Permission.COURSE_LEARNERS_READ) {
                 assertFalse(policy.allows(grader, permission), permission.code());
             }
         }
     }
 
     @Test
-    void anAssistantWithoutTheGradingFlagHoldsNothing() {
+    void anAssistantWithoutTheGradingFlagMayOnlyReadLearners() {
         CourseRoles assistant = CourseRoles.instructor(false);
 
+        assertTrue(policy.allows(assistant, Permission.COURSE_LEARNERS_READ));
         for (Permission permission : Permission.values()) {
-            assertFalse(policy.allows(assistant, permission), permission.code());
+            if (permission != Permission.COURSE_LEARNERS_READ) {
+                assertFalse(policy.allows(assistant, permission), permission.code());
+            }
         }
+        // The one grant must not widen management: the owner-only course:update (behind canManageCourse) stays closed.
+        assertFalse(policy.allows(assistant, Permission.COURSE_UPDATE));
     }
 
     @Test

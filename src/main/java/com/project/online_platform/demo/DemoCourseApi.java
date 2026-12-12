@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
+import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.shared.error.ApiException;
 
 /** In-memory stand-in for the Course module, which does not implement CourseApi yet. Demo profile only. */
@@ -97,7 +98,7 @@ class DemoCourseApi implements CourseApi {
     }
 
     @Override
-    public synchronized CourseRef changeVisibilityByAdmin(UUID courseId, String newVisibility) {
+    public synchronized VisibilityChange changeVisibilityByAdmin(UUID courseId, String newVisibility) {
         CourseRef old = courses.get(courseId);
         if (old == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found");
@@ -105,7 +106,8 @@ class DemoCourseApi implements CourseApi {
         CourseRef updated = new CourseRef(old.id(), old.title(), newVisibility, old.ownerId(), old.ownerName(),
                 old.thumbnailUrl());
         courses.put(courseId, updated);
-        return updated;
+        // The demo store applies any value; it only reports whether the visibility really differed.
+        return new VisibilityChange(updated, !old.visibility().equals(newVisibility));
     }
 
 

@@ -1,6 +1,8 @@
 package com.project.online_platform.assessment.service;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -28,19 +30,25 @@ import com.project.online_platform.shared.error.ApiException;
 @Service
 public class AssessmentApiAdapter implements AssessmentApi {
 
+    /** Clock drift between a device and the server that is still accepted for client-reported timestamps. */
+    private static final Duration MAX_CLIENT_CLOCK_AHEAD = Duration.ofMinutes(5);
+
     private final AssessmentRepository assessments;
     private final AssessmentQuestionRepository questions;
     private final AssessmentAttemptRepository attempts;
     private final LearningApi learningApi;
+    private final Clock clock;
 
     public AssessmentApiAdapter(AssessmentRepository assessments,
                                 AssessmentQuestionRepository questions,
                                 AssessmentAttemptRepository attempts,
-                                LearningApi learningApi) {
+                                LearningApi learningApi,
+                                Clock clock) {
         this.assessments = assessments;
         this.questions = questions;
         this.attempts = attempts;
         this.learningApi = learningApi;
+        this.clock = clock;
     }
 
     @Override
@@ -93,12 +101,15 @@ public class AssessmentApiAdapter implements AssessmentApi {
                                                         BigDecimal score,
                                                         Instant startedAt,
                                                         Instant completedAt) {
-        if (localAttemptId != null) {
-            Optional<AssessmentAttemptEntity> existing = attempts
-                    .findByStudentIdAndLocalAttemptId(studentId, localAttemptId);
-            if (existing.isPresent()) {
-                return OfflinePracticeOutcome.duplicate(existing.get().getId());
-            }
+        // Without the client-generated id there is nothing to de-duplicate on: every resend of the same queued item
+        // (a normal reaction to a lost response) would store one more attempt.
+        if (localAttemptId == null) {
+            return OfflinePracticeOutcome.rejected("LOCAL_ATTEMPT_ID_REQUIRED",
+                    "localAttemptId is required so that a retried item is not recorded twice");
+        }
+        Optional<AssessmentAttemptEntity> existing = attempts.findByStudentIdAndLocalAttemptId(studentId, localAttemptId);
+        if (existing.isPresent()) {
+            return OfflinePracticeOutcome.duplicate(existing.get().getId());
         }
 
         AssessmentEntity assessment = assessments.findById(assessmentId).orElse(null);
@@ -121,6 +132,11 @@ public class AssessmentApiAdapter implements AssessmentApi {
         if (completedAt.isBefore(startedAt)) {
             return OfflinePracticeOutcome.rejected("INVALID_TIMESTAMPS",
                     "completedAt must not be earlier than startedAt");
+        }
+        Instant latestAllowed = Instant.now(clock).plus(MAX_CLIENT_CLOCK_AHEAD);
+        if (startedAt.isAfter(latestAllowed) || completedAt.isAfter(latestAllowed)) {
+            return OfflinePracticeOutcome.rejected("TIMESTAMP_IN_FUTURE",
+                    "startedAt and completedAt must not be in the future");
         }
         if (score != null && (score.compareTo(BigDecimal.ZERO) < 0
                 || score.compareTo(assessment.getTotalPoints()) > 0)) {

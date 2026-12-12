@@ -42,9 +42,11 @@ import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.mapper.CourseMapper;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.repository.CourseRepository;
+import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
 import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 
 /**
  * UC-CRS-03 Create and edit course, UC-CRS-06 Change visibility, UC-CRS-07 My courses.
@@ -57,9 +59,11 @@ class CourseServiceTest {
     private final CategoryRepository categories = org.mockito.Mockito.mock(CategoryRepository.class);
     private final SectionRepository sections = org.mockito.Mockito.mock(SectionRepository.class);
     private final LessonRepository lessons = org.mockito.Mockito.mock(LessonRepository.class);
-    private final CourseAccess access = new CourseAccess(courses);
+    private final CourseTeamMemberRepository teamMembers = org.mockito.Mockito.mock(CourseTeamMemberRepository.class);
+    // Real access rules over the default permission matrix; the repositories are mocks (an unknown user has no team row).
+    private final CourseAccess access = new CourseAccess(courses, teamMembers, RbacTestPolicies.seededPolicy());
     private final CourseService service = new CourseService(courses, categories, new CourseMapper(), access,
-            sections, lessons);
+            new CoursePublishPolicy(sections, lessons));
 
     private final UUID owner = UUID.randomUUID();
     private final UUID otherUser = UUID.randomUUID();
@@ -118,6 +122,44 @@ class CourseServiceTest {
                 "duplicate key value violates unique constraint \"" + constraint + "\"", "23505");
         return new DataIntegrityViolationException("could not execute statement",
                 new ConstraintViolationException("could not execute statement", driver, constraint));
+    }
+
+    // ---------------------------------------------------------------- thumbnail URL
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "javascript:alert(1)", "data:image/png;base64,AAAA", "file:///etc/passwd",
+            "https://trusted.example.com@evil.example/x.png", "/relative/path.png", "http:///no-host.png",
+            "ftp://example.com/x.png", "https://example.com:99999/x.png" })
+    void createCourseRefusesAThumbnailThatIsNotAnHttpUrl(String unsafe) {
+        CreateCourseRequest request = new CreateCourseRequest("Java", null, null, CourseLevel.BEGINNER, null, unsafe,
+                categoryId);
+
+        assertCode("VALIDATION_ERROR", () -> service.createCourse(owner, request));
+        verify(courses, never()).saveAndFlush(any(Course.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "javascript:alert(1)", "data:image/png;base64,AAAA", "file:///etc/passwd",
+            "https://trusted.example.com@evil.example/x.png" })
+    void updateCourseRefusesAThumbnailThatIsNotAnHttpUrlAndChangesNothing(String unsafe) {
+        Course stored = course(CourseStatus.DRAFT);
+        UpdateCourseRequest request = new UpdateCourseRequest(null, null, null, null, null, unsafe, null, 7L);
+
+        assertCode("VALIDATION_ERROR", () -> service.updateCourse(owner, stored.getId(), request));
+        assertEquals(null, stored.getThumbnailUrl());
+    }
+
+    @Test
+    void aValidThumbnailIsStoredTrimmedAndABlankOneMeansNoThumbnail() {
+        CourseResponse withUrl = service.createCourse(owner, new CreateCourseRequest("Java", null, null,
+                CourseLevel.BEGINNER, null, " https://cdn.example.com/a.png ", categoryId));
+        CourseResponse blank = service.createCourse(owner, new CreateCourseRequest("Java 2", null, null,
+                CourseLevel.BEGINNER, null, "   ", categoryId));
+
+        assertEquals("https://cdn.example.com/a.png", withUrl.thumbnailUrl());
+        assertEquals(null, blank.thumbnailUrl());
     }
 
     // ---------------------------------------------------------------- create

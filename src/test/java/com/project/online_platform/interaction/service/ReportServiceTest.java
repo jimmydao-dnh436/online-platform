@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -15,6 +16,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import com.project.online_platform.interaction.dto.request.ReportCommentRequest;
 import com.project.online_platform.interaction.dto.response.ReportResponse;
@@ -80,6 +82,45 @@ class ReportServiceTest {
 
         assertCode("ALREADY_REPORTED",
                 () -> service.report(reporter, false, comment.getId(), new ReportCommentRequest("again")));
+    }
+
+    /** What Spring throws when PostgreSQL rejects an INSERT: a Hibernate violation (with the name) inside it. */
+    private static DataIntegrityViolationException violation(String sqlState, String constraint) {
+        return new DataIntegrityViolationException("could not execute statement",
+                new org.hibernate.exception.ConstraintViolationException("could not execute statement",
+                        new SQLException("rejected", sqlState), constraint));
+    }
+
+    @Test
+    void aSimultaneousDuplicateLosesOnTheUniqueIndexAndGetsTheSameAnswerAsASequentialDuplicate() {
+        CommentEntity comment = existing(UUID.randomUUID());
+        // The friendly check saw no open report (the default mock answer is false), then the index refused the row.
+        when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.doThrow(violation("23505", "uq_content_reports_open")).when(reports).flush();
+
+        assertCode("ALREADY_REPORTED",
+                () -> service.report(reporter, false, comment.getId(), new ReportCommentRequest("again")));
+    }
+
+    @Test
+    void anyOtherConstraintFailureIsNotHiddenAsADuplicate() {
+        CommentEntity comment = existing(UUID.randomUUID());
+        when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        // A foreign key failure (for example the comment was deleted meanwhile) must stay a real error.
+        org.mockito.Mockito.doThrow(violation("23503", "content_reports_comment_id_fkey")).when(reports).flush();
+
+        org.junit.jupiter.api.Assertions.assertThrows(DataIntegrityViolationException.class,
+                () -> service.report(reporter, false, comment.getId(), new ReportCommentRequest("x")));
+    }
+
+    @Test
+    void anotherUniqueIndexIsNotTheOpenReportIndex() {
+        CommentEntity comment = existing(UUID.randomUUID());
+        when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.doThrow(violation("23505", "content_reports_pkey")).when(reports).flush();
+
+        org.junit.jupiter.api.Assertions.assertThrows(DataIntegrityViolationException.class,
+                () -> service.report(reporter, false, comment.getId(), new ReportCommentRequest("x")));
     }
 
     @Test

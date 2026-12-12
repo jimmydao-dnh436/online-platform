@@ -1,7 +1,9 @@
 package com.project.online_platform.assessment.service;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,6 +42,8 @@ import com.project.online_platform.shared.security.rbac.RoleCode;
 public class AssessmentAuthoringService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    /** Largest value of {@code total_points}, which is NUMERIC(6,2). */
+    private static final BigDecimal MAX_TOTAL_POINTS = new BigDecimal("9999.99");
     private static final int MAX_PAGE_SIZE = 50;
 
     private final AssessmentRepository assessments;
@@ -149,6 +153,13 @@ public class AssessmentAuthoringService {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_QUESTION_ORDER",
                     "Question order " + req.questionOrder() + " already exists in this assessment");
         }
+        // total_points is NUMERIC(6,2): check before saving so an overflow is a 400 and not a database error.
+        BigDecimal newTotal = existing.stream().map(AssessmentQuestionEntity::getPoints)
+                .reduce(req.points(), BigDecimal::add);
+        if (newTotal.compareTo(MAX_TOTAL_POINTS) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOTAL_POINTS_TOO_LARGE",
+                    "The total points of an assessment cannot exceed " + MAX_TOTAL_POINTS);
+        }
 
         AssessmentQuestionEntity q = new AssessmentQuestionEntity();
         q.setAssessmentId(assessmentId);
@@ -205,11 +216,30 @@ public class AssessmentAuthoringService {
                         "Multiple-choice questions require a correctAnswer");
             }
             List<String> options = parseOptions(req.optionsJson());
+            // The answer is compared case-insensitively, so options that differ only by case or surrounding spaces
+            // could not be told apart by the key.
+            Set<String> seen = new HashSet<>();
+            for (String opt : options) {
+                if (opt != null && !seen.add(opt.trim().toLowerCase(Locale.ROOT))) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION_OPTIONS",
+                            "Options must be distinct, ignoring case and surrounding spaces");
+                }
+            }
             boolean matched = options.stream()
                     .anyMatch(opt -> opt != null && opt.trim().equalsIgnoreCase(req.correctAnswer().trim()));
             if (!matched) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CORRECT_ANSWER",
                         "correctAnswer must match one of the options in optionsJson");
+            }
+        } else {
+            // An essay is graded by hand: a stored key or option list would only be dead data that could leak.
+            if (req.correctAnswer() != null && !req.correctAnswer().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CORRECT_ANSWER",
+                        "Essay questions cannot have a correctAnswer");
+            }
+            if (req.optionsJson() != null && !req.optionsJson().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION_OPTIONS",
+                        "Essay questions cannot have options");
             }
         }
     }

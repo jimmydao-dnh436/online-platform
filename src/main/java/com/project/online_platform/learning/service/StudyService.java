@@ -66,10 +66,13 @@ public class StudyService {
     }
 
     /** FR-LRN-04 / FR-LRN-09: chapters and lessons in order, each with the learner's state. */
-    @Transactional(readOnly = true)
+    // Read-write on purpose: opening the outline repairs an enrolment left ACTIVE at full progress (see
+    // completeInternal), which is the only write this method can make.
+    @Transactional
     public CourseOutlineResponse outline(UUID userId, UUID courseId) {
         LearningContext ctx = contextLoader.loadForLearner(userId, courseId);
         LessonSequence seq = ctx.sequence();
+        completeCourseIfFinished(ctx.enrolment(), seq, clock.instant());
         Map<UUID, List<LessonRef>> byChapter = new LinkedHashMap<>();
         for (LessonRef l : seq.lessons()) {
             byChapter.computeIfAbsent(l.chapterId(), k -> new ArrayList<>()).add(l);
@@ -194,6 +197,11 @@ public class StudyService {
     private LessonSequence completeInternal(LearningContext ctx, LessonRef lesson, LessonProgressEntity p, Instant at,
             Instant now) {
         if (!p.markCompleted(at)) {
+            // Already completed, so this is a repeat or a replay. It must still check the course: two concurrent
+            // completions of the last two lessons each see "one lesson left" and neither finishes the course, and the
+            // enrolment row may not even change (an old recordedAt does not move the access time), so no version
+            // conflict makes either of them retry. Completing the same lesson again is the natural retry.
+            completeCourseIfFinished(ctx.enrolment(), ctx.sequence(), now);
             return ctx.sequence();
         }
         progressRepository.save(p);
@@ -206,6 +214,13 @@ public class StudyService {
             events.publishEvent(new LearningEvents.CourseCompleted(e.getId(), e.getUserId(), e.getCourseId(), now));
         }
         return after;
+    }
+
+    /** Idempotent: {@code completeIfFinished} only acts on an ACTIVE enrolment, so the event is published once. */
+    private void completeCourseIfFinished(EnrolmentEntity e, LessonSequence seq, Instant now) {
+        if (e.completeIfFinished(seq.completedCount(), seq.totalCount(), now)) {
+            events.publishEvent(new LearningEvents.CourseCompleted(e.getId(), e.getUserId(), e.getCourseId(), now));
+        }
     }
 
     private static LessonRef requireOpen(LearningContext ctx, UUID lessonId) {

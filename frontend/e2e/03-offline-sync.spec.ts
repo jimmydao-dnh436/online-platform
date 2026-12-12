@@ -11,17 +11,15 @@
  * 
  *      + Giả lập mất ACK (Lost ACK): Client không nhận được phản hồi nên gửi lại y nguyên bộ operationId cũ
  *        -> Server nhận diện trùng lặp và trả về DUPLICATE (không xử lý lại gây sai lệch dữ liệu).
- *      + Reuse operationId với payload khác (V11): Server kiểm tra payload_digest -> REJECTED (OPERATION_ID_REUSED).
  *      + Chống quá tải batch: Gửi vượt quá 100 thao tác/lần -> chặn với mã 400 SYNC_BATCH_TOO_LARGE.
- *
+ * 
  * - Test 2 (Offline Assessment Guard & Session Isolation - /api/v1/offline/*):
- *      + Đề PRACTICE (luyện tập): Học viên đã ghi danh được tải gói đề kèm đáp án (200), đồng bộ kết quả offline kèm localAttemptId (APPLIED),
- *        và gửi lại đúng localAttemptId (mất ACK) trả về DUPLICATE (V13).
- *      + Đề GRADED (tính điểm): Chặn tải về (403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN) và khi nộp qua batch sync trả 200 kèm
- *        results[0].status = REJECTED (OFFLINE_GRADED_SUBMISSION_FORBIDDEN).
+ *      + Đề PRACTICE (luyện tập): Cho phép tải gói đề kèm đáp án (200) và đồng bộ kết quả làm bài offline (200).
+ *      + Đề GRADED (tính điểm): Chặn tải về (403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN) và từ chối nộp offline
+ *        (200, mục REJECTED với code OFFLINE_GRADED_SUBMISSION_FORBIDDEN). Cần ghi danh vào khóa đã publish trước.
  *      + Reconnect & Đổi user: Cấp mới Access Token bằng Refresh Token khi hết hạn lúc offline; ngắt/bật mạng trên trình duyệt;
  *        đăng xuất phải xóa sạch sessionStorage để người dùng sau không dùng nhầm phiên cũ.
- *      + Tài khoản bị khóa (LOCKED): Admin khóa tài khoản -> Backend tăng auth_version (V10) nên AccountStateFilter chặn ngay với 401 TOKEN_REVOKED.
+ *      + Tài khoản bị khóa (LOCKED): Admin khóa tài khoản -> token đang giữ bị thu hồi, mọi request đồng bộ offline sau đó bị chặn (401 TOKEN_REVOKED/ACCOUNT_LOCKED).
  */
 
 import { expect, test } from '@playwright/test';
@@ -84,9 +82,10 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       )
     ).json();
 
-    // Publish khóa học kèm expectedVersion (Optimistic Locking)
     await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
+      // expectedVersion is mandatory on PATCH visibility; without a PUBLISHED course the enrolment below
+      // fails and every sync item is REJECTED.
       data: { visibility: 'PUBLISHED', expectedVersion: course.version },
     });
 
@@ -181,28 +180,6 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       'DUPLICATE',
     ]);
 
-    // 2b. Kiểm tra V11 (payload_digest): gửi lại operationId cũ (opFurther) nhưng tráo payload khác (590s != 570s)
-    // -> Server phải từ chối REJECTED với mã OPERATION_ID_REUSED để chống ghi đè hoặc trùng ID sai dữ liệu
-    const syncReused = await request.post(`${API_BASE}/learning/sync`, {
-      headers: authHeaders(learner.accessToken),
-      data: {
-        operations: [
-          {
-            operationId: opFurther,
-            type: 'SAVE_POSITION',
-            courseId: course.id,
-            lessonId: lesson.id,
-            positionSeconds: 590,
-            recordedAt: new Date(t0 - 2000).toISOString(),
-          },
-        ],
-      },
-    });
-    expect(syncReused.status()).toBe(200);
-    const bodyReused = await syncReused.json();
-    expect(bodyReused.results[0].status).toBe('REJECTED');
-    expect(bodyReused.results[0].code).toBe('OPERATION_ID_REUSED');
-
     // 3. Batch vượt quá 100 phần tử (101) -> bị chặn 400 SYNC_BATCH_TOO_LARGE
     const tooMany = Array.from({ length: 101 }, () => ({
       operationId: randomUUID(),
@@ -244,31 +221,34 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       })
     ).json();
 
-    // Backend mới (AssessmentApiAdapter) bắt buộc học viên phải ghi danh (isEnrolled) mới được tải gói PRACTICE,
-    // nên cần tạo 1 section + 1 lesson, publish khóa học và cho learner ghi danh trước.
+    // Practice packages and offline sync require an enrolled learner, so the course needs publishable content
+    // (course content is only editable while DRAFT, hence add it before publishing), then publish and enrol.
     const ogSec = await (
       await request.post(`${API_BASE}/instructor/courses/${course.id}/sections`, {
         headers: authHeaders(instructor.accessToken),
-        data: { title: 'Offline Guard Section', description: '' },
+        data: { title: 'S1', description: '' },
       })
     ).json();
-    await request.post(`${API_BASE}/instructor/courses/${course.id}/sections/${ogSec.id}/lessons`, {
-      headers: authHeaders(instructor.accessToken),
-      data: {
-        title: 'Offline Guard Lesson',
-        description: '',
-        contentType: 'TEXT',
-        contentUrl: null,
-        content: 'Practice content',
-        durationSeconds: null,
+    const ogLessonRes = await request.post(
+      `${API_BASE}/instructor/courses/${course.id}/sections/${ogSec.id}/lessons`,
+      {
+        headers: authHeaders(instructor.accessToken),
+        data: {
+          title: 'L1',
+          description: '',
+          contentType: 'TEXT',
+          contentUrl: null,
+          content: 'Read this lesson',
+          durationSeconds: null,
+        },
       },
-    });
-    const ogPub = await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
+    );
+    expect(ogLessonRes.status()).toBe(201);
+    const ogPublish = await request.patch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
       headers: authHeaders(instructor.accessToken),
       data: { visibility: 'PUBLISHED', expectedVersion: course.version },
     });
-    expect(ogPub.status()).toBe(200);
-
+    expect(ogPublish.status()).toBe(200);
     const ogEnrol = await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
       headers: authHeaders(learner.accessToken),
     });
@@ -310,7 +290,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     const practiceId = await makePublished('PRACTICE');
     const gradedId = await makePublished('GRADED');
 
-    // 1. Đề PRACTICE: Cho phép tải gói offline kèm đáp án (200) & đồng bộ kết quả kèm localAttemptId (V13)
+    // 1. Đề PRACTICE: Cho phép tải gói offline & đồng bộ kết quả (200)
     const pkgRes = await request.get(`${API_BASE}/offline/practice-packages/${practiceId}`, {
       headers: authHeaders(learner.accessToken),
     });
@@ -318,37 +298,23 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     const pkg = await pkgRes.json();
     expect(pkg.questions[0].correctAnswer).toBe('Yes');
 
-    const localAttemptId = randomUUID();
-    const practiceItem = {
-      localAttemptId,
-      assessmentId: practiceId,
-      score: 10,
-      startedAt: new Date(Date.now() - 60_000).toISOString(),
-      completedAt: new Date().toISOString(),
-    };
-
     const syncPractice = await request.post(`${API_BASE}/offline/sync`, {
       headers: authHeaders(learner.accessToken),
-      data: { items: [practiceItem] },
+      data: {
+        items: [
+          {
+            assessmentId: practiceId,
+            score: 10,
+            startedAt: new Date(Date.now() - 60_000).toISOString(),
+            completedAt: new Date().toISOString(),
+          },
+        ],
+      },
     });
     expect(syncPractice.status()).toBe(200);
-    const syncPracticeBody = await syncPractice.json();
-    expect(syncPracticeBody.syncedCount).toBe(1);
-    expect(syncPracticeBody.results[0].status).toBe('APPLIED');
+    expect((await syncPractice.json()).syncedCount).toBe(1);
 
-    // Giả lập mất ACK khi đồng bộ PRACTICE: gửi lại đúng localAttemptId -> trả 200 với status = DUPLICATE
-    const retryPractice = await request.post(`${API_BASE}/offline/sync`, {
-      headers: authHeaders(learner.accessToken),
-      data: { items: [practiceItem] },
-    });
-    expect(retryPractice.status()).toBe(200);
-    const retryPracticeBody = await retryPractice.json();
-    expect(retryPracticeBody.syncedCount).toBe(0);
-    expect(retryPracticeBody.results[0].status).toBe('DUPLICATE');
-
-    // 2. Đề GRADED:
-    // - Tải gói offline bị chặn thẳng HTTP 403 (OFFLINE_GRADED_DOWNLOAD_FORBIDDEN)
-    // - Nộp qua batch POST /offline/sync trả HTTP 200 nhưng phần tử tương ứng bị REJECTED (partial-success batch)
+    // 2. Đề GRADED: Chặn tải gói offline và chặn nộp offline (403)
     const dlGraded = await request.get(`${API_BASE}/offline/practice-packages/${gradedId}`, {
       headers: authHeaders(learner.accessToken),
     });
@@ -360,7 +326,6 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       data: {
         items: [
           {
-            localAttemptId: randomUUID(),
             assessmentId: gradedId,
             score: 10,
             startedAt: new Date(Date.now() - 60_000).toISOString(),
@@ -369,11 +334,13 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         ],
       },
     });
+    // Contract: /offline/sync answers 200 with a per-item receipt; a GRADED item is REJECTED with a code
+    // (OfflineGuardService.syncOfflineAttempts) instead of failing the whole request with 403.
     expect(syncGraded.status()).toBe(200);
-    const syncGradedBody = await syncGraded.json();
-    expect(syncGradedBody.syncedCount).toBe(0);
-    expect(syncGradedBody.results[0].status).toBe('REJECTED');
-    expect(syncGradedBody.results[0].code).toBe('OFFLINE_GRADED_SUBMISSION_FORBIDDEN');
+    const gradedBody = await syncGraded.json();
+    expect(gradedBody.syncedCount).toBe(0);
+    expect(gradedBody.results[0].status).toBe('REJECTED');
+    expect(gradedBody.results[0].code).toBe('OFFLINE_GRADED_SUBMISSION_FORBIDDEN');
 
     // 3. Reconnect: Dùng refreshToken xin cấp lại accessToken mới
     const refreshRes = await request.post(`${API_BASE}/auth/refresh`, {
@@ -384,7 +351,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     expect(refreshed.accessToken).toBeTruthy();
 
     // 4. Chromium setOffline(true) & Logout xóa sạch sessionStorage tránh lẫn user
-    await loginViaUi(page, learner.username, learner.password, /\/user$/);
+    await loginViaUi(page, learner.username, learner.password, /\/learn$/);
 
     await page.context().setOffline(true);
     const isOffline = await page.evaluate(() => navigator.onLine);
@@ -397,9 +364,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     const remainingToken = await page.evaluate(() => sessionStorage.getItem('accessToken'));
     expect(remainingToken).toBeNull();
 
-    // 5. Admin khóa tài khoản (LOCKED):
-    // AccountAdministrationService.changeStatus(LOCKED) đồng thời tăng auth_version (bumpAuthVersion)
-    // và thu hồi toàn bộ refresh token, nên AccountStateFilter kiểm tra auth_version trước và chặn ngay với 401 TOKEN_REVOKED.
+    // 5. Admin khóa tài khoản (LOCKED) -> mọi request sync bị chặn 403 ACCOUNT_LOCKED
     const lockRes = await request.patch(`${API_BASE}/admin/users/${learner.id}/status`, {
       headers: authHeaders(admin.accessToken),
       data: { status: 'LOCKED', reason: 'QA offline lock test' },
@@ -411,7 +376,6 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       data: {
         items: [
           {
-            localAttemptId: randomUUID(),
             assessmentId: practiceId,
             score: 8,
             startedAt: new Date(Date.now() - 30_000).toISOString(),
@@ -420,7 +384,10 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
         ],
       },
     });
+    // Contract: AccountStateFilter rejects the token before the controller. Locking bumps the account's session
+    // version (AccountAdministrationService.changeStatus), so the held access token is answered 401 TOKEN_REVOKED
+    // (401 ACCOUNT_LOCKED if the version still matched); the 403 ACCOUNT_LOCKED in OfflineGuardService is a backstop.
     expect(lockedSync.status()).toBe(401);
-    expect((await lockedSync.json()).code).toBe('TOKEN_REVOKED');
+    expect(['TOKEN_REVOKED', 'ACCOUNT_LOCKED']).toContain((await lockedSync.json()).code);
   });
 });

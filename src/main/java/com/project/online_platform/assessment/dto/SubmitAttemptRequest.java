@@ -5,11 +5,13 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
-public record SubmitAttemptRequest(@NotNull @Valid List<AnswerItem> answers) {
+/** At most 500 answers and 20000 characters per answer: bounds what one request can make the server store. */
+public record SubmitAttemptRequest(@NotNull @Size(max = 500) @Valid List<AnswerItem> answers) {
 
     public record AnswerItem(
             @NotNull UUID questionId,
-            String answerText) {
+            @Size(max = 20000) String answerText) {
     }
 }

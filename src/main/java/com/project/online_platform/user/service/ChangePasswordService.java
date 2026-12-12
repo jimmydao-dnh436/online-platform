@@ -2,6 +2,8 @@ package com.project.online_platform.user.service;
 
 import static com.project.online_platform.user.dto.AuthValidation.fitsBcryptLimit;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -10,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.user.dto.ChangePasswordRequest;
 import com.project.online_platform.user.model.UserEntity;
+import com.project.online_platform.user.repository.PasswordResetTokenRepository;
 import com.project.online_platform.user.repository.UserRepository;
 
 /**
@@ -21,17 +24,23 @@ public class ChangePasswordService {
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshToken;
+    private final PasswordResetTokenRepository resetTokens;
+    private final Clock clock;
 
     public ChangePasswordService(UserRepository users,
                                  PasswordEncoder passwordEncoder,
-                                 RefreshTokenService refreshToken){
+                                 RefreshTokenService refreshToken,
+                                 PasswordResetTokenRepository resetTokens,
+                                 Clock clock){
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.refreshToken = refreshToken;
+        this.resetTokens = resetTokens;
+        this.clock = clock;
     }
     /**
      * Verifies the current password, updates the BCrypt hash, and revokes all active refresh tokens
-     * of the user so other devices must sign in again with the new password. It also increments the session
+     * and unused password-reset tokens of the user so other devices must sign in again with the new password. It also increments the session
      * version in the same transaction, so access tokens issued before the change are rejected at once.
      */
     @Transactional
@@ -52,6 +61,9 @@ public class ChangePasswordService {
         users.save(user);
 
         refreshToken.revokeAllOfUser(userId);
+        // A reset link requested before this change (for example by someone who had read the mailbox earlier) must not
+        // be able to overwrite the password the owner has just chosen.
+        resetTokens.invalidateActiveOfUser(userId, Instant.now(clock));
         // After the other writes: the bump flushes the new hash first, then increments atomically.
         if (users.bumpAuthVersion(userId) != 1) {
             throw AuthErrors.userNotFound();

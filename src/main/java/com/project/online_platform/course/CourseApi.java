@@ -79,7 +79,18 @@ public interface CourseApi {
 
     /**
      * FR-ADM-04: an administrator hides a course (visibility HIDDEN) or restores it (back to PUBLISHED).
-     * Must reject other transitions with an exception.
+     * <ul>
+     *   <li>Hide: only a PUBLISHED course. The course is marked as hidden by an administrator, so its owner cannot
+     *       undo it.</li>
+     *   <li>Restore: only a HIDDEN course that an administrator hid, and only when it still has publishable
+     *       content (the same rule as the owner's publish).</li>
+     *   <li>Asking for the visibility the course already has is not an error: the result has
+     *       {@link VisibilityChange#changed()} {@code false}, so the caller records no audit entry and publishes no
+     *       event for a change that did not happen.</li>
+     * </ul>
+     * Any other transition is rejected with an exception. The course row is locked for the duration of the call, so
+     * two administrators acting at once are applied one after the other and exactly one of them sees
+     * {@code changed == true}.
      */
-    CourseRef changeVisibilityByAdmin(UUID courseId, String newVisibility);
+    VisibilityChange changeVisibilityByAdmin(UUID courseId, String newVisibility);
 }

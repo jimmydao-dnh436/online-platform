@@ -87,16 +87,21 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
      * {@link #containsPattern}, which escapes with the same {@code !} as this query. The database lowers both
      * sides, so it needs a UTF-8 locale to match letters such as "Ễ" and "ễ". Spring Data derives the count
      * query for the page from this one.
+     * <p>
+     * {@code cast(:pattern as string)}: a null pattern used as the argument of {@code lower(...)} has no type that
+     * Hibernate can infer, so it was sent to PostgreSQL as {@code bytea} and the whole request failed with
+     * "function lower(bytea) does not exist" (the first list request without a search text after a restart).
+     * The cast gives the parameter its type; the {@code :pattern is null} test keeps the "no filter" meaning.
      */
     @Query("""
             select u from UserEntity u
             where (:status is null or u.status = :status)
-              and (cast(:pattern as string) is null
+              and (:pattern is null
                    or lower(u.username) like lower(cast(:pattern as string)) escape '!'
                    or lower(u.email) like lower(cast(:pattern as string)) escape '!'
                    or lower(u.displayName) like lower(cast(:pattern as string)) escape '!')
             order by u.createdAt desc, u.id desc
-        """)
+            """)
     Page<UserEntity> searchByPattern(@Param("pattern") String pattern, @Param("status") AccountStatus status,
             Pageable pageable);
 
