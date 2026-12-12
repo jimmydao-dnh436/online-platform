@@ -34,8 +34,10 @@ npm run dev
 ```
 
 ```powershell
-# 3. Run Playwright E2E suite & open HTML Report
+# 3. Run Playwright E2E suite & open HTML Report (requires ADMIN_USERNAME & ADMIN_PASSWORD)
 cd frontend
+$env:ADMIN_USERNAME="quynhan"
+$env:ADMIN_PASSWORD="<your-admin-password>"
 npx playwright test
 npx playwright show-report
 ```

@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import AdminConsole from "./AdminConsole";
+import AdminConsole from "./components/AdminConsole";
 
 // Admin shell: side menu + page area. Navbar, Footer and <main> come from AppLayout.
 // Stacked on small screens (margins shrink too) so nothing forces horizontal page scroll at 375px;
