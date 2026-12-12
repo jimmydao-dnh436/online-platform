@@ -12,12 +12,15 @@ import {
   login as loginRequest,
   logout as logoutRequest,
   clearTokens,
+  cacheProfile,
   hasStoredSession,
+  offlineProfile,
   type ProfileResponse,
 } from "./services/authService";
 import { apiJson } from "./services/api";
 import { ApiError } from "./services/errors";
 import { onSessionExpired, type SessionEndReason } from "./services/session";
+import { clearOfflineAccount, syncOffline, syncPractice } from "./services/offlineLearning";
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<ProfileResponse | null>(null);
@@ -41,6 +44,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       try {
         const profile = await apiJson<ProfileResponse>("/auth/me");
+        cacheProfile(profile);
         if (!cancelled) setUser(profile);
       } catch (error) {
         // Keep the tokens on transient failures (offline, 5xx) so a reload can recover; drop them
@@ -48,7 +52,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const transient =
           error instanceof ApiError && (error.status === 0 || error.status >= 500);
         if (!transient) clearTokens();
-        if (!cancelled) setUser(null);
+        if (!cancelled) setUser(transient && !navigator.onLine ? offlineProfile() : null);
       } finally {
         restoring.current = false;
         if (!cancelled) setIsLoading(false);
@@ -61,6 +65,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const sync = () => { if (navigator.onLine) { void syncOffline(user.id); void syncPractice(user.id); } };
+    window.addEventListener("online", sync);
+    sync();
+    return () => window.removeEventListener("online", sync);
+  }, [user]);
 
   // The API layer announces a refused refresh; reset the user so no screen keeps showing
   // "logged in". No navigation happens here: RequireAuth sends the visitor to the login page only
@@ -80,6 +92,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       await loginRequest(identifier, password);
       const profile = await apiJson<ProfileResponse>("/auth/me");
+      cacheProfile(profile);
       setUser(profile);
       setSessionEnd(null);
       return profile;
@@ -105,10 +118,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       await logoutRequest();
     } finally {
+      if (user) await clearOfflineAccount(user.id).catch(() => undefined);
       setUser(null);
       setSessionEnd(null);
     }
-  }, []);
+  }, [user]);
 
   const value = useMemo<AuthContextType>(
     () => ({

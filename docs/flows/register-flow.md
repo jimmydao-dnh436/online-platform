@@ -1,62 +1,67 @@
 # Endpoint `POST /api/v1/auth/register`: tiến độ và sơ đồ luồng
 
-Cập nhật lần cuối: 2026-10-10. File ghi chú cá nhân để theo dõi (viết bằng tiếng Việt, tên lớp giữ nguyên tiếng Anh).
-Hợp đồng API chính thức nằm ở [docs/api/auth-api.md](../api/auth-api.md) (mục 5.1).
+Cập nhật lần cuối: 2026-12-12. File ghi chú cá nhân để theo dõi (viết bằng tiếng Việt, tên lớp giữ nguyên tiếng Anh).
+Hợp đồng API chính thức nằm ở [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) (mục `POST /api/v1/auth/register`).
 
 Mermaid hiển thị trên GitHub, hoặc trong VS Code với extension hỗ trợ Mermaid.
 
 ## 1. Tiến độ
 
-Quy ước: `[x]` đã có, `[ ]` chưa có.
+Quy ước: `[x]` đã có, `[ ]` chưa có. Tất cả mục của register đã có trong source hiện tại.
+Register trả `201` với `ProfileResponse` (id, username, email, displayName, platformRole, status, createdAt), **không** trả token:
+client phải gọi `POST /api/v1/auth/login` để lấy cặp token.
 
-### Nền tảng (đã làm)
+### Nền tảng
 
 - [x] Dependency Flyway, PostgreSQL, Validation, Security trong `pom.xml`
 - [x] `application.yaml`: datasource và `app.jwt.*` (đọc từ biến môi trường)
-- [x] SQL bảng `users`, `refresh_tokens` (xem cảnh báo bên dưới)
-- [x] `JwtProperties`, `JwtConfig`, `JwtUtils` (`generateAccessToken(userId, email)`), `ClockConfig`
-- [x] `LegacySecurityConfig`: `POST /api/v1/auth/register` là public, stateless, tắt CSRF
+- [x] SQL bảng `users`, `refresh_tokens` (`V1__create_user_tables.sql`; tên file đã đúng chuẩn Flyway)
+- [x] `JwtProperties`, `JwtConfig`, `JwtUtils`, `ClockConfig` (`pkg/jwtutils`)
+- [x] `SecurityConfig` (`pkg/security`): `POST /api/v1/auth/register` là public, stateless, tắt CSRF, có CORS; `RateLimitFilter` và `AccountStateFilter` nằm trong chuỗi filter
 - [x] `PasswordConfig` (BCrypt), đặt ở `pkg/config`
 - [x] `UserEntity` (id UUIDv7, `@SQLRestriction` xóa mềm), `PlatformRole`, `AccountStatus`
 
-### Còn phải làm cho register
+### Các việc của register
 
 | # | Việc | Vị trí | Trạng thái |
 |---|---|---|---|
-| 1 | Sửa tên file migration cho Flyway nhận ra | `db/migration` | [ ] |
-| 2 | `RefreshTokenEntity` | `user/model` | [ ] |
-| 3 | `UserRepository`, `RefreshTokenRepository` | `user/repository` | [ ] |
-| 4 | `AuthValidation`, `RegisterRequest`, `AuthResponse` | `user/dto` | [ ] |
-| 5 | `ApiException`, `GlobalExceptionHandler` | `pkg/exception` | [ ] |
-| 6 | `AuthErrors` | `user/service` | [ ] |
-| 7 | `RefreshTokenService` (sinh token, lưu SHA-256) | `user/service` | [ ] |
-| 8 | `TokenIssuer` (ghép access và refresh token) | `user/service` | [ ] |
-| 9 | `RegisterService` | `user/service` | [ ] |
-| 10 | `AuthController` (`POST /register`) | `user/controller` | [ ] |
-| 11 | Test: `JwtUtilsTest` (file đang rỗng), `RegisterServiceTest` | `src/test` | [ ] |
-| 12 | Chạy thử: Postgres, biến môi trường, gọi bằng Postman hoặc file `.http` | | [ ] |
+| 1 | Migration đúng tên Flyway | `db/migration` | [x] |
+| 2 | `RefreshTokenEntity` | `user/model` | [x] |
+| 3 | `UserRepository`, `RefreshTokenRepository` | `user/repository` | [x] |
+| 4 | `AuthValidation`, `RegisterRequest`, `ProfileResponse` | `user/dto` | [x] |
+| 5 | `ApiException`, `GlobalExceptionHandler` | `pkg/exception` | [x] |
+| 6 | `AuthErrors` | `user/service` | [x] |
+| 7 | `RegisterService` (trả `ProfileResponse`, không phát token) | `user/service` | [x] |
+| 8 | `AuthController` (`POST /register`) | `user/controller` | [x] |
+| 9 | Test: `JwtUtilsTest`, `RegisterServiceTest`, `RegisterRequestValidationTest`, `AuthControllerTest`, `AuthFlowIntegrationTest` | `src/test` | [x] |
+| 10 | `RateLimitFilter` áp cho register (5 lần/phút theo IP + username/email, 60 lần/phút theo IP) | `pkg/security` | [x] |
 
-### Cảnh báo cần xử lý trước
+`RefreshTokenService` và `TokenIssuer` vẫn tồn tại nhưng chỉ dùng cho login và refresh, không dùng cho register.
 
-Hai file migration hiện đặt tên `0001_create_user.up.sql` và `0001_create_user.down.sql`. Đó là kiểu đặt tên của golang-migrate (`flowboard`). **Flyway chỉ nhận** `V<số>__<mô tả>.sql`, ví dụ `V1__create_user_tables.sql`, và không dùng file `.down.sql`. Nếu không đổi tên, Flyway bỏ qua hai file này và **bảng `users` không được tạo**.
+### Lưu ý về migration
+
+Flyway chỉ nhận `V<số>__<mô tả>.sql` và không dùng file `.down.sql`. Hiện có V1 đến V22 trong `src/main/resources/db/migration`.
+Không sửa migration đã áp dụng.
 
 ## 2. Sequence diagram
 
-Tên trong ngoặc cho biết trạng thái: `(done)` đã có code, `(todo)` chưa viết.
+Tất cả thành phần dưới đây đã có code.
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant SEC as SecurityFilterChain (done)
-    participant Ctl as AuthController (todo)
-    participant S as RegisterService (todo)
+    participant RL as RateLimitFilter
+    participant SEC as SecurityFilterChain
+    participant Ctl as AuthController
+    participant S as RegisterService
     participant DB as PostgreSQL
-    participant PE as PasswordEncoder (done)
-    participant T as TokenIssuer (todo)
-    participant J as JwtUtils (done)
-    participant R as RefreshTokenService (todo)
+    participant PE as PasswordEncoder
 
-    C->>SEC: POST /api/v1/auth/register
+    C->>RL: POST /api/v1/auth/register
+    alt vượt giới hạn
+        RL-->>C: 429 RATE_LIMIT_EXCEEDED
+    end
+    RL->>SEC: chuyển request
     Note over SEC: permitAll, không cần token
     SEC->>Ctl: chuyển request
     Ctl->>Ctl: @Valid kiểm tra body
@@ -75,44 +80,37 @@ sequenceDiagram
     end
     S->>PE: encode(password)
     PE-->>S: BCrypt hash
-    S->>DB: INSERT users (role USER, status ACTIVE)
+    S->>DB: saveAndFlush users (role USER, status ACTIVE)
     alt hai request cùng lúc, DB từ chối vì trùng
         DB-->>S: lỗi vi phạm ràng buộc duy nhất
-        S-->>C: 409 tương ứng
+        S-->>C: 409 EMAIL_ALREADY_EXISTS hoặc USERNAME_ALREADY_EXISTS
     end
-    S->>T: issueFor(user)
-    T->>J: generateAccessToken(userId, email)
-    J-->>T: access token (JWT)
-    T->>R: issue(user)
-    R->>DB: INSERT refresh_tokens (chỉ lưu SHA-256)
-    R-->>T: refresh token gốc
-    T-->>S: cặp token
-    S-->>Ctl: AuthResponse
-    Ctl-->>C: 201 accessToken, refreshToken, tokenType, expiresIn
+    S-->>Ctl: ProfileResponse
+    Ctl-->>C: 201 id, username, email, displayName, platformRole, status, createdAt (không có token)
 ```
 
 ## 3. Activity diagram
 
-Màu xanh là phần cấu thành chính đã có code, màu vàng là chưa có.
-
 ```mermaid
 flowchart TD
-    A(["Client gửi POST /api/v1/auth/register"]):::todo
-    B["Spring Security: permitAll, stateless"]:::done
-    C{"Body hợp lệ? @Valid"}:::todo
-    E400(["400 VALIDATION_ERROR"]):::todo
-    D{"Email đã dùng? (chính xác)"}:::todo
-    E409a(["409 EMAIL_ALREADY_EXISTS"]):::todo
-    F{"Username đã dùng? (không phân biệt hoa thường)"}:::todo
-    E409b(["409 USERNAME_ALREADY_EXISTS"]):::todo
-    G["Băm mật khẩu bằng BCrypt (PasswordEncoder)"]:::done
-    H["Lưu UserEntity vào bảng users"]:::todo
-    I{"DB từ chối vì trùng? (hai request cùng lúc)"}:::todo
-    J["Tạo access token bằng JwtUtils"]:::done
-    K["Sinh refresh token ngẫu nhiên, lưu SHA-256 vào refresh_tokens"]:::todo
-    L(["201 Created: accessToken + refreshToken"]):::todo
+    A(["Client gửi POST /api/v1/auth/register"])
+    R0{"RateLimitFilter còn lượt?"}
+    E429(["429 RATE_LIMIT_EXCEEDED"])
+    B["Spring Security: permitAll, stateless"]
+    C{"Body hợp lệ? @Valid"}
+    E400(["400 VALIDATION_ERROR"])
+    D{"Email đã dùng? (chính xác)"}
+    E409a(["409 EMAIL_ALREADY_EXISTS"])
+    F{"Username đã dùng? (không phân biệt hoa thường)"}
+    E409b(["409 USERNAME_ALREADY_EXISTS"])
+    G["Băm mật khẩu bằng BCrypt (PasswordEncoder)"]
+    H["Lưu UserEntity vào bảng users (saveAndFlush)"]
+    I{"DB từ chối vì trùng? (hai request cùng lúc)"}
+    L(["201 Created: ProfileResponse, không có token"])
 
-    A --> B --> C
+    A --> R0
+    R0 -- không --> E429
+    R0 -- có --> B --> C
     C -- không --> E400
     C -- có --> D
     D -- có --> E409a
@@ -120,18 +118,9 @@ flowchart TD
     F -- có --> E409b
     F -- không --> G --> H --> I
     I -- có --> E409a
-    I -- không --> J --> K --> L
-
-    classDef done fill:#d1fae5,stroke:#059669,color:#064e3b;
-    classDef todo fill:#fef3c7,stroke:#d97706,color:#78350f;
+    I -- không --> L
 ```
 
-## 4. Thứ tự làm tiếp đề xuất
+## 4. Việc đã hoàn thành
 
-1. Đổi tên migration (#1), chạy app để Flyway tạo bảng.
-2. `RefreshTokenEntity`, hai repository (#2, #3).
-3. DTO và validation (#4), mô hình lỗi (#5, #6).
-4. `RefreshTokenService`, `TokenIssuer`, `RegisterService` (#7, #8, #9).
-5. `AuthController` (#10), chạy thử (#12), rồi viết test (#11).
-
-Khi xong một mục, đổi `[ ]` thành `[x]`, và đổi `:::todo` thành `:::done` ở các nút tương ứng.
+Luồng register đã được cài đặt đầy đủ. Bước tiếp theo của người dùng là `POST /api/v1/auth/login` (xem [auth-flow.md](auth-flow.md)).

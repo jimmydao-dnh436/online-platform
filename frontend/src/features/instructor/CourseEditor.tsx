@@ -105,6 +105,7 @@ const CourseEditor = () => {
         <h1 className="min-w-0 break-words text-3xl font-bold">{course.title}</h1>
         <StatusBadge status={course.status} />
       </div>
+      <Link to={`/instructor/courses/${course.id}/assessments`} className="mt-4 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">Manage assessments →</Link>
 
       <div
         role="tablist"

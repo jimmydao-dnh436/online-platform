@@ -5,6 +5,7 @@ const AUTH_URL = `${API_BASE_URL}/auth`;
 
 const ACCESS_TOKEN_KEY = "accessToken";
 const REFRESH_TOKEN_KEY = "refreshToken";
+const PROFILE_KEY = "offlineProfile";
 
 export interface AuthResponse {
   accessToken: string;
@@ -43,6 +44,14 @@ export const hasStoredSession = (): boolean =>
 export const clearTokens = () => {
   sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+  sessionStorage.removeItem(PROFILE_KEY);
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith("assessment-draft:")) sessionStorage.removeItem(key);
+};
+
+export const cacheProfile = (profile: ProfileResponse) => sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+export const offlineProfile = (): ProfileResponse | null => {
+  try { return JSON.parse(sessionStorage.getItem(PROFILE_KEY) ?? "null") as ProfileResponse | null; }
+  catch { return null; }
 };
 
 const storeTokens = (tokens: AuthResponse) => {

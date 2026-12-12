@@ -7,6 +7,7 @@ import RouteError from "./components/RouteError";
 import Home from "./features/Home";
 import NotFound from "./features/NotFound";
 import { accountRoutes, authRoutes } from "./features/auth/routes";
+import { assessmentRoutes } from "./features/assessment/routes";
 import { adminRoutes } from "./features/admin/routes";
 import { catalogRoutes } from "./features/catalog/routes";
 import { instructorRoutes } from "./features/instructor/routes";
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
             children: [
               ...accountRoutes,
               ...learningRoutes,
+              ...assessmentRoutes,
               ...instructorRoutes,
               { element: <RequireAdmin />, children: adminRoutes },
             ],

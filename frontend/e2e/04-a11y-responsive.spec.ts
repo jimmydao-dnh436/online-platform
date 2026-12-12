@@ -79,6 +79,8 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
       break;
     }
     await expect(page).toHaveURL(/\/learn$/);
+    // RequireAuth shows a spinner without <main> while the session loads, so wait for the real page first.
+    await expect(page.locator('main')).toBeVisible();
 
     // 2. Kiểm tra cấu trúc ngữ nghĩa HTML (landmarks <main>, <nav> và nút bấm không bị thiếu nhãn)
     const a11yAudit = await page.evaluate(() => {

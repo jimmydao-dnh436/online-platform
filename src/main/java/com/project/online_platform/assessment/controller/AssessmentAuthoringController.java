@@ -5,7 +5,9 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,7 +21,10 @@ import com.project.online_platform.assessment.dto.AssessmentSummaryResponse;
 import com.project.online_platform.assessment.dto.CreateAssessmentRequest;
 import com.project.online_platform.assessment.dto.CreateQuestionRequest;
 import com.project.online_platform.assessment.dto.PageResponse;
+import com.project.online_platform.assessment.dto.UpdateAssessmentRequest;
+import com.project.online_platform.assessment.dto.UpdateQuestionRequest;
 import com.project.online_platform.assessment.service.AssessmentAuthoringService;
+import com.project.online_platform.assessment.service.AssessmentDraftEditingService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -33,9 +38,12 @@ import jakarta.validation.Valid;
 public class AssessmentAuthoringController {
 
     private final AssessmentAuthoringService authoringService;
+    private final AssessmentDraftEditingService editingService;
 
-    public AssessmentAuthoringController(AssessmentAuthoringService authoringService) {
+    public AssessmentAuthoringController(AssessmentAuthoringService authoringService,
+                                         AssessmentDraftEditingService editingService) {
         this.authoringService = authoringService;
+        this.editingService = editingService;
     }
 
     @GetMapping("/courses/{courseId}/assessments")
@@ -73,5 +81,37 @@ public class AssessmentAuthoringController {
     public AssessmentResponse publishAssessment(@PathVariable UUID assessmentId,
                                                 @AuthenticationPrincipal Jwt jwt) {
         return authoringService.publishAssessment(assessmentId, UUID.fromString(jwt.getSubject()));
+    }
+
+    @GetMapping("/assessments/{assessmentId}/authoring")
+    @Operation(summary = "Author's view: the assessment with every question, its correct answer and explanation")
+    public AssessmentResponse authoringView(@PathVariable UUID assessmentId, @AuthenticationPrincipal Jwt jwt) {
+        return editingService.authoringView(assessmentId, UUID.fromString(jwt.getSubject()));
+    }
+
+    @PatchMapping("/assessments/{assessmentId}")
+    @Operation(summary = "Edit title, description, time limit or max attempts of a DRAFT assessment")
+    public AssessmentResponse updateAssessment(@PathVariable UUID assessmentId,
+                                               @AuthenticationPrincipal Jwt jwt,
+                                               @Valid @RequestBody UpdateAssessmentRequest request) {
+        return editingService.updateAssessment(assessmentId, UUID.fromString(jwt.getSubject()), request);
+    }
+
+    @PatchMapping("/assessments/{assessmentId}/questions/{questionId}")
+    @Operation(summary = "Edit a question of a DRAFT assessment")
+    public AssessmentResponse updateQuestion(@PathVariable UUID assessmentId,
+                                             @PathVariable UUID questionId,
+                                             @AuthenticationPrincipal Jwt jwt,
+                                             @Valid @RequestBody UpdateQuestionRequest request) {
+        return editingService.updateQuestion(assessmentId, questionId, UUID.fromString(jwt.getSubject()), request);
+    }
+
+    @DeleteMapping("/assessments/{assessmentId}/questions/{questionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete a question of a DRAFT assessment")
+    public void deleteQuestion(@PathVariable UUID assessmentId,
+                               @PathVariable UUID questionId,
+                               @AuthenticationPrincipal Jwt jwt) {
+        editingService.deleteQuestion(assessmentId, questionId, UUID.fromString(jwt.getSubject()));
     }
 }

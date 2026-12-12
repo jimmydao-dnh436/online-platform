@@ -46,7 +46,12 @@ public enum Permission {
      * {@link AccessPolicy} grants it per assistant when {@link CourseRoles#canGrade()} is {@code true}.
      */
     ASSESSMENT_GRADE("assessment:grade", RbacScope.COURSE),
-    ASSESSMENT_TAKE("assessment:take", RbacScope.COURSE);
+    ASSESSMENT_TAKE("assessment:take", RbacScope.COURSE),
+    /**
+     * Remove other users' comments in a lesson discussion of the course. Held by COURSE_ADMIN and INSTRUCTOR (V21), so a
+     * teaching assistant moderates without inheriting {@link #COURSE_UPDATE}. Removing one's own comment needs no permission.
+     */
+    DISCUSSION_MODERATE("discussion:moderate", RbacScope.COURSE);
 
     private static final Map<String, Permission> BY_CODE = Arrays.stream(values())
             .collect(Collectors.toUnmodifiableMap(Permission::code, Function.identity()));

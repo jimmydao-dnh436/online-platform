@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.project.online_platform.course.CourseApi;
+import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.learning.entity.EnrolmentEntity;
 import com.project.online_platform.learning.entity.LessonProgressEntity;
 import com.project.online_platform.learning.entity.LessonProgressStatus;
@@ -44,13 +45,33 @@ class LearningContextLoader {
      * change instead of a code change. The order matters: a user who is not enrolled still gets NOT_ENROLLED.
      */
     LearningContext loadForLearner(UUID userId, UUID courseId) {
+        return load(requireStudyEnrolment(userId, courseId));
+    }
+
+    /**
+     * Like {@link #loadForLearner} and additionally requires the course to be PUBLISHED. Used by every call that reads
+     * lesson content or writes progress: a course an administrator hid (or that went back to DRAFT) must stop serving
+     * its material to learners who enrolled earlier. The read-only screens (outline, progress, resume, my courses) keep
+     * using {@link #loadForLearner} so the learner can still see why the course is unavailable. The check comes after
+     * the enrolment check, so a user who is not enrolled never learns the course state.
+     */
+    LearningContext loadForStudy(UUID userId, UUID courseId) {
+        EnrolmentEntity enrolment = requireStudyEnrolment(userId, courseId);
+        boolean published = courseApi.findCourse(courseId).map(CourseRef::isPublished).orElse(false);
+        if (!published) {
+            throw LearningErrors.courseNotAvailable();
+        }
+        return load(enrolment);
+    }
+
+    private EnrolmentEntity requireStudyEnrolment(UUID userId, UUID courseId) {
         EnrolmentEntity enrolment = enrolments.findByUserIdAndCourseId(userId, courseId)
                 .filter(EnrolmentEntity::grantsAccess)
                 .orElseThrow(LearningErrors::notEnrolled);
         if (!policy.allows(Set.of(RoleCode.STUDENT), Permission.LEARNING_STUDY)) {
             throw LearningErrors.studyForbidden();
         }
-        return load(enrolment);
+        return enrolment;
     }
 
     LearningContext load(EnrolmentEntity enrolment) {

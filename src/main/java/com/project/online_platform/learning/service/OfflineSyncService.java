@@ -43,7 +43,10 @@ import com.project.online_platform.shared.error.ApiException;
  * <li>each operation runs in its own transaction, so one rejected operation does not fail the others;</li>
  * <li>an operation with an invalid field is REJECTED with VALIDATION_ERROR and not stored, so it is checked again
  * when it is sent again (it can never be an exact replay);</li>
- * <li>CONCURRENT_UPDATE is not stored either: the device may retry it.</li>
+ * <li>CONCURRENT_UPDATE is not stored either: the device may retry it;</li>
+ * <li>COURSE_NOT_AVAILABLE (the course is hidden or back to DRAFT) is REJECTED and not stored either: the block is
+ * temporary, and a receipt would turn the resend after the course is restored into a DUPLICATE of the rejection, so
+ * the learner's offline work would never be applied.</li>
  * </ul>
  * Not {@code @Transactional}: {@link SyncOperationExecutor} opens one transaction per operation in which the progress
  * change and its receipt are written together, so the server stopping (or the receipt failing) between the two leaves
@@ -58,6 +61,7 @@ public class OfflineSyncService {
     static final String VALIDATION_ERROR = "VALIDATION_ERROR";
     static final String CONCURRENT_UPDATE = "CONCURRENT_UPDATE";
     static final String OPERATION_ID_REUSED = "OPERATION_ID_REUSED";
+    static final String COURSE_NOT_AVAILABLE = "COURSE_NOT_AVAILABLE";
 
     private final StudyService study;
     private final SyncOperationRepository syncOperations;
@@ -73,10 +77,11 @@ public class OfflineSyncService {
     /** What this request already decided for an operation id: enough to answer a repeat of the id. */
     private record Seen(String digest, Status status, String code, boolean recorded) {
 
-        /** {@code recorded} is false for the retryable CONCURRENT_UPDATE, which has no receipt. */
+        /** {@code recorded} is false for the retryable codes CONCURRENT_UPDATE and COURSE_NOT_AVAILABLE: no receipt. */
         static Seen of(String digest, Result result) {
             Status original = result.status() == Status.DUPLICATE ? result.previousStatus() : result.status();
-            return new Seen(digest, original, result.code(), !CONCURRENT_UPDATE.equals(result.code()));
+            boolean retryable = CONCURRENT_UPDATE.equals(result.code()) || COURSE_NOT_AVAILABLE.equals(result.code());
+            return new Seen(digest, original, result.code(), !retryable);
         }
     }
 
@@ -141,6 +146,10 @@ public class OfflineSyncService {
             touchedCourses.add(op.courseId()); // APPLIED or IGNORED: the course's progress is part of the answer
             return result;
         } catch (ApiException ex) {
+            if (COURSE_NOT_AVAILABLE.equals(ex.getCode())) {
+                // Temporary block: answer it but keep no receipt, so the same operation is tried again later.
+                return new Result(op.operationId(), Status.REJECTED, COURSE_NOT_AVAILABLE);
+            }
             // The executor's transaction rolled back, so nothing of this operation was written. The rejection itself
             // is stored afterwards, in its own transaction, so that a resend answers the same code.
             return reject(userId, op, type, digest, ex.getCode());

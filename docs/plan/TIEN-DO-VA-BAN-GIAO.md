@@ -1,5 +1,7 @@
 # Tiến độ hiện tại & Hướng dẫn Bàn giao làm tiếp (Nhánh `feat/fix-backend`)
 
+> **Historical planning snapshot (10 December 2026).** The status labels and test counts below were not refreshed for the 12 December working tree. The current-source status and verification are in [the final report draft](../final/FINAL_REPORT.md) and [test report](../qa/TEST_REPORT.md); `ModularityTests` now passes in the no-DB test run. Do not use the below “CHƯA BẮT ĐẦU” entries as current delivery status.
+
 - **Cập nhật:** 10/12/2026
 - **Nhánh làm việc:** `feat/fix-backend` (tất cả code đã làm đều đã được gom thẳng vào thư mục repo `online-platform/` này — teammate chỉ cần `git pull` nhánh `feat/fix-backend` về là làm tiếp trực tiếp trên repo, không cần bất kỳ công cụ hay thư mục phụ nào bên ngoài).
 - **Tài liệu đặc tả kỹ thuật đi kèm (chỉ 2 file duy nhất trong `docs/plan/`):**

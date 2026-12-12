@@ -1,5 +1,6 @@
 import type { SyntheticEvent } from "react";
 import { safeHttpUrl } from "../../lib/safeUrl";
+import EndOfContentSentinel from "./EndOfContentSentinel";
 
 // File extensions a <video> element can play natively. Other URLs (YouTube pages, LMS links) are
 // offered as a link instead of being embedded, so no third-party page is framed.
@@ -27,17 +28,21 @@ interface LessonMaterialProps {
   contentUrl: string | null | undefined;
   text: string | null | undefined;
   video: VideoHandlers;
+  /** Called once when the end of the text body is reached (not used for video). */
+  onReadToEnd?: () => void;
 }
 
 const LINK_CLASS = "text-blue-700 underline break-all";
 
-const LessonMaterial = ({ type, title, contentUrl, text, video }: LessonMaterialProps) => {
-  const url = safeHttpUrl(contentUrl);
+// The link label says what the learner is about to open.
+const LINK_LABELS: Record<string, string> = {
+  VIDEO: "Open video",
+  DOCUMENT: "Open document",
+  SLIDES: "Open document",
+};
 
-  if (type === "TEXT" && text) {
-    // Plain text node: React escapes it, so instructor-authored content can never inject markup.
-    return <div className="whitespace-pre-wrap break-words text-gray-900">{text}</div>;
-  }
+const LessonMaterial = ({ type, title, contentUrl, text, video, onReadToEnd }: LessonMaterialProps) => {
+  const url = safeHttpUrl(contentUrl);
 
   if (url && type === "VIDEO" && isVideoFile(url)) {
     const time = (event: SyntheticEvent<HTMLVideoElement>) => Math.floor(event.currentTarget.currentTime);
@@ -62,20 +67,30 @@ const LessonMaterial = ({ type, title, contentUrl, text, video }: LessonMaterial
     );
   }
 
-  if (url) {
+  if (!url && !text) {
     return (
-      <p className="text-gray-900">
-        <a href={url} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
-          Open the lesson material (new tab)
-        </a>
+      <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-gray-700">
+        The instructor has not added material to this lesson yet.
       </p>
     );
   }
 
   return (
-    <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-gray-700">
-      The material for this lesson is not available in the player yet.
-    </p>
+    <div className="flex flex-col gap-4">
+      {url && (
+        <p className="text-gray-900">
+          <a href={url} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+            {LINK_LABELS[type] ?? "Open link"}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </p>
+      )}
+      {text && (
+        // Plain text node: React escapes it, so instructor-authored content can never inject markup.
+        <div className="whitespace-pre-wrap break-words text-gray-900">{text}</div>
+      )}
+      {text && onReadToEnd && <EndOfContentSentinel onReached={onReadToEnd} />}
+    </div>
   );
 };
 

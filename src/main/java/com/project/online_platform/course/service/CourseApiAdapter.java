@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.course.dto.request.CourseFilter;
@@ -33,6 +35,7 @@ import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.shared.security.rbac.AccessPolicy;
 import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.Permission;
+import com.project.online_platform.user.UserApi;
 
 /** Implements the public Course contract used by the Learning and Administration modules. */
 @Service
@@ -43,22 +46,26 @@ public class CourseApiAdapter implements CourseApi {
     private final CourseTeamMemberRepository teamMembers;
 
     private final AccessPolicy policy;
+    /** Public contract of the User module: owner display names are fetched in one batch, never per course. */
+    private final UserApi users;
     /** The owner's publish rule, reused so an administrator restore cannot publish what the owner could not. */
     private final CoursePublishPolicy publishPolicy;
 
     public CourseApiAdapter(CourseRepository courses, LessonRepository lessons,
-            CourseTeamMemberRepository teamMembers, AccessPolicy policy, CoursePublishPolicy publishPolicy) {
+            CourseTeamMemberRepository teamMembers, AccessPolicy policy, CoursePublishPolicy publishPolicy,
+            UserApi users) {
         this.courses = courses;
         this.lessons = lessons;
         this.teamMembers = teamMembers;
         this.policy = policy;
         this.publishPolicy = publishPolicy;
+        this.users = users;
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<CourseRef> findCourse(UUID courseId) {
-        return courses.findById(courseId).map(this::toRef);
+        return courses.findById(courseId).map(course -> toRefs(List.of(course)).get(0));
     }
 
     @Override
@@ -67,8 +74,8 @@ public class CourseApiAdapter implements CourseApi {
         if (courseIds == null || courseIds.isEmpty()) {
             return Map.of();
         }
-        return courses.findAllById(courseIds).stream()
-                .collect(Collectors.toMap(Course::getId, this::toRef));
+        return toRefs(courses.findAllById(courseIds)).stream()
+                .collect(Collectors.toMap(CourseRef::id, ref -> ref));
     }
 
     @Override
@@ -85,6 +92,22 @@ public class CourseApiAdapter implements CourseApi {
         }
         return lessons.findAllById(lessonIds).stream()
                 .collect(Collectors.toMap(Lesson::getId, this::toLessonRef));
+    }
+
+    /**
+     * One lesson by key. The course id is compared with the lesson's own course so a lesson id paired with the wrong
+     * course reads as absent, exactly as if it did not exist.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<LessonMaterial> findLessonMaterial(UUID courseId, UUID lessonId) {
+        if (courseId == null || lessonId == null) {
+            return Optional.empty();
+        }
+        return lessons.findById(lessonId)
+                .filter(lesson -> courseId.equals(lesson.getSection().getCourse().getId()))
+                .map(lesson -> new LessonMaterial(lesson.getId(), courseId, lesson.getContentUrl(),
+                        lesson.getContent()));
     }
 
     /**
@@ -138,8 +161,10 @@ public class CourseApiAdapter implements CourseApi {
         // page request, so a course could appear on two pages or on none. Id breaks ties between equal update times.
         Pageable stable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.desc("id")));
-        return courses.findAll(CourseSpecification.byFilter(new CourseFilter(query, null, null), status),
-                stable).map(this::toRef);
+        Page<Course> page = courses.findAll(CourseSpecification.byFilter(new CourseFilter(query, null, null), status),
+                stable);
+        List<CourseRef> refs = toRefs(page.getContent());
+        return new PageImpl<>(refs, stable, page.getTotalElements());
     }
 
     /**
@@ -170,7 +195,7 @@ public class CourseApiAdapter implements CourseApi {
         CourseStatus current = course.getStatus();
         if (current == target) {
             // Idempotent repeat: nothing is written, so the caller must not audit or announce anything.
-            return new VisibilityChange(toRef(course), false);
+            return new VisibilityChange(toRefs(List.of(course)).get(0), false);
         }
 
         if (target == CourseStatus.HIDDEN) {
@@ -187,7 +212,7 @@ public class CourseApiAdapter implements CourseApi {
             if (!course.isHiddenByAdmin()) {
                 throw CourseErrors.notHiddenByAdmin();
             }
-            // The same rule as the owner's publish: content may have been emptied while the course was hidden.
+            // The same rule as the owner's publish, applied as a guard: a restored course must still be publishable.
             if (!publishPolicy.isPublishable(courseId)) {
                 throw CourseErrors.notReadyToPublish();
             }
@@ -201,7 +226,7 @@ public class CourseApiAdapter implements CourseApi {
             throw CourseErrors.invalidVisibility(current.name(), target.name());
         }
 
-        return new VisibilityChange(toRef(flushVersioned(course)), true);
+        return new VisibilityChange(toRefs(List.of(flushVersioned(course))).get(0), true);
     }
 
     /**
@@ -227,9 +252,18 @@ public class CourseApiAdapter implements CourseApi {
         }
     }
 
-    private CourseRef toRef(Course course) {
-        return new CourseRef(course.getId(), course.getTitle(), course.getStatus().name(),
-                course.getInstructorId(), null, course.getThumbnailUrl());
+    /**
+     * Maps courses to the public view and fills {@code ownerName} with one batched lookup for all owners of the
+     * list. A missing name (deleted owner) stays null: the id is the contract, the name is a convenience.
+     */
+    private List<CourseRef> toRefs(Collection<Course> list) {
+        if (list.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> names = users.displayNames(list.stream().map(Course::getInstructorId).distinct().toList());
+        return list.stream().map(course -> new CourseRef(course.getId(), course.getTitle(),
+                course.getStatus().name(), course.getInstructorId(), names.get(course.getInstructorId()),
+                course.getThumbnailUrl())).toList();
     }
 
     private LessonRef toLessonRef(Lesson lesson) {

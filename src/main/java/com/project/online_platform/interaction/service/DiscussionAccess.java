@@ -11,6 +11,8 @@ import com.project.online_platform.course.CourseRef;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.interaction.exception.InteractionErrors;
 import com.project.online_platform.learning.LearningApi;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.Permission;
 
 /** Checks who may read, write or moderate a lesson discussion (BR-INT-01). */
 @Component
@@ -18,10 +20,12 @@ public class DiscussionAccess {
 
     private final CourseApi courseApi;
     private final LearningApi learningApi;
+    private final AccessPolicy policy;
 
-    public DiscussionAccess(CourseApi courseApi, LearningApi learningApi) {
+    public DiscussionAccess(CourseApi courseApi, LearningApi learningApi, AccessPolicy policy) {
         this.courseApi = courseApi;
         this.learningApi = learningApi;
+        this.policy = policy;
     }
 
     //* Lấy LessonRef từ Module COURSE */
@@ -54,11 +58,14 @@ public class DiscussionAccess {
         }
     }
 
-    /** Kiểm tra người dùng là admin hoặc chủ của khóa học (instructor)
-     * mới có quyền moderate
+    /**
+     * A platform administrator, or a user whose course roles hold {@code discussion:moderate}: the owner
+     * (COURSE_ADMIN) and the teaching assistants (INSTRUCTOR). The permission is asked instead of
+     * {@code canManageCourse} because that one is owner-only (it is backed by {@code course:update}, which also
+     * controls announcements and deadlines), and assistants must remove comments without gaining those powers.
      */
     public boolean isModerator(UUID userId, boolean admin, UUID courseId) {
-        return admin || courseApi.canManageCourse(courseId, userId);
+        return admin || policy.allows(courseApi.courseRolesOf(courseId, userId), Permission.DISCUSSION_MODERATE);
     }
 
     /** Kiểm tra người dùng có phải là chủ khóa học */

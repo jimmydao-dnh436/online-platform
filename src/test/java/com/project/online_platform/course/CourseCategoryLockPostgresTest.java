@@ -63,7 +63,7 @@ class CourseCategoryLockPostgresTest extends CoursePostgresTestBase {
             // The visibility change holds the category row (FOR UPDATE) and is not committed yet. The create reaches
             // its FOR SHARE read, waits, and after the commit reads the new PRIVATE status.
             holdLockUntilCompetitorWaits(() -> {
-                categoryService.changeCategoryVisibility(category, CategoryStatus.PRIVATE);
+                categoryService.changeCategoryVisibility(owner, category, CategoryStatus.PRIVATE);
                 create.set(pool.submit(() -> courseService.createCourse(owner, request("Late create", category))));
             }, "for share");
 
@@ -90,7 +90,7 @@ class CourseCategoryLockPostgresTest extends CoursePostgresTestBase {
             // emits SELECT ... FOR NO KEY UPDATE on PostgreSQL for LockModeType.PESSIMISTIC_WRITE.
             holdLockUntilCompetitorWaits(() -> {
                 courseService.createCourse(owner, request("In flight", category));
-                change.set(pool.submit(() -> categoryService.changeCategoryVisibility(category, CategoryStatus.PRIVATE)));
+                change.set(pool.submit(() -> categoryService.changeCategoryVisibility(owner, category, CategoryStatus.PRIVATE)));
             }, "for no key update");
 
             change.get().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -117,7 +117,7 @@ class CourseCategoryLockPostgresTest extends CoursePostgresTestBase {
         AtomicReference<Future<?>> move = new AtomicReference<>();
         try {
             holdLockUntilCompetitorWaits(() -> {
-                categoryService.changeCategoryVisibility(target, CategoryStatus.PRIVATE);
+                categoryService.changeCategoryVisibility(owner, target, CategoryStatus.PRIVATE);
                 move.set(pool.submit(() -> courseService.updateCourse(owner, course,
                         new UpdateCourseRequest(null, null, null, null, null, null, target, 0L))));
             }, "for share");
@@ -144,7 +144,7 @@ class CourseCategoryLockPostgresTest extends CoursePostgresTestBase {
             String title = "Racer " + i + " " + UUID.randomUUID();
             tasks.add(() -> courseService.createCourse(owner, request(title, category)));
         }
-        tasks.add(() -> categoryService.changeCategoryVisibility(category, CategoryStatus.PRIVATE));
+        tasks.add(() -> categoryService.changeCategoryVisibility(owner, category, CategoryStatus.PRIVATE));
 
         List<ConcurrentRunner.Outcome<Object>> outcomes = ConcurrentRunner.run(tasks, TIMEOUT);
 
@@ -169,7 +169,7 @@ class CourseCategoryLockPostgresTest extends CoursePostgresTestBase {
         UUID oldHome = seedCategory(owner, "PUBLIC");
         UUID otherPrivate = seedCategory(owner, "PRIVATE");
         UUID course = seedCourse(owner, oldHome, "Keeper " + UUID.randomUUID(), "keeper-" + UUID.randomUUID(), "DRAFT");
-        categoryService.changeCategoryVisibility(oldHome, CategoryStatus.PRIVATE);
+        categoryService.changeCategoryVisibility(owner, oldHome, CategoryStatus.PRIVATE);
 
         // The editor sends back the category id it loaded; the category has since become PRIVATE.
         CourseResponse renamed = courseService.updateCourse(owner, course,

@@ -60,6 +60,21 @@ public class AssessmentAttemptEntity {
     @Column(name = "submitted_at")
     private Instant submittedAt;
 
+    /**
+     * Read-only on purpose: the draft columns are written only by the native statements of the repository (one
+     * conditional UPDATE per autosave). If Hibernate wrote them too, a submit holding an older copy of this entity
+     * would overwrite a newer draft with its stale values.
+     */
+    @Column(name = "draft_revision", nullable = false, insertable = false, updatable = false)
+    private int draftRevision;
+
+    @Column(name = "draft_saved_at", insertable = false, updatable = false)
+    private Instant draftSavedAt;
+
+    /** True when the expiry job submitted this attempt after its deadline. */
+    @Column(name = "auto_submitted", nullable = false)
+    private boolean autoSubmitted = false;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.shared.error.ApiException;
@@ -78,6 +79,16 @@ class DemoCourseApi implements CourseApi {
     public Map<UUID, LessonRef> findLessons(Collection<UUID> lessonIds) {
         return lessonIds.stream().filter(lessons::containsKey)
                 .collect(Collectors.toMap(Function.identity(), lessons::get, (a, b) -> a, LinkedHashMap::new));
+    }
+
+    /** The demo lessons carry no material; the player shows its "no material yet" message for them. */
+    @Override
+    public Optional<LessonMaterial> findLessonMaterial(UUID courseId, UUID lessonId) {
+        LessonRef lesson = lessons.get(lessonId);
+        if (lesson == null || !lesson.courseId().equals(courseId)) {
+            return Optional.empty();
+        }
+        return Optional.of(new LessonMaterial(lessonId, courseId, null, null));
     }
 
     @Override

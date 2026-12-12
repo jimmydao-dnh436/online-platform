@@ -615,4 +615,23 @@ class OfflineSyncServiceTest {
                 () -> sync.sync(s.learner, List.of(position(id, s.l1Video, 100, null, NOW.minusSeconds(10)))));
         assertFalse(s.syncRows.containsKey(keyOf(s.learner, id)));
     }
+
+    @Test
+    void anOperationOfAHiddenCourseIsRejectedWithoutAReceiptAndAppliedAfterTheRestore() {
+        UUID id = UUID.randomUUID();
+        SyncOperation op = position(id, s.l1Video, 100, null, NOW.minusSeconds(10));
+        org.mockito.Mockito.doReturn(java.util.Optional.of(new com.project.online_platform.course.CourseRef(s.course,
+                "Java Spring Boot", "HIDDEN", s.owner, "Owner", null))).when(s.courseApi).findCourse(any());
+
+        Result hidden = only(s.learner, op);
+
+        assertEquals(Status.REJECTED, hidden.status());
+        assertEquals("COURSE_NOT_AVAILABLE", hidden.code());
+        assertFalse(s.syncRows.containsKey(keyOf(s.learner, id))); // no receipt: the resend must not be a DUPLICATE
+
+        org.mockito.Mockito.doReturn(java.util.Optional.of(new com.project.online_platform.course.CourseRef(s.course,
+                "Java Spring Boot", "PUBLISHED", s.owner, "Owner", null))).when(s.courseApi).findCourse(any());
+
+        assertEquals(Status.APPLIED, only(s.learner, op).status());
+    }
 }

@@ -1,8 +1,10 @@
 # Data Model — Administration Module
 
-Module: `admin` · Tables: `audit_entries`, `audit_entry_details` · Version 2026-10-31
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22 (`audit_entries` and `audit_entry_details` are created in V4; V19 widens the `action` and `target_type` CHECK constraints). The ERD image is an earlier snapshot: it predates V19 and the foreign keys of V4 described below.
 
-Used by [administration-use-cases.md](../use-cases/administration-use-cases.md) and [admin-api.md](../api/admin-api.md). Tested on PostgreSQL 16.
+Module: `admin` · Tables: `audit_entries`, `audit_entry_details` · Version 2026-10-31 (schema updated to V22)
+
+Used by [administration-use-cases.md](../use-cases/administration-use-cases.md) and [API_REFERENCE.md](../api/API_REFERENCE.md). Tested on PostgreSQL 16.
 
 The Administration module stores only the audit log. Accounts, courses, reports and enrolments are stored by the Account, Course, Interaction and Learning modules and are reached through their interfaces (admin-api.md, section 6).
 
@@ -46,39 +48,44 @@ Mapping follows Elmasri & Navathe, 9.1.
 
 Notes:
 
-- `actor_id` and `target_id` point to rows of other modules. They are referenced by id only, without a FOREIGN KEY (CON-10).
+- `target_id` points to a row of another module (account, course, report or category) and has no FOREIGN KEY. `actor_id` has a real FOREIGN KEY to `users (id)` in V4 (no `ON DELETE` action, so it is `NO ACTION`); this is a cross-module foreign key that differs from the project rule (CON-10) and from the earlier version of this document.
 - Every id is a UUID, like in the other modules.
-- `CHECK` constraints list the six actions and the three target types of admin-api.md, section 5.
-- The application only inserts and reads these tables. It never updates or deletes an entry (BR-ADM-01, NFR-ADM-01); entries are kept at least one year.
+- `CHECK` constraints list the eight actions and the four target types (V19; V4 had six and three). The category actions are `CATEGORY_CREATED` and `CATEGORY_VISIBILITY_CHANGED`, the new target type is `CATEGORY`.
+- The application only inserts and reads these tables. It never updates or deletes an entry (BR-ADM-01, NFR-ADM-01); entries are kept at least one year. No migration or code purges them. Rows are written by `AuditLogService` (`@Transactional`) in the transaction of the moderation change.
+- Neither table has a `version` or other locking column.
 - The indexes follow the reads of endpoint 9: newest first, optionally one action or one target.
 
 ## 3. Tables
 
 ### audit_entries
 
-One row per change made by an Administrator in UC-ADM-01 to UC-ADM-03, written in the same transaction as the change. `reason` holds the reason or the note typed by the Administrator, or NULL.
+One row per change made by an Administrator in UC-ADM-01 to UC-ADM-03 and per category action (create, switch visibility; V19), written in the same transaction as the change. `reason` holds the reason or the note typed by the Administrator, or NULL.
 
 ### audit_entry_details
 
-Zero or more rows per entry. Keys used: `before` and `after` (status values) for accounts and courses, `commentId` for reports. Never a password, a token or file contents (BR-ADM-01).
+Zero or more rows per entry. Keys used: `before` and `after` (status values) for accounts and courses, `commentId` for reports; the keys used for category actions are not verified (Unverified). Never a password, a token or file contents (BR-ADM-01).
 
 ## 4. Database schema
 
 ```sql
 -- Administration module (UC-ADM-01..05): the audit log.
 -- Mapped from the ERD (Elmasri & Navathe, 9.1). Each column says which ERD element it comes from.
--- Users, courses and reports belong to other modules: referenced by id only, no FOREIGN KEY (CON-10).
+-- Current state after Flyway V1..V22 (V4 created the tables, V19 replaced the two CHECK constraints).
+-- actor_id has a real FOREIGN KEY to users (V4); target_id has none (several target types).
 
 -- Entity AUDIT_ENTRY and the 1:N relationship PERFORMS (foreign key on the N side)
 CREATE TABLE audit_entries (
     id          UUID         PRIMARY KEY,                     -- AUDIT_ENTRY.Id
-    actor_id    UUID         NOT NULL,                        -- PERFORMS (total participation -> NOT NULL)
+    actor_id    UUID         NOT NULL REFERENCES users (id),  -- PERFORMS (total participation -> NOT NULL)
     action      VARCHAR(32)  NOT NULL
+                CONSTRAINT audit_entries_action_check
                 CHECK (action IN ('ACCOUNT_LOCKED', 'ACCOUNT_UNLOCKED',
                                   'COURSE_HIDDEN', 'COURSE_RESTORED',
-                                  'REPORT_RESOLVED', 'REPORT_DISMISSED')),  -- AUDIT_ENTRY.Action
+                                  'REPORT_RESOLVED', 'REPORT_DISMISSED',
+                                  'CATEGORY_CREATED', 'CATEGORY_VISIBILITY_CHANGED')),  -- AUDIT_ENTRY.Action
     target_type VARCHAR(16)  NOT NULL
-                CHECK (target_type IN ('ACCOUNT', 'COURSE', 'REPORT')),     -- AUDIT_ENTRY.TargetType
+                CONSTRAINT audit_entries_target_type_check
+                CHECK (target_type IN ('ACCOUNT', 'COURSE', 'REPORT', 'CATEGORY')),     -- AUDIT_ENTRY.TargetType
     target_id   UUID         NOT NULL,                        -- AUDIT_ENTRY.TargetId (other module: no FK)
     reason      VARCHAR(500),                                 -- AUDIT_ENTRY.Reason
     occurred_at TIMESTAMPTZ  NOT NULL                         -- AUDIT_ENTRY.OccurredAt (UTC)

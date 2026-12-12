@@ -92,6 +92,124 @@ class RateLimitFilterTest {
         assertThat(filter.trackedBucketCount()).isEqualTo(1);
     }
 
+    private MockHttpServletResponse sendJson(String path, String clientIp, String json, MockFilterChain chain)
+            throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setRemoteAddr(clientIp);
+        request.setContentType("application/json");
+        request.setContent(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
+    private MockHttpServletResponse login(String clientIp, String identifier) throws Exception {
+        return sendJson(LOGIN, clientIp, "{\"identifier\":\"" + identifier + "\",\"password\":\"pw\"}",
+                new MockFilterChain());
+    }
+
+    @Test
+    void classmatesBehindOneAddressEachKeepTheirOwnFiveAttempts() throws Exception {
+        // 12 students x 5 attempts stays under the per-address ceiling of 60.
+        for (int student = 0; student < 12; student++) {
+            for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+                assertThat(login("10.1.0.1", "student" + student).getStatus())
+                        .as("student %d attempt %d", student, attempt).isEqualTo(200);
+            }
+        }
+    }
+
+    @Test
+    void oneIdentityIsStillRefusedOnTheSixthAttemptFromTheSameAddress() throws Exception {
+        for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+            login("10.1.0.2", "victim");
+        }
+
+        MockHttpServletResponse refused = login("10.1.0.2", "victim");
+
+        assertThat(refused.getStatus()).isEqualTo(429);
+        assertThat(refused.getContentAsString()).contains("RATE_LIMIT_EXCEEDED");
+        // Another account at the same address, and the same account from another address, are not affected.
+        assertThat(login("10.1.0.2", "someone-else").getStatus()).isEqualTo(200);
+        assertThat(login("10.1.0.3", "victim").getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void caseAndSurroundingSpacesDoNotCreateANewBucket() throws Exception {
+        for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+            login("10.1.0.4", attempt % 2 == 0 ? "Ada@Example.com" : "  ada@example.COM ");
+        }
+
+        assertThat(login("10.1.0.4", "ada@example.com").getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void rotatingIdentitiesFromOneAddressStopsAtTheAddressCeiling() throws Exception {
+        for (int identity = 0; identity < RateLimitFilter.IP_CEILING; identity++) {
+            assertThat(login("10.1.0.5", "bot" + identity).getStatus()).isEqualTo(200);
+        }
+
+        assertThat(login("10.1.0.5", "bot-one-more").getStatus()).isEqualTo(429);
+        assertThat(login("10.1.0.6", "bot-one-more").getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void registerAndForgotPasswordUseTheEmailAsIdentity() throws Exception {
+        for (String path : new String[] { "/api/v1/auth/register", "/api/v1/auth/forgot-password" }) {
+            for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+                sendJson(path, "10.1.0.7", "{\"email\":\"a@example.com\",\"username\":\"u" + attempt + "\"}",
+                        new MockFilterChain());
+            }
+
+            assertThat(sendJson(path, "10.1.0.7", "{\"email\":\"a@example.com\"}", new MockFilterChain())
+                    .getStatus()).as(path).isEqualTo(429);
+            assertThat(sendJson(path, "10.1.0.7", "{\"email\":\"b@example.com\"}", new MockFilterChain())
+                    .getStatus()).as(path).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void aBodyWithoutIdentityFallsBackToFiveAttemptsPerAddress() throws Exception {
+        for (String body : new String[] { "{not json", "{}", "[1,2]", "{\"identifier\":42}" }) {
+            String ip = "10.2." + Math.abs(body.hashCode() % 200) + ".1";
+            for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+                sendJson(LOGIN, ip, body, new MockFilterChain());
+            }
+
+            assertThat(sendJson(LOGIN, ip, body, new MockFilterChain()).getStatus()).as(body).isEqualTo(429);
+        }
+    }
+
+    @Test
+    void theControllerCanStillReadTheBodyAfterTheFilterLookedAtIt() throws Exception {
+        String json = "{\"identifier\":\"ada\",\"password\":\"pw\"}";
+        AtomicReference<String> seen = new AtomicReference<>();
+        MockFilterChain chain = new MockFilterChain(new jakarta.servlet.http.HttpServlet() {
+            @Override
+            protected void doPost(jakarta.servlet.http.HttpServletRequest req, jakarta.servlet.http.HttpServletResponse res)
+                    throws IOException {
+                seen.set(new String(req.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+        });
+
+        sendJson(LOGIN, "10.1.0.8", json, chain);
+
+        assertThat(seen.get()).isEqualTo(json);
+    }
+
+    @Test
+    void evictsIdleIpBucketsAndIdentityBucketsTogether() throws Exception {
+        login("10.1.1.1", "one");
+        login("10.1.1.2", "two");
+        assertThat(filter.trackedIpCount()).isEqualTo(2);
+
+        clock.advance(RateLimitFilter.IDLE_TTL.plusSeconds(5));
+        login("10.1.1.3", "three");
+
+        assertThat(filter.trackedIpCount()).isEqualTo(1);
+        assertThat(filter.trackedBucketCount()).isEqualTo(1);
+    }
+
     private static final class MutableClock extends Clock {
         private final AtomicReference<Instant> current;
 

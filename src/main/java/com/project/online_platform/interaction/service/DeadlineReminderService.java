@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -15,12 +17,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.project.online_platform.interaction.dto.request.CreateDeadlineReminderRequest;
+import com.project.online_platform.interaction.dto.request.UpdateDeadlineReminderRequest;
 import com.project.online_platform.interaction.dto.response.DeadlineReminderResponse;
 import com.project.online_platform.interaction.entity.DeadlineReminderEntity;
 import com.project.online_platform.interaction.exception.InteractionErrors;
 import com.project.online_platform.interaction.repository.DeadlineReminderClaims;
 import com.project.online_platform.interaction.repository.DeadlineReminderClaims.ClaimedReminder;
 import com.project.online_platform.interaction.repository.DeadlineReminderRepository;
+import com.project.online_platform.shared.error.ApiException;
 
 /**
  * FR-INT-09: the course team sets a deadline and learners receive a reminder 24 hours before it.
@@ -82,6 +86,43 @@ public class DeadlineReminderService {
         DeadlineReminderEntity reminder = reminders.save(DeadlineReminderEntity.create(
                 courseId, userId, request.title().trim(), request.dueAt(), now));
         return DeadlineReminderResponse.from(reminder);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<DeadlineReminderResponse> list(UUID userId, UUID courseId, Pageable pageable) {
+        access.requireCourseManager(userId, courseId);
+        return reminders.findByCourseIdOrderByDueAtDesc(courseId, pageable).map(DeadlineReminderResponse::from);
+    }
+
+    /** Changes the title and/or due date of a reminder that has not been sent; 409 once learners were reminded. */
+    @Transactional
+    public DeadlineReminderResponse update(UUID userId, UUID courseId, UUID reminderId,
+            UpdateDeadlineReminderRequest request) {
+        access.requireCourseManager(userId, courseId);
+        if (request.dueAt() != null && !request.dueAt().isAfter(clock.instant())) {
+            throw InteractionErrors.invalidDeadline("must be in the future");
+        }
+        String title = request.title() == null ? null : request.title().trim();
+        if (reminders.updateIfNotSent(reminderId, courseId, title, request.dueAt()) == 0) {
+            throw notChangeable(reminderId, courseId);
+        }
+        return DeadlineReminderResponse.from(reminders.findByIdAndCourseId(reminderId, courseId).orElseThrow());
+    }
+
+    /** Deletes a reminder that has not been sent; 409 once learners were reminded. */
+    @Transactional
+    public void delete(UUID userId, UUID courseId, UUID reminderId) {
+        access.requireCourseManager(userId, courseId);
+        if (reminders.deleteIfNotSent(reminderId, courseId) == 0) {
+            throw notChangeable(reminderId, courseId);
+        }
+    }
+
+    /** The guarded statement changed nothing: either there is no such reminder in this course, or it was sent. */
+    private ApiException notChangeable(UUID reminderId, UUID courseId) {
+        return reminders.findByIdAndCourseId(reminderId, courseId).isPresent()
+                ? InteractionErrors.deadlineReminderAlreadySent()
+                : InteractionErrors.deadlineReminderNotFound();
     }
 
     /** Hourly scan: everything due in the next 24 hours is announced once. */

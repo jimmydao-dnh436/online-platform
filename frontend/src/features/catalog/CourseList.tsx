@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
@@ -32,6 +32,22 @@ const parsePage = (value: string | null): number => {
   const page = Number.parseInt(value ?? "", 10);
   return Number.isFinite(page) && page > 0 ? page : 0;
 };
+
+/** A pill-shaped toggle button used for the filter rows. */
+const Chip = ({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) => (
+  <button
+    type="button"
+    aria-pressed={active}
+    onClick={onClick}
+    className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+      active
+        ? "border-blue-700 bg-blue-700 text-white"
+        : "border-gray-300 bg-white text-gray-800 hover:border-blue-600 hover:text-blue-800"
+    }`}
+  >
+    {children}
+  </button>
+);
 
 const FIELD =
   "rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600";
@@ -113,7 +129,7 @@ const CourseList = () => {
         role="search"
         aria-label="Filter courses"
         onSubmit={submitSearch}
-        className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]"
+        className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_auto]"
       >
         <div className="flex flex-col gap-1">
           <label htmlFor="course-search" className="text-sm font-medium text-gray-800">
@@ -128,42 +144,6 @@ const CourseList = () => {
             maxLength={100}
             className={FIELD}
           />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="course-category" className="text-sm font-medium text-gray-800">
-            Category
-          </label>
-          <select
-            id="course-category"
-            value={categoryId}
-            onChange={(event) => update({ category: event.target.value })}
-            className={FIELD}
-          >
-            <option value="">All categories</option>
-            {categories.data?.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.title}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="course-level" className="text-sm font-medium text-gray-800">
-            Level
-          </label>
-          <select
-            id="course-level"
-            value={level ?? ""}
-            onChange={(event) => update({ level: event.target.value })}
-            className={FIELD}
-          >
-            <option value="">All levels</option>
-            {LEVELS.map((value) => (
-              <option key={value} value={value}>
-                {LEVEL_LABELS[value]}
-              </option>
-            ))}
-          </select>
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor="course-sort" className="text-sm font-medium text-gray-800">
@@ -191,6 +171,35 @@ const CourseList = () => {
           </Button>
         </div>
       </form>
+
+      {/* Filter chips: one tap per option, the active one is marked with aria-pressed. They change the same
+          URL parameters (?category=, ?level=) the old drop-downs did, so shared links keep working. */}
+      <div className="mt-5 space-y-3">
+        <div role="group" aria-label="Filter by category" className="flex flex-wrap gap-2">
+          <Chip active={!categoryId} onClick={() => update({ category: undefined })}>All topics</Chip>
+          {categories.data?.map((category) => (
+            <Chip
+              key={category.id}
+              active={categoryId === category.id}
+              onClick={() => update({ category: categoryId === category.id ? undefined : category.id })}
+            >
+              {category.title}
+            </Chip>
+          ))}
+        </div>
+        <div role="group" aria-label="Filter by level" className="flex flex-wrap gap-2">
+          <Chip active={!level} onClick={() => update({ level: undefined })}>Any level</Chip>
+          {LEVELS.map((value) => (
+            <Chip
+              key={value}
+              active={level === value}
+              onClick={() => update({ level: level === value ? undefined : value })}
+            >
+              {LEVEL_LABELS[value]}
+            </Chip>
+          ))}
+        </div>
+      </div>
 
       <div className="mt-6" aria-live="polite" aria-busy={courses.loading}>
         {courses.loading && !result && (

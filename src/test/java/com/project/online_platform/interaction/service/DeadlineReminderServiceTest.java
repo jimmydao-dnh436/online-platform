@@ -141,4 +141,59 @@ class DeadlineReminderServiceTest {
     private ClaimedReminder claimed(String title) {
         return new ClaimedReminder(UUID.randomUUID(), courseId, title, NOW.plus(Duration.ofHours(12)));
     }
+
+    // ---- list, edit, delete (owner only, and only while the reminder is not sent)
+
+    private final UUID reminderId = UUID.randomUUID();
+
+    @Test
+    void editingAfterTheReminderWasSentAnswersAlreadySent() {
+        when(reminders.updateIfNotSent(reminderId, courseId, "New", null)).thenReturn(0);
+        when(reminders.findByIdAndCourseId(reminderId, courseId)).thenReturn(java.util.Optional.of(
+                com.project.online_platform.interaction.entity.DeadlineReminderEntity.create(courseId, instructor, "Old",
+                        NOW.plusSeconds(60), NOW)));
+
+        assertCode("DEADLINE_REMINDER_ALREADY_SENT", () -> service.update(instructor, courseId, reminderId,
+                new com.project.online_platform.interaction.dto.request.UpdateDeadlineReminderRequest(" New ", null)));
+    }
+
+    @Test
+    void editingOrDeletingAMissingReminderAnswersNotFound() {
+        when(reminders.updateIfNotSent(any(), any(), any(), any())).thenReturn(0);
+        when(reminders.deleteIfNotSent(reminderId, courseId)).thenReturn(0);
+        when(reminders.findByIdAndCourseId(reminderId, courseId)).thenReturn(java.util.Optional.empty());
+
+        assertCode("DEADLINE_REMINDER_NOT_FOUND", () -> service.update(instructor, courseId, reminderId,
+                new com.project.online_platform.interaction.dto.request.UpdateDeadlineReminderRequest("x", null)));
+        assertCode("DEADLINE_REMINDER_NOT_FOUND", () -> service.delete(instructor, courseId, reminderId));
+    }
+
+    @Test
+    void aDueDateInThePastIsRefusedBeforeAnythingIsWritten() {
+        assertCode("VALIDATION_ERROR", () -> service.update(instructor, courseId, reminderId,
+                new com.project.online_platform.interaction.dto.request.UpdateDeadlineReminderRequest(null,
+                        NOW.minusSeconds(1))));
+
+        verify(reminders, never()).updateIfNotSent(any(), any(), any(), any());
+    }
+
+    @Test
+    void aCallerWhoDoesNotManageTheCourseTouchesNothing() {
+        org.mockito.Mockito.doThrow(InteractionErrors.notCourseManager()).when(access)
+                .requireCourseManager(instructor, courseId);
+
+        assertCode("NOT_COURSE_TEAM", () -> service.list(instructor, courseId,
+                org.springframework.data.domain.PageRequest.of(0, 20)));
+        assertCode("NOT_COURSE_TEAM", () -> service.delete(instructor, courseId, reminderId));
+        verify(reminders, never()).deleteIfNotSent(any(), any());
+    }
+
+    @Test
+    void deletingAnUnsentReminderSucceedsSilently() {
+        when(reminders.deleteIfNotSent(reminderId, courseId)).thenReturn(1);
+
+        service.delete(instructor, courseId, reminderId);
+
+        verify(reminders).deleteIfNotSent(reminderId, courseId);
+    }
 }

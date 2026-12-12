@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { savePosition, type LessonProgress } from "../../services/learningService";
+import { queuePosition } from "../../services/offlineLearning";
+import { ApiError } from "../../services/errors";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -15,6 +17,7 @@ const MIN_INTERVAL_MS = 15_000;
 export const usePositionSaver = (
   courseId: string,
   lessonId: string,
+  userId: string | undefined,
   onSaved: (result: LessonProgress) => void,
 ) => {
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -40,14 +43,18 @@ export const usePositionSaver = (
           if (!silent) setStatus("saved");
           onSavedRef.current(result);
         },
-        () => {
+        (error) => {
+          if (error instanceof ApiError && error.status === 0 && userId) {
+            void queuePosition(userId, courseId, lessonId, { positionSeconds: seconds }).then(() => { if (!silent) setStatus("saved"); });
+            return;
+          }
           // Forget the failed value so the next event retries it.
           lastSent.current = null;
           if (!silent) setStatus("error");
         },
       );
     },
-    [courseId, lessonId],
+    [courseId, lessonId, userId],
   );
 
   useEffect(() => {

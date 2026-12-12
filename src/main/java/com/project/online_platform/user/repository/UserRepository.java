@@ -41,6 +41,17 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("select u.id from UserEntity u where u.id in :ids and u.status = :status")
     List<UUID> findIdsByIdInAndStatus(@Param("ids") Collection<UUID> ids, @Param("status") AccountStatus status);
 
+    /** Id and display name only, for batched name lookups of other modules; no entity is loaded. */
+    interface DisplayNameRow {
+        UUID getId();
+
+        String getDisplayName();
+    }
+
+    /** Names of the live accounts among {@code ids} (soft-deleted rows are excluded by the entity restriction). */
+    @Query("select u.id as id, u.displayName as displayName from UserEntity u where u.id in :ids")
+    List<DisplayNameRow> findDisplayNamesByIdIn(@Param("ids") Collection<UUID> ids);
+
     /** Only what the per-request session check needs; no entity is loaded or tracked. */
     interface SessionRow {
         AccountStatus getStatus();

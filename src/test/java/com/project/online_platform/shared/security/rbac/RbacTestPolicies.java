@@ -18,9 +18,10 @@ import java.util.Set;
 public final class RbacTestPolicies {
 
     /**
-     * Role to permissions, exactly as seeded by V8 plus the one grant added by V16. INSTRUCTOR holds only
-     * course:learners:read (V16, so teaching assistants keep UC-LRN-06 "course team" access); grading still comes
-     * from can_grade, and INSTRUCTOR has no course:update, so CourseApi.canManageCourse stays owner-only.
+     * Role to permissions, exactly as seeded by V8 plus the grants added by V16 and V21. INSTRUCTOR holds
+     * course:learners:read (V16, so teaching assistants keep UC-LRN-06 "course team" access) and discussion:moderate
+     * (V21, so they remove comments like the owner); grading still comes from can_grade, and INSTRUCTOR has no
+     * course:update, so CourseApi.canManageCourse stays owner-only.
      */
     public static final Map<RoleCode, Set<Permission>> EXPECTED_SEED = expectedSeed();
 
@@ -56,8 +57,8 @@ public final class RbacTestPolicies {
                 Permission.COURSE_UPDATE, Permission.COURSE_CONTENT_UPDATE, Permission.COURSE_VISIBILITY,
                 Permission.COURSE_TEAM_MANAGE, Permission.COURSE_LEARNERS_READ,
                 Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_UPDATE, Permission.ASSESSMENT_PUBLISH,
-                Permission.ASSESSMENT_GRADES_PUBLISH, Permission.ASSESSMENT_GRADE));
-        seed.put(RoleCode.INSTRUCTOR, EnumSet.of(Permission.COURSE_LEARNERS_READ));
+                Permission.ASSESSMENT_GRADES_PUBLISH, Permission.ASSESSMENT_GRADE, Permission.DISCUSSION_MODERATE));
+        seed.put(RoleCode.INSTRUCTOR, EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE));
         seed.put(RoleCode.STUDENT, EnumSet.of(Permission.LEARNING_STUDY, Permission.ASSESSMENT_TAKE));
         return seed;
     }

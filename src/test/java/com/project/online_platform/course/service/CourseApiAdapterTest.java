@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.course.entity.ContentType;
@@ -43,6 +45,7 @@ import com.project.online_platform.shared.security.rbac.RbacTables;
 import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
 import com.project.online_platform.course.entity.CourseTeamMember;
 import com.project.online_platform.shared.security.rbac.RolePermissionRegistry;
+import com.project.online_platform.user.UserApi;
 
 /** The Course contract consumed by the Learning and Administration modules. */
 class CourseApiAdapterTest {
@@ -51,8 +54,9 @@ class CourseApiAdapterTest {
     private final LessonRepository lessons = mock(LessonRepository.class);
     private final CourseTeamMemberRepository teamMembers = mock(CourseTeamMemberRepository.class);
     private final CoursePublishPolicy publishPolicy = mock(CoursePublishPolicy.class);
+    private final UserApi users = mock(UserApi.class);
     private final CourseApiAdapter adapter = new CourseApiAdapter(courses, lessons, teamMembers,
-            RbacTestPolicies.seededPolicy(), publishPolicy);
+            RbacTestPolicies.seededPolicy(), publishPolicy, users);
 
     private final UUID owner = UUID.randomUUID();
 
@@ -159,6 +163,47 @@ class CourseApiAdapterTest {
     }
 
     @Test
+    void findLessonMaterialReturnsTheUrlAndTextOfTheLessonInItsCourse() {
+        Course course = course(CourseStatus.PUBLISHED);
+        Lesson lesson = lesson(section(course));
+        lesson.setContentUrl("https://cdn.example.test/video.mp4");
+        lesson.setContent("Notes");
+        when(lessons.findById(lesson.getId())).thenReturn(Optional.of(lesson));
+
+        LessonMaterial material = adapter.findLessonMaterial(course.getId(), lesson.getId()).orElseThrow();
+
+        assertEquals(lesson.getId(), material.lessonId());
+        assertEquals(course.getId(), material.courseId());
+        assertEquals("https://cdn.example.test/video.mp4", material.contentUrl());
+        assertEquals("Notes", material.content());
+    }
+
+    @Test
+    void findLessonMaterialKeepsMissingFieldsNull() {
+        Course course = course(CourseStatus.PUBLISHED);
+        Lesson lesson = lesson(section(course));
+        when(lessons.findById(lesson.getId())).thenReturn(Optional.of(lesson));
+
+        LessonMaterial material = adapter.findLessonMaterial(course.getId(), lesson.getId()).orElseThrow();
+
+        assertEquals(null, material.contentUrl());
+        assertEquals(null, material.content());
+    }
+
+    @Test
+    void findLessonMaterialIsAbsentWhenTheLessonBelongsToAnotherCourseOrDoesNotExist() {
+        Course course = course(CourseStatus.PUBLISHED);
+        Lesson lesson = lesson(section(course));
+        lesson.setContent("Secret of another course");
+        when(lessons.findById(lesson.getId())).thenReturn(Optional.of(lesson));
+
+        assertTrue(adapter.findLessonMaterial(UUID.randomUUID(), lesson.getId()).isEmpty());
+        assertTrue(adapter.findLessonMaterial(course.getId(), UUID.randomUUID()).isEmpty());
+        assertTrue(adapter.findLessonMaterial(null, lesson.getId()).isEmpty());
+        assertTrue(adapter.findLessonMaterial(course.getId(), null).isEmpty());
+    }
+
+    @Test
     void teamMembershipIncludesTheOwnerAndTeachingAssistants() {
         UUID courseId = UUID.randomUUID();
         UUID assistant = UUID.randomUUID();
@@ -232,6 +277,36 @@ class CourseApiAdapterTest {
         assertEquals("PUBLISHED", result.getContent().get(0).visibility());
         assertCode("VALIDATION_ERROR",
                 () -> adapter.searchCourses(null, "SECRET", PageRequest.of(0, 10)));
+    }
+
+    @Test
+    void searchResolvesEveryOwnerNameWithOneBatchedLookup() {
+        Course first = course(CourseStatus.PUBLISHED);
+        Course second = course(CourseStatus.PUBLISHED);
+        Course third = course(CourseStatus.PUBLISHED);
+        third.setInstructorId(first.getInstructorId());
+        when(courses.findAll(org.mockito.ArgumentMatchers.<Specification<Course>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(first, second, third), PageRequest.of(0, 10), 3));
+        when(users.displayNames(any())).thenReturn(Map.of(first.getInstructorId(), "Ada Lovelace"));
+
+        Page<CourseRef> result = adapter.searchCourses(null, null, PageRequest.of(0, 10));
+
+        assertEquals("Ada Lovelace", result.getContent().get(0).ownerName());
+        // A name that cannot be resolved (deleted owner) is null, never an error.
+        assertEquals(null, result.getContent().get(1).ownerName());
+        assertEquals("Ada Lovelace", result.getContent().get(2).ownerName());
+        verify(users, times(1)).displayNames(any());
+    }
+
+    @Test
+    void findCourseAndFindCoursesCarryTheOwnerName() {
+        Course course = course(CourseStatus.PUBLISHED);
+        when(courses.findById(course.getId())).thenReturn(Optional.of(course));
+        when(courses.findAllById(List.of(course.getId()))).thenReturn(List.of(course));
+        when(users.displayNames(any())).thenReturn(Map.of(course.getInstructorId(), "Grace Hopper"));
+
+        assertEquals("Grace Hopper", adapter.findCourse(course.getId()).orElseThrow().ownerName());
+        assertEquals("Grace Hopper", adapter.findCourses(List.of(course.getId())).get(course.getId()).ownerName());
     }
 
     /** The administrator path decides on the locked row: every test stubs the FOR UPDATE load, never findById. */
@@ -393,7 +468,7 @@ class CourseApiAdapterTest {
         AccessPolicy customPolicy = new AccessPolicy(RolePermissionRegistry.fromTables(
                 new RbacTables(seed.roles(), seed.permissions(), modifiedGrants)));
         CourseApiAdapter customAdapter = new CourseApiAdapter(courses, lessons, teamMembers, customPolicy,
-                publishPolicy);
+                publishPolicy, users);
 
         assertFalse(customAdapter.canManageCourse(courseId, owner));
         assertFalse(customAdapter.canGrade(courseId, owner));

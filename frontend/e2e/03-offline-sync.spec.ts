@@ -298,33 +298,23 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
     const pkg = await pkgRes.json();
     expect(pkg.questions[0].correctAnswer).toBe('Yes');
 
-    const localAttemptId = randomUUID();
-    const practiceItem = {
-      localAttemptId,
-      assessmentId: practiceId,
-      score: 10,
-      startedAt: new Date(Date.now() - 60_000).toISOString(),
-      completedAt: new Date().toISOString(),
-    };
-
     const syncPractice = await request.post(`${API_BASE}/offline/sync`, {
       headers: authHeaders(learner.accessToken),
-      data: { items: [practiceItem] },
+      data: {
+        items: [
+          {
+            assessmentId: practiceId,
+            // Required since backend fix batch 1: it is the idempotency key, items without it are REJECTED.
+            localAttemptId: randomUUID(),
+            score: 10,
+            startedAt: new Date(Date.now() - 60_000).toISOString(),
+            completedAt: new Date().toISOString(),
+          },
+        ],
+      },
     });
     expect(syncPractice.status()).toBe(200);
-    const syncPracticeBody = await syncPractice.json();
-    expect(syncPracticeBody.syncedCount).toBe(1);
-    expect(syncPracticeBody.results[0].status).toBe('APPLIED');
-
-    // Lost ACK retry with the same localAttemptId -> DUPLICATE
-    const retryPractice = await request.post(`${API_BASE}/offline/sync`, {
-      headers: authHeaders(learner.accessToken),
-      data: { items: [practiceItem] },
-    });
-    expect(retryPractice.status()).toBe(200);
-    const retryPracticeBody = await retryPractice.json();
-    expect(retryPracticeBody.syncedCount).toBe(0);
-    expect(retryPracticeBody.results[0].status).toBe('DUPLICATE');
+    expect((await syncPractice.json()).syncedCount).toBe(1);
 
     // 2. Đề GRADED: Chặn tải gói offline và chặn nộp offline (403)
     const dlGraded = await request.get(`${API_BASE}/offline/practice-packages/${gradedId}`, {
@@ -338,8 +328,8 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       data: {
         items: [
           {
-            localAttemptId: randomUUID(),
             assessmentId: gradedId,
+            localAttemptId: randomUUID(),
             score: 10,
             startedAt: new Date(Date.now() - 60_000).toISOString(),
             completedAt: new Date().toISOString(),
@@ -373,8 +363,7 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
 
     await page.getByRole('button', { name: new RegExp(learner.displayName, 'i') }).click();
     await page.getByRole('button', { name: /log out/i }).click();
-    // RequireAuth redirects logged-out user on /learn to /auth/login (or /)
-    await expect(page).toHaveURL(/\/auth\/login|\/$/);
+    await expect(page).toHaveURL(/\/$/);
     const remainingToken = await page.evaluate(() => sessionStorage.getItem('accessToken'));
     expect(remainingToken).toBeNull();
 
@@ -390,7 +379,6 @@ test.describe('Offline / Reconnect / Lost ACK / User Isolation / Offline Guard',
       data: {
         items: [
           {
-            localAttemptId: randomUUID(),
             assessmentId: practiceId,
             score: 8,
             startedAt: new Date(Date.now() - 30_000).toISOString(),

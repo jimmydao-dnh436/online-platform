@@ -26,6 +26,12 @@ public class OfflineGuardService {
         this.assessmentApi = assessmentApi;
     }
 
+    /**
+     * Passes the request to the Assessment module through its public {@code AssessmentApi}, which decides who may
+     * download: an enrolled learner, a PUBLISHED PRACTICE assessment. The returned package includes the correct answers
+     * on purpose, so the device can grade a practice attempt offline; this class must not strip them and does not
+     * decide enrolment itself (see OfflineSyncController and PracticePackagePostgresTest).
+     */
     public PracticePackageView getPracticePackage(UUID userId, UUID assessmentId) {
         verifyActiveUser(userId);
         return assessmentApi.getPracticePackage(userId, assessmentId);

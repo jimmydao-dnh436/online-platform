@@ -1,5 +1,6 @@
 import { useAuth } from "../../useAuth";
 import ChangePasswordForm from "./ChangePasswordForm";
+import AccessibilitySettings from "./AccessibilitySettings";
 
 const formatDate = (iso: string): string => {
   const date = new Date(iso);
@@ -36,6 +37,8 @@ const Account = () => {
           ))}
         </dl>
       </section>
+
+      <AccessibilitySettings />
 
       <section aria-labelledby="password-heading" className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
         <h2 id="password-heading" className="text-lg font-semibold">Change password</h2>

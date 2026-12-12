@@ -79,12 +79,12 @@ class CourseAccessTest {
     }
 
     @Test
-    void theForbiddenMessageNamesTheOwnerBecauseAnAssistantIsRefusedToo() {
+    void theForbiddenMessageDoesNotClaimThatOnlyTheOwnerMayActBecauseAssistantsHoldSomePermissions() {
         ApiException error = assertThrows(ApiException.class,
                 () -> access.requirePermission(course.getId(), assistant, Permission.COURSE_UPDATE));
 
         assertEquals("COURSE_FORBIDDEN", error.getCode());
-        assertEquals("Only the course owner can change this course", error.getMessage());
+        assertEquals("You do not have permission to do this in this course", error.getMessage());
     }
 
     @Test

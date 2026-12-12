@@ -84,16 +84,16 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
         Set<RbacTables.Grant> actual = new HashSet<>(tables.grants());
         Set<RbacTables.Grant> expected = new HashSet<>(RbacTestPolicies.seededTables().grants());
         assertEquals(expected, actual);
-        // 17 grants in the default matrix: the 16 of V8 plus INSTRUCTOR > course:learners:read from V16 (guards a
-        // silent duplicate that a Set would hide).
-        assertEquals(17, tables.grants().size());
+        // 19 grants in the default matrix: the 16 of V8, INSTRUCTOR > course:learners:read from V16, and the two
+        // discussion:moderate grants from V21 (guards a silent duplicate that a Set would hide).
+        assertEquals(19, tables.grants().size());
         assertEquals(5, tables.roles().size());
-        assertEquals(16, tables.permissions().size());
+        assertEquals(17, tables.permissions().size());
     }
 
     @Test
     void flywayRecordedV8AndV16AsApplied() {
-        for (String version : List.of("8", "16")) {
+        for (String version : List.of("8", "16", "21")) {
             Boolean success = jdbc.queryForObject(
                     "SELECT success FROM flyway_schema_history WHERE version = ?", Boolean.class, version);
 
@@ -102,13 +102,14 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void v16GrantsTheTeachingAssistantExactlyTheLearnersReadPermission() {
-        // The only INSTRUCTOR row of the database, so a second grant added by mistake would fail here.
+    void theTeachingAssistantHoldsExactlyTheLearnersReadAndDiscussionModerationPermissions() {
+        // The only INSTRUCTOR rows of the database (V16 and V21), so a further grant added by mistake would fail here.
         List<String> grants = jdbc.queryForList(
-                "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR'", String.class);
-        assertEquals(List.of("course:learners:read"), grants);
+                "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR' ORDER BY 1", String.class);
+        assertEquals(List.of("course:learners:read", "discussion:moderate"), grants);
 
-        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ), registry.permissionsOf(RoleCode.INSTRUCTOR));
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),
+                registry.permissionsOf(RoleCode.INSTRUCTOR));
         // The grant must not leak management powers: course:update stays with COURSE_ADMIN alone.
         assertTrue(!policy.allows(Set.of(RoleCode.INSTRUCTOR), Permission.COURSE_UPDATE));
     }
@@ -207,7 +208,7 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
     @Test
     void theRolledBackRowsNeverReachedTheDatabase() {
         // The tests above insert and delete inside rolled-back transactions; nothing may have leaked.
-        assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
+        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM permissions WHERE code = 'report:export'", Integer.class));
     }
 
@@ -253,7 +254,8 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + schema
                     + ".role_permissions WHERE role_code = 'INSTRUCTOR'", Integer.class));
 
-            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
+            // Stop at V16 on purpose: later migrations add their own grants (V21: discussion:moderate).
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("16").load().migrate();
 
             assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
             assertEquals(List.of("course:learners:read"), jdbc.queryForList("SELECT permission_code FROM " + schema
@@ -269,6 +271,13 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
             assertTrue(v16.contains("INSERT INTO role_permissions"), "V16 must insert into role_permissions");
             jdbc.execute(v16.replace("INSERT INTO role_permissions", "INSERT INTO " + schema + ".role_permissions"));
             assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
+
+            // V21 on top of that database adds the permission and exactly its two grants, and keeps every older row.
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("21").load().migrate();
+            assertEquals(List.of("COURSE_ADMIN", "INSTRUCTOR"), jdbc.queryForList("SELECT role_code FROM " + schema
+                    + ".role_permissions WHERE permission_code = 'discussion:moderate' ORDER BY 1", String.class));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + schema
+                    + ".permissions WHERE code = 'discussion:moderate' AND scope = 'COURSE'", Integer.class));
         } finally {
             jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }

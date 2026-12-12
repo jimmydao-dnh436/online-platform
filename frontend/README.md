@@ -1,75 +1,24 @@
-# React + TypeScript + Vite
+# LearnAnywhere frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19, TypeScript, React Router, Vite 8, and Tailwind CSS 4. Routes currently include public catalogue and authentication pages, authenticated account, instructor authoring, and learning/player pages, plus an administrator console. See [the current architecture and API map](../docs/final/ARCHITECTURE_AND_API.md).
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+npm ci
+Copy-Item .env.example .env.local
+npm run dev
+npm run build
+npm run lint
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+`VITE_API_BASE_URL` must be the browser-reachable API prefix, such as `http://localhost:8080/api/v1` locally. Vite embeds it when building; changing the server environment after deployment will not change an existing bundle. The production build warns when it is unset and then falls back to localhost, which is unsuitable for a public deployment.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+The UI now has learner assessment, attempt and result pages, plus instructor authoring and grading pages. An author-only `GET /assessments/{id}/authoring` endpoint lets instructors reopen a draft. The player can save unlocked **TEXT** lessons to IndexedDB, keep a device-local progress queue and replay it through `POST /learning/sync` after reconnect. Learners can save PRACTICE assessment packages, answer locally and sync the result through `POST /offline/sync`. The production build registers a service worker and web app manifest for the application shell. External video and documents still require a network connection. Offline browser behavior and installation need a full device test before claiming the final requirement. See [advanced-component evaluation](../docs/final/ADVANCED_EVALUATION.md) for measurement criteria.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Run the isolated mocked assessment browser check with `npm run test:ui`. It uses port 5174 and does not require a database. The broader E2E suite below still requires a disposable backend database.
 
+Playwright configuration is in `playwright.config.ts`. Its tests require a reachable backend, browser installation, and test accounts; several tests call the API directly and do not prove equivalent browser UI. Run them only against a disposable database:
+
+```powershell
+npx playwright install chromium
+npx playwright test
 ```

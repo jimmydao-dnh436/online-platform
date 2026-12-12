@@ -19,6 +19,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.learning.entity.EnrolmentEntity;
 import com.project.online_platform.learning.entity.LessonProgressEntity;
@@ -57,6 +58,9 @@ public final class LearningTestStore {
             new LessonRef(l2Text, course, chapter1, "Getting started", 1, 2, "REST", "TEXT", null),
             new LessonRef(l3Document, course, chapter2, "Going further", 2, 1, "Validation", "DOCUMENT", null),
             new LessonRef(l4Text, course, chapter2, "Going further", 2, 2, "Testing", "TEXT", null));
+
+    /** Material the instructor added, by lesson id; a lesson of the course with no entry has none. */
+    public final Map<UUID, LessonMaterial> materials = new HashMap<>();
 
     public final List<EnrolmentEntity> enrolmentRows = new ArrayList<>();
     public final List<LessonProgressEntity> progressRows = new ArrayList<>();
@@ -129,6 +133,15 @@ public final class LearningTestStore {
                 r.put((UUID) id, new CourseRef((UUID) id, "Java Spring Boot", "PUBLISHED", owner, "Owner", null));
             }
             return r;
+        });
+        when(courseApi.findLessonMaterial(any(), any())).thenAnswer(inv -> {
+            UUID courseId = inv.getArgument(0);
+            UUID lessonId = inv.getArgument(1);
+            boolean inCourse = course.equals(courseId) && lessons.stream().anyMatch(l -> l.lessonId().equals(lessonId));
+            if (!inCourse) {
+                return Optional.empty();
+            }
+            return Optional.of(materials.getOrDefault(lessonId, new LessonMaterial(lessonId, courseId, null, null)));
         });
         when(courseApi.findLessons(any())).thenAnswer(inv -> {
             Map<UUID, LessonRef> r = new HashMap<>();

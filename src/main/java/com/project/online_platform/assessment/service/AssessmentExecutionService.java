@@ -63,6 +63,9 @@ public class AssessmentExecutionService {
     private final CourseApi courseApi;
     private final LearningApi learningApi;
     private final AccessPolicy accessPolicy;
+    private final AttemptScorer scorer;
+    private final AttemptDraftService drafts;
+    private final AttemptDeadlinePolicy deadlines;
     private final Clock clock;
 
     public AssessmentExecutionService(AssessmentRepository assessments,
@@ -72,6 +75,9 @@ public class AssessmentExecutionService {
                                       CourseApi courseApi,
                                       LearningApi learningApi,
                                       AccessPolicy accessPolicy,
+                                      AttemptScorer scorer,
+                                      AttemptDraftService drafts,
+                                      AttemptDeadlinePolicy deadlines,
                                       Clock clock) {
         this.assessments = assessments;
         this.questions = questions;
@@ -80,11 +86,14 @@ public class AssessmentExecutionService {
         this.courseApi = courseApi;
         this.learningApi = learningApi;
         this.accessPolicy = accessPolicy;
+        this.scorer = scorer;
+        this.drafts = drafts;
+        this.deadlines = deadlines;
         this.clock = clock;
     }
 
     @Transactional
-    public AttemptResponse startAttempt(UUID assessmentId, UUID studentId) {
+    public StartAttemptResult startAttempt(UUID assessmentId, UUID studentId) {
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
@@ -104,7 +113,7 @@ public class AssessmentExecutionService {
         if (activeOpt.isPresent()) {
             AssessmentAttemptEntity active = activeOpt.get();
             if (active.getDeadlineAt() == null || !now.isAfter(active.getDeadlineAt())) {
-                return AttemptResponse.from(active, loadQuestionDtos(assessment));
+                return new StartAttemptResult(AttemptResponse.from(active, loadQuestionDtos(assessment)), false);
             }
         }
 
@@ -125,7 +134,7 @@ public class AssessmentExecutionService {
         }
         AssessmentAttemptEntity saved = attempts.save(attempt);
 
-        return AttemptResponse.from(saved, loadQuestionDtos(assessment));
+        return new StartAttemptResult(AttemptResponse.from(saved, loadQuestionDtos(assessment)), true);
     }
 
     @Transactional(readOnly = true)
@@ -141,9 +150,13 @@ public class AssessmentExecutionService {
         requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
 
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+        // An open attempt has no answer rows yet: what the student typed so far is the autosaved draft.
         Map<UUID, String> savedAnswerMap = answers.findByAttemptId(attemptId).stream()
                 .filter(a -> a.getAnswerText() != null)
                 .collect(Collectors.toMap(AttemptAnswerEntity::getQuestionId, AttemptAnswerEntity::getAnswerText, (a, b) -> b));
+        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
+            savedAnswerMap.putAll(drafts.load(attemptId));
+        }
 
         List<AttemptDetailResponse.QuestionWithSavedAnswerDto> items = questionList.stream()
                 .map(q -> new AttemptDetailResponse.QuestionWithSavedAnswerDto(
@@ -163,6 +176,7 @@ public class AssessmentExecutionService {
                 attempt.getStartedAt(),
                 attempt.getDeadlineAt(),
                 attempt.getSubmittedAt(),
+                attempt.getDraftRevision(),
                 items);
     }
 
@@ -179,7 +193,9 @@ public class AssessmentExecutionService {
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
-                Sort.by(Sort.Direction.DESC, "submittedAt", "startedAt"));
+                // Newest submission first. Attempts still in progress have no submission time: without NULLS LAST,
+                // PostgreSQL would put them (the highest value in a descending sort) above everything gradable.
+                Sort.by(Sort.Order.desc("submittedAt").nullsLast(), Sort.Order.desc("startedAt")));
 
         Page<AssessmentAttemptEntity> attemptPage = (status != null)
                 ? attempts.findByAssessmentIdAndStatus(assessmentId, status, pageable)
@@ -209,7 +225,9 @@ public class AssessmentExecutionService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        AssessmentAttemptEntity attempt = attempts.findById(attemptId)
+        // The attempt is locked too (after the assessment, the usual order) and loaded only now: an autosave that is
+        // in flight has finished by then, so the draft read below is the final one.
+        AssessmentAttemptEntity attempt = attempts.findByIdForUpdate(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
 
         if (!attempt.getStudentId().equals(studentId)) {
@@ -235,7 +253,8 @@ public class AssessmentExecutionService {
         }
 
         Instant now = Instant.now(clock);
-        if (attempt.getDeadlineAt() != null && now.isAfter(attempt.getDeadlineAt())) {
+        // A submit a few seconds after the deadline (latency, slow device) is still accepted; see AttemptDeadlinePolicy.
+        if (deadlines.isExpired(attempt, now)) {
             throw new ApiException(HttpStatus.CONFLICT, "ATTEMPT_EXPIRED",
                     "The time limit for this attempt has expired");
         }
@@ -254,33 +273,10 @@ public class AssessmentExecutionService {
             }
         }
 
-        boolean hasEssay = false;
-        BigDecimal totalEarned = BigDecimal.ZERO;
-
-        for (AssessmentQuestionEntity q : questionList) {
-            String studentAns = submittedMap.getOrDefault(q.getId(), "");
-            AttemptAnswerEntity ansEntity = new AttemptAnswerEntity();
-            ansEntity.setAttemptId(attemptId);
-            ansEntity.setQuestionId(q.getId());
-            ansEntity.setAnswerText(studentAns);
-
-            if (q.getQuestionType() == QuestionType.MULTIPLE_CHOICE) {
-                boolean isCorrect = q.getCorrectAnswer() != null
-                        && q.getCorrectAnswer().trim().equalsIgnoreCase(studentAns.trim());
-                BigDecimal earned = isCorrect ? q.getPoints() : BigDecimal.ZERO;
-                ansEntity.setEarnedPoints(earned);
-                totalEarned = totalEarned.add(earned);
-            } else {
-                hasEssay = true;
-                ansEntity.setEarnedPoints(null);
-            }
-            answers.save(ansEntity);
-        }
-
-        attempt.setSubmittedAt(now);
-        attempt.setScore(totalEarned);
-        attempt.setStatus(hasEssay ? AttemptStatus.SUBMITTED : AttemptStatus.GRADED);
-        attempts.save(attempt);
+        // The saved draft fills every question the request does not answer; an answer in the request wins.
+        Map<UUID, String> finalAnswers = new HashMap<>(drafts.load(attemptId));
+        finalAnswers.putAll(submittedMap);
+        scorer.scoreAndStore(attempt, questionList, finalAnswers, now);
 
         return buildResult(assessment, attempt, questionList);
     }

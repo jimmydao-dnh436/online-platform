@@ -1,0 +1,37 @@
+import { Link, useParams } from "react-router-dom";
+import ErrorMessage from "../../components/ui/ErrorMessage";
+import Spinner from "../../components/ui/Spinner";
+import { useAsync } from "../../hooks/useAsync";
+import { getResult } from "../../services/assessmentService";
+
+const ResultPage = () => {
+  const { attemptId = "" } = useParams();
+  const result = useAsync((signal) => getResult(attemptId, signal), [attemptId]);
+  if (result.loading) return <div className="page-shell"><Spinner label="Loading result" /></div>;
+  if (result.error || !result.data) return <div className="page-shell"><ErrorMessage error={result.error} onRetry={result.reload} /></div>;
+  const data = result.data;
+  return (
+    <div className="page-shell max-w-3xl space-y-6">
+      <Link to="/learn" className="text-sm font-medium text-blue-800 hover:underline">← My learning</Link>
+      <header className="surface-card p-6 sm:p-8">
+        <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment result</p>
+        <h1 className="mt-2 text-3xl font-bold text-slate-950">{data.status === "SUBMITTED" ? "Waiting for your instructor" : "Attempt complete"}</h1>
+        <p className="mt-3 text-slate-600">{data.totalScore === null ? "Your score will appear after grades are released." : `${data.totalScore} / ${data.maxPoints} points`}</p>
+      </header>
+      <div className="space-y-4">
+        {data.details.map((q, index) => (
+          <section key={q.questionId} className="surface-card p-5">
+            <h2 className="font-bold text-slate-950">{index + 1}. {q.content}</h2>
+            <p className="mt-3 text-sm text-slate-700"><strong>Your answer:</strong> {q.studentAnswer || "No answer"}</p>
+            {q.earnedPoints !== null && <p className="mt-1 text-sm text-slate-700">Points: {q.earnedPoints} / {q.maxPoints}</p>}
+            {q.correctAnswer && <p className="mt-2 text-sm text-teal-900"><strong>Correct answer:</strong> {q.correctAnswer}</p>}
+            {q.explanation && <p className="mt-1 text-sm text-slate-600">{q.explanation}</p>}
+            {q.instructorFeedback && <p className="mt-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><strong>Instructor feedback:</strong> {q.instructorFeedback}</p>}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default ResultPage;

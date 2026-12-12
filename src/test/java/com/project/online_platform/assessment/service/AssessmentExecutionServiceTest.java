@@ -62,6 +62,8 @@ class AssessmentExecutionServiceTest {
     private CourseApi courseApi;
     @Mock
     private LearningApi learningApi;
+    @Mock
+    private AttemptDraftService drafts;
 
     private AssessmentExecutionService service;
     private UUID courseId;
@@ -80,6 +82,9 @@ class AssessmentExecutionServiceTest {
                 courseApi,
                 learningApi,
                 RbacTestPolicies.seededPolicy(),
+                new AttemptScorer(answers, attempts),
+                drafts,
+                new AttemptDeadlinePolicy(30),
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
         courseId = UUID.randomUUID();
@@ -116,7 +121,10 @@ class AssessmentExecutionServiceTest {
         });
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q));
 
-        AttemptResponse response = service.startAttempt(assessmentId, studentId);
+        StartAttemptResult started = service.startAttempt(assessmentId, studentId);
+        AttemptResponse response = started.attempt();
+
+        assertThat(started.created()).isTrue();
 
         assertThat(response.deadlineAt()).isEqualTo(Instant.parse("2026-12-03T12:30:00Z"));
         assertThat(response.questions()).hasSize(1);
@@ -172,10 +180,11 @@ class AssessmentExecutionServiceTest {
         attempt.setAssessmentId(assessmentId);
         attempt.setStudentId(studentId);
         attempt.setStatus(AttemptStatus.IN_PROGRESS);
-        attempt.setDeadlineAt(NOW.minusSeconds(1));
+        // 31 seconds late: beyond the 30 second grace period.
+        attempt.setDeadlineAt(NOW.minusSeconds(31));
 
         when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());
 
@@ -202,7 +211,7 @@ class AssessmentExecutionServiceTest {
         AssessmentQuestionEntity q2 = essayQuestion(q2Id, new BigDecimal("5.00"));
 
         when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q1, q2));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of());
@@ -230,7 +239,7 @@ class AssessmentExecutionServiceTest {
         attempt.setStatus(AttemptStatus.IN_PROGRESS);
 
         when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
-        when(attempts.findById(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());
 

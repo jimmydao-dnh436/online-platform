@@ -3,12 +3,9 @@ package com.project.online_platform.pkg.security;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,9 +15,6 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import io.github.bucket4j.Bandwidth;
-import io.github.bucket4j.Bucket;
-import io.github.bucket4j.Refill;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,12 +22,21 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * Limits credential-sensitive POST endpoints ({@code /login}, {@code /register}, {@code /forgot-password},
- * {@code /reset-password}) to {@value #CAPACITY} attempts per client IP and endpoint per minute. Every call
- * consumes one attempt, successful or not, slowing down password guessing, account flooding and reset spam.
+ * {@code /reset-password}). Every call consumes attempts, successful or not, slowing down password guessing, account
+ * flooding and reset spam. Two buckets must both have room:
+ * <ul>
+ *   <li>per (endpoint, client IP, account identity): {@value #CAPACITY} attempts a minute, where the identity is the
+ *       normalised {@code identifier}/{@code email}/{@code username} of the JSON body. One account cannot be hammered
+ *       from one address, yet a whole classroom behind one NAT address can each sign in with their own account;</li>
+ *   <li>per (endpoint, client IP): {@value #IP_CEILING} attempts a minute, so rotating identities from one address
+ *       does not make scanning free.</li>
+ * </ul>
+ * A request without a usable identity (reset-password, malformed or oversized body, no declared length) falls back to
+ * the identity "" and so to the original {@value #CAPACITY}-per-IP rule: the failure direction is always stricter.
  * <p>
- * Buckets live in this instance's memory and are evicted once idle past {@link #IDLE_TTL}, so one-off client
- * addresses cannot grow the map without bound. The client address is {@code request.getRemoteAddr()};
- * {@code X-Forwarded-For} is deliberately not trusted unless a reverse proxy is explicitly configured in front.
+ * Buckets live in this instance's memory and are evicted once idle past {@link #IDLE_TTL}. The client address is
+ * {@code request.getRemoteAddr()}; {@code X-Forwarded-For} is deliberately not trusted unless a reverse proxy is
+ * explicitly configured in front.
  */
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
@@ -41,10 +44,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 
     static final int CAPACITY = 5;
+    static final int IP_CEILING = 60;
     static final Duration WINDOW = Duration.ofMinutes(1);
     /** A bucket untouched for longer than one full refill window holds full capacity again and is safe to drop. */
     static final Duration IDLE_TTL = Duration.ofMinutes(2);
-    private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(1);
 
     static final Set<String> LIMITED_POST_PATHS = Set.of(
             "/api/v1/auth/login",
@@ -52,22 +55,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password");
 
-    private record BucketKey(String path, String clientIp) {
+    /** Endpoints whose body names the account the attempt is about. */
+    private static final Set<String> IDENTITY_PATHS = Set.of(
+            "/api/v1/auth/login",
+            "/api/v1/auth/register",
+            "/api/v1/auth/forgot-password");
+
+    private record IpKey(String path, String clientIp) {
     }
 
-    private static final class BucketEntry {
-        private final Bucket bucket;
-        private volatile Instant expiresAt;
-
-        private BucketEntry(Bucket bucket, Instant expiresAt) {
-            this.bucket = bucket;
-            this.expiresAt = expiresAt;
-        }
+    private record IdentityKey(String path, String clientIp, String identity) {
     }
 
-    private final Clock clock;
-    private final Map<BucketKey, BucketEntry> buckets = new ConcurrentHashMap<>();
-    private final AtomicReference<Instant> nextSweepAt;
+    private final KeyedRateLimiter<IdentityKey> perIdentity;
+    private final KeyedRateLimiter<IpKey> perIp;
 
     public RateLimitFilter() {
         this(Clock.systemUTC());
@@ -75,8 +76,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Autowired
     public RateLimitFilter(Clock clock) {
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.nextSweepAt = new AtomicReference<>(clock.instant().plus(SWEEP_INTERVAL));
+        Objects.requireNonNull(clock, "clock");
+        this.perIdentity = new KeyedRateLimiter<>(CAPACITY, WINDOW, IDLE_TTL, clock);
+        this.perIp = new KeyedRateLimiter<>(IP_CEILING, WINDOW, IDLE_TTL, clock);
     }
 
     @Override
@@ -88,21 +90,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        Instant now = clock.instant();
-        evictExpiredIfDue(now);
-
         String clientIp = request.getRemoteAddr();
-        BucketKey key = new BucketKey(path, clientIp);
-        BucketEntry entry = buckets.compute(key, (k, existing) -> {
-            if (existing == null || !existing.expiresAt.isAfter(now)) {
-                return new BucketEntry(newBucket(), now.plus(IDLE_TTL));
+        HttpServletRequest forwarded = request;
+        String identity = "";
+        if (IDENTITY_PATHS.contains(path)) {
+            Optional<AuthBody> buffered = AuthBody.buffer(request);
+            if (buffered.isPresent()) {
+                forwarded = buffered.get();
+                identity = buffered.get().identity().orElse("");
             }
-            existing.expiresAt = now.plus(IDLE_TTL);
-            return existing;
-        });
+        }
 
-        if (entry.bucket.tryConsume(1)) {
-            chain.doFilter(request, response);
+        // The IP bucket goes first: a refused scan must not create identity buckets (memory) for its guesses.
+        if (perIp.tryAcquire(new IpKey(path, clientIp)) && perIdentity.tryAcquire(new IdentityKey(path, clientIp, identity))) {
+            chain.doFilter(forwarded, response);
             return;
         }
 
@@ -117,14 +118,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /** Package-visible for unit tests verifying idle-bucket cleanup. */
     int trackedBucketCount() {
-        return buckets.size();
+        return perIdentity.trackedCount();
     }
 
-    private void evictExpiredIfDue(Instant now) {
-        Instant scheduled = nextSweepAt.get();
-        if (!now.isBefore(scheduled) && nextSweepAt.compareAndSet(scheduled, now.plus(SWEEP_INTERVAL))) {
-            buckets.entrySet().removeIf(e -> !e.getValue().expiresAt.isAfter(now));
-        }
+    /** Package-visible for unit tests verifying that the per-IP buckets are cleaned up as well. */
+    int trackedIpCount() {
+        return perIp.trackedCount();
     }
 
     private static String limitedPostPath(HttpServletRequest request) {
@@ -133,11 +132,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return LIMITED_POST_PATHS.contains(path) ? path : null;
-    }
-
-    /** Full bucket of {@value #CAPACITY} attempts, refilled completely once per {@link #WINDOW}. */
-    private static Bucket newBucket() {
-        Bandwidth limit = Bandwidth.classic(CAPACITY, Refill.intervally(CAPACITY, WINDOW));
-        return Bucket.builder().addLimit(limit).build();
     }
 }
