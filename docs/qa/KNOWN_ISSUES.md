@@ -1,33 +1,37 @@
-# Known Issues - Một số vấn đề cần xem xét
+# Known Issues — Tracking & Verification (`2026-12-12`)
 
-## ✅ Đã check chờ kiểm lại
+## ✅ Resolved & Verified PASS (Round 2 — `2026-12-12`)
 
-| ID | Lỗi | Đã sửa thế nào |
+| ID | Issue | Resolution & Verification |
 |---|---|---|
-| KI-01 | `GET /courses`, `POST /instructor/courses` trả 500 (cột `sub_title`) | Thêm `@Column(name = "sub_title")` vào `Course.java` |
-| KI-02 | `POST /categories/add` trả 409 | Bỏ dòng `newCategory.id = UUID.randomUUID()` trong `CategoryEntity.of()` |
-| KI-08 | Nút "Go to Log In" trỏ `/auth/signin` | Đổi thành `/auth/login` (`Register.tsx:72`) |
-| KI-10b | Form lỗi thiếu `role="alert"` | Thêm `role="alert"` ở `LogIn.tsx`, `Register.tsx` |
-| KI-10d | `/auth/login` thiếu `<main>` (Lighthouse 97) | Bọc nội dung trong `<main>` |
-| KI-11a | Trùng Flyway V3/V4 | Đổi thành `V5__create_user_preferences.sql`, `V6__create_assessment_tables.sql` |
-| KI-11b | `pom.xml` trùng `flyway-database-postgresql` | Xóa block trùng |
+| **KI-01** | `GET /courses`, `POST /instructor/courses` returned `500` (`sub_title` column mismatch) | Added `@Column(name = "sub_title")` to `Course.java` — E2E `1C` & NFR `GET /courses` (`20/20 OK`, `p95 = 7.86 ms`) **PASS** |
+| **KI-02** | `POST /categories/add` returned `409 CONCURRENT_UPDATE` | Removed manual `UUID.randomUUID()` in `CategoryEntity.of()` — E2E & NFR **PASS** |
+| **KI-03** | `GET /api/v1/admin/users` (without `q`/`status`) returned `500` (`lower(:pattern)` on `null`) | Added `cast(:pattern as string)` in `UserRepository.searchByPattern()` — E2E `1B` (`/admin/users`) **PASS** |
+| **KI-04** | `ModularityTests` failed (`offline` accessed internal repositories/DTOs of `user` & `assessment`) | Refactored `OfflineGuardService` to use `UserApi` & `AssessmentApi` (`P8`) — `.\mvnw.cmd test` **0 Errors** (`ModularityTests` **PASS**) |
+| **KI-05** | `Assessment` services lacked Instructor/TA (`canGrade`) RBAC & enrolment check before `startAttempt` | Enforced RBAC (`V8`, `P1`) & `isEnrolled` — E2E `02-authz-negative` (unenrolled `403`, TA `canGrade=false` `403`, TA `canGrade=true` `200 GRADED`) **PASS** |
+| **KI-07** | Public catalog routes returned `401` for Guest | `SecurityConfig` (`P3b`) opened `permitAll()` for `GET /courses`, `GET /courses/{slug}`, `GET /categories` — E2E & NFR **PASS** |
+| **KI-08** | `"Go to Log In"` link pointed to `/auth/signin` | Updated to `/auth/login` in `Register.tsx` — **PASS** |
+| **KI-10b** | Auth form error messages lacked `role="alert"` | Added `role="alert"` in `LogIn.tsx` & `Register.tsx` — **PASS** |
+| **KI-10d** | `/auth/login` lacked `<main>` landmark (Lighthouse `97/100`) | Wrapped content in `<main>` — Lighthouse Accessibility re-test (`2026-12-12`) scored **`100/100`** (`0` failed audits) |
+| **KI-11a** | Duplicate Flyway migration versions `V3`/`V4` | Renumbered to `V5`/`V6` and aligned `V7`–`V14` (`ddl-auto: none`) — clean DB startup verified |
+| **KI-11b** | Duplicate `flyway-database-postgresql` dependency in `pom.xml` | Removed duplicate entry — Maven build clean |
+| **KI-12** | *(Regression from `origin/frontend` `d7549ea`)* `<Barrier>` commented out in `frontend/src/router.tsx`, allowing Guest access to `/user` & `/admin` and breaking logout redirect | Restored `<Barrier>` for `/user` & `/admin` in `router.tsx` — E2E `02-authz-negative` (UI Barrier) & `03-offline-sync` (Logout) **PASS** |
 
-> Lưu ý KI-11a: ai đã chạy DB bằng tên cũ sẽ lỗi Flyway, cần `docker compose down -v` rồi dựng lại DB.
+---
 
-## ❌ Các lỗi cần sửa
+## ❌ Open Issues
 
-| ID | Mức | Owner | Lỗi | hướng sửa |
+| ID | Severity | Owner | Description | Suggested Fix |
 |---|---|---|---|---|
-| KI-03 | Critical | Phú | `GET /admin/users` không có `q`/`status` trả 500 (`lower(:pattern)` khi null) | |
-| KI-04 | High | Hạnh | `ModularityTests` lỗi: module `offline` dùng thẳng `UserRepository`, `AssessmentRepository`, `AssessmentResponse` của module khác | Module `user`/`assessment` mở API công khai nhỏ (vd. `isLocked(userId)`, `getType(assessmentId)`), `offline` chỉ gọi API đó |
-| KI-05 | High | Hạnh / Phú | `AssessmentAuthoringService`, `AssessmentExecutionService` không kiểm quyền Instructor/TA (`canGrade`); `startAttempt` không kiểm tra đã enrol | Thêm kiểm tra Course Team qua `CourseAccess` trước khi tạo/chấm/công bố; kiểm tra enrolment trước `startAttempt`; trả 403. Sửa kèm test |
-| KI-06 | High | Phúc / Nhân / Phú | Frontend chưa có: Catalog, tạo/publish Course, Learning Player, Assessment, PWA/IndexedDB, Preferences UI; Admin còn mock/placeholder ||
-| KI-07 | Medium | Minh | `course-api.md` ghi `GET /courses/**` public nhưng Guest bị 401 | Nhóm quyết định: mở `permitAll()` cho `GET /courses/**`, `GET /categories` (chỉ GET), hoặc sửa tài liệu thành "cần đăng nhập" |
-| KI-09 | Medium | Nhân | Tràn ngang 101px ở `/` (375px, `Navbar.tsx`) và 142px ở `/admin` (zoom 200%, `AdminHome.tsx`) | `AdminHome`: `mx-20` → `px-4 md:mx-20`. `Navbar`: thêm `flex-wrap` hoặc menu thu gọn. Mục tiêu: tràn ngang = 0px |
-| KI-10a | Medium | Phú | `font_scale` trong DB chỉ 80–150, `fontScale=200` bị 400 | Nhóm chốt: dùng browser zoom (giữ nguyên) hay cỡ chữ trong app (nâng CHECK lên 200 bằng migration mới) |
-| KI-10c | Medium | Nhân | Dropdown `Navbar` không đóng bằng `Esc` | Thêm `onKeyDown` bắt `Escape`, đóng dropdown, trả focus về nút mở |
+| **KI-06** | High | Phúc / Nhân / Phú | Frontend currently covers Auth, Home, and basic Admin (`Dashboard`, `UserMgr`, `CourseMgr`); Course Catalog, Course Authoring, Learning Player, Assessment, PWA/IndexedDB queue, and Accessibility Preferences UI are pending integration | Integrate remaining frontend modules to complete full Browser UI acceptance |
+| **KI-09** | Medium | Nhân | Horizontal overflow: `101px` on `/` at Mobile `375×812` (`Navbar.tsx`) and `142px` on `/admin` at `200%` font scale (`AdminHome.tsx`) | `AdminHome`: replace `mx-20` with `px-4 md:mx-20`; `Navbar`: add `flex-wrap` or mobile collapse menu to reach `0px` overflow |
+| **KI-10a** | Medium | Phú | DB `font_scale` constraint allows `80..150`; `fontScale=200` returns `400 VALIDATION_ERROR` | Confirm whether `200%` is handled via browser zoom (keep `80..150`) or raise DB `CHECK` constraint to `200` via migration |
+| **KI-10c** | Low | Nhân | Navbar account dropdown does not close on `Escape` key | Add `onKeyDown` handler for `Escape` to close dropdown and return focus to trigger button |
 
-## Việc tiếp theo
+---
 
-- Chạy lại Playwright sau khi KI-01/02 được xác nhận: các test 1C, 02, 03 sẽ chạy tiếp được, có thể lộ lỗi mới (nhất là KI-05).
-- Ghi kết quả chạy lại: KI-01 `<PASS/FAIL>`, KI-02 `<PASS/FAIL>`, KI-08 `<PASS/FAIL>`, Lighthouse `/auth/login` `<điểm mới>`.
+## Round 2 Verification Summary (`2026-12-12`)
+- **Playwright E2E:** **11/11 PASS** (`0` Fail).
+- **NFR Benchmark:** **11/11 PASS** (`10/10` APIs `2xx OK`, `p95 <= 132.14 ms`, Rate Limit `429` verified).
+- **Chrome Lighthouse Accessibility:** `/` = **`100/100`**, `/auth/login` = **`100/100`**.
+- **Backend Tests (`.\mvnw.cmd test`):** **582/675 PASS**, **0 Failures / 0 Errors** (`93` integration tests skipped when `DB_URL` is unset).

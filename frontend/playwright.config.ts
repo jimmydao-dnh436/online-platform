@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 120_000,
+  // Tăng lên 180s để đủ dư địa nếu cùng 1 test chạm 429 Rate Limit ở cả /register (62s) lẫn /login (62s)
+  timeout: 180_000,
 
   // Chạy tuần tự từng test
   fullyParallel: false,

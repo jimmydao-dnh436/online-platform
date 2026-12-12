@@ -68,8 +68,11 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     );
     await page.goto('/admin/users');
 
-    // UserMgr.tsx hiển thị dữ liệu danh sách user trong thẻ <pre> (trước đây lỗi 500 do KI-03, nay đã fix)
-    await expect(page.locator('pre')).toBeVisible({ timeout: 8000 });
+    // UserMgr.tsx bản mới đã dựng bảng UI thật (thay cho thẻ <pre> tạm trước đây).
+    // Danh sách sắp xếp mới nhất trước (createdAt desc), nên kiểm tra có ít nhất 1 dòng dữ liệu ('Action') đã tải lên bảng.
+    await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('EMAIL', { exact: true })).toBeVisible();
+    await expect(page.getByText('Action', { exact: true }).first()).toBeVisible({ timeout: 8000 });
   });
 
   test('1C. Full Backend E2E: Create/Publish Course -> Enrol -> Study 95% -> Assessment -> Grade -> Publish Grades', async ({

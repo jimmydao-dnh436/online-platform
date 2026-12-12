@@ -1,71 +1,75 @@
-# Báo cáo Kiểm thử & Đo lường NFR — Online Platform
+# Test Report & NFR Benchmark — Online Platform
+
+## Changelog
+- **Round 1 (2026-12-05):** Initial integration testing on `feat/docs-qa-testing` (identified `KI-01`–`KI-11`; E2E reached `10/11 PASS` after initial hotfixes, with `1B` failing due to `KI-03`).
+- **Round 2 (2026-12-12):** Re-tested after merging Backend updates (`V7`–`V14`) and `origin/frontend`, fixing `KI-03` (`UserRepository.searchByPattern`), restoring `<Barrier>` in `router.tsx` (`KI-12`), and aligning E2E & `nfr-benchmark.mjs` → **Playwright E2E `11/11 PASS`**, **NFR Benchmark `11/11 PASS` (0 errors)**, **Lighthouse Accessibility `100/100`**, and **Backend tests `582/675 PASS` (`0` Failures/Errors, `93` DB integration tests skipped without `DB_URL`)**.
 
 ---
 
-## 1. Tóm tắt kết quả theo tầng kiểm thử
+## 1. Test Summary by Layer (Round 2 — `2026-12-12`)
 
-| Hạng mục | Lệnh / Công cụ | Tổng | Pass | Fail / Error | Skipped | Ghi chú chính |
+| Layer | Command / Tool | Total | Pass | Fail / Error | Skipped | Notes |
 |---|---|---:|---:|---:|---:|---|
-| Backend Unit & Service Tests | `.\mvnw.cmd test` | 303 | 282 | 1 Error | 20 | 1 lỗi kiến trúc `ModularityTests`; 20 DB integration tests skip khi chưa set `DB_URL` |
-| Frontend Production Build | `cd frontend && npm run build` | 1 | 1 | 0 | 0 | `vite build` 2180 modules trong 1.75s |
-| Playwright E2E + Offline + A11y | `cd frontend && npx playwright test` | 11 | 10 | 1 | 0 | Sau khi sửa `KI-01`, `KI-02`, `event_publication`: **10/11 PASS**; chỉ còn `1B` (`/admin/users`) FAIL do `KI-03` |
-| Chrome Lighthouse (Accessibility) | `npx lighthouse` (`/` & `/auth/login`) | 2 | 2 | 0 | 0 |  |
-| NFR Benchmark & Rate Limit | `node docs/qa/nfr-benchmark.mjs` | 11 | 10 | 1 | 0 | Đo đợt trước khi sửa `KI-01` (`GET /courses` lúc đó trả `500`); toàn bộ API khác p95 < 150ms |
+| Backend Unit & Service Tests | `.\mvnw.cmd test` | 675 | 582 | 0 | 93 | `0` Failures/Errors (`ModularityTests` `KI-04` now PASS); 93 integration tests skipped when `DB_URL` is unset |
+| Frontend Production Build | `cd frontend && npm run build` | 1 | 1 | 0 | 0 | `vite build` succeeds cleanly with zero TypeScript/bundler errors |
+| Playwright E2E + Offline + A11y | `cd frontend && npx playwright test` | 11 | **11** | **0** | 0 | **11/11 PASS** after aligning with `V7`–`V14` contracts, fixing `KI-03`, and restoring `<Barrier>` (`KI-12`) |
+| Chrome Lighthouse (Accessibility) | `npx lighthouse` (`/` & `/auth/login`) | 2 | **2** | **0** | 0 | Both `/` and `/auth/login` scored **`100/100`** (`0` failed audits) after adding `<main>` & `role="alert"` |
+| NFR Benchmark & Rate Limit | `node docs/qa/nfr-benchmark.mjs` | 11 | **11** | **0** | 0 | **10/10 APIs 100% 2xx OK** (`p95 <= 132.14 ms`) + `RateLimitFilter` triggers `429` after 5 req/min/IP |
 
 ---
 
-## 2. Chi tiết Kiểm thử E2E bằng Browser (Playwright)
+## 2. Playwright E2E Details (11/11 PASS)
 
-| Test ID | Nội dung kiểm thử | Kết quả | Chi tiết |
+| Test ID | Scenario | Result | Verification Details |
 |---|---|---|---|
-| `01-happy-path` (`1A`) | UI Register (`/auth/register`) + UI Login Learner (`/user`) & Admin (`/admin`) | **PASS** | Chuyển hướng đúng role, lưu JWT vào `sessionStorage` |
-| `01-happy-path` (`1B`) | UI Admin `/admin/users` tải danh sách tài khoản | **FAIL** | API `GET /api/v1/admin/users` (không truyền `q`, `status`) trả **HTTP 500** |
-| `01-happy-path` (`1C`) | E2E Course → Publish → Enrol → Study 95% → Assessment → Grade → Publish Grades | **PASS** | Chạy thông toàn bộ luồng sau khi sửa `KI-01`, `KI-02` và bật `ddl-auto: update` tạo `event_publication` |
-| `02-authz-negative` (UI) | `Barrier` chặn Guest vào `/user`, `/admin` và chặn `USER` vào `/admin` | **PASS** | Redirect đúng về `/` (Guest) và `/user` (`USER`) |
-| `02-authz-negative` (API) | Phân quyền chéo (Admin, Instructor, Learner A/B, Guest) | **PASS** | Guest `401`, non-admin `403`, sửa course người khác `403`, `DRAFT` `409`, `ENROLMENT_FORBIDDEN` `403`, `NOT_ENROLLED` `403`, `<90%` `422`, `FORBIDDEN_ATTEMPT` `403`, `MAX_ATTEMPTS_EXCEEDED` `403` |
-| `02-authz-negative` (TA) | Phân quyền Trợ giảng (`canGrade: false/true`, team, enrolment) | **PASS** | Outsider bị chặn `403`, TA không tự nâng quyền `403`, TA không tự enrol `403`, TA xem được `learners` `200`, Owner cấp `canGrade: true` `200` |
-| `03-offline-sync` (1) | Learning Sync (`SAVE_POSITION` furthest-wins, lost ACK `DUPLICATE`, batch > 100) | **PASS** | `200s < 400s` → `IGNORED`, `570s` → `APPLIED`, `COMPLETE_LESSON` → `APPLIED`, gửi lại cùng `operationId` → `DUPLICATE`, `101` ops → `400 SYNC_BATCH_TOO_LARGE` |
-| `03-offline-sync` (2) | Offline Assessment Guard (`PRACTICE`, `GRADED`, `LOCKED`) & Token Refresh | **PASS** | `PRACTICE` sync `200`, `GRADED` bị chặn `403`, user `LOCKED` bị chặn `403 ACCOUNT_LOCKED`, refresh token & logout xóa `sessionStorage` PASS |
-| `04-a11y-responsive` (1) | Điều hướng bàn phím (`Tab` + `Enter`) & semantic audit | **PASS** | Đăng nhập bằng bàn phím thành công, có `<main>` và `<nav>`, 0 button thiếu nhãn trên `/user` |
-| `04-a11y-responsive` (2) | Responsive (`1280px`, `768px`, `375px`) & cỡ chữ `200%` | **PASS** (đã ghi số đo overflow) | Xem bảng mục 3 bên dưới & ảnh trong `docs/qa/evidence/` |
-| `04-a11y-responsive` (3) | Preferences API (`GET`, `PUT` `fontScale=150`/`DARK`/`highContrast`, `reset`) | **PASS** | `200 OK`; `fontScale=200` trả `400` theo giới hạn DB `80..150` |
+| `01-happy-path` (`1A`) | UI Register (`/auth/register`) + UI Login Learner (`/user`) & Admin (`/admin`) | **PASS** | Role-based redirect works; JWT stored in `sessionStorage` |
+| `01-happy-path` (`1B`) | UI Admin `/admin/users` loads user table (`UserMgr.tsx`) | **PASS** | `KI-03` fixed (`cast(:pattern as string)` in `UserRepository`); `Users` table renders `EMAIL` column and user rows |
+| `01-happy-path` (`1C`) | E2E Course → Publish (`expectedVersion` `V9`) → Enrol → Study 95% → Assessment → Grade → Publish Grades | **PASS** | Full lifecycle passes (`5` MCQ + `4.5` Essay = `9.5` total) with `ddl-auto: none` and Flyway `V1`–`V14` |
+| `02-authz-negative` (UI) | `Barrier` blocks Guest from `/user`, `/admin` and blocks `USER` from `/admin` | **PASS** | Caught & fixed `<Barrier>` regression in `router.tsx` (`KI-12`); redirects Guest → `/` and `USER` → `/user` |
+| `02-authz-negative` (API) | Cross-role permission matrix (Guest, Admin, Instructor, Learner A/B) | **PASS** | Guest public catalog `GET /courses`, `GET /categories` `200` (`KI-07` fixed), `/auth/me` `401`; non-admin `403`, ownership `403`, `DRAFT` `409`, `ENROLMENT_FORBIDDEN` `403`, `NOT_ENROLLED` `403`, unenrolled attempt `403 ASSESSMENT_FORBIDDEN`, `<90%` `422`, `FORBIDDEN_ATTEMPT` `403`, `MAX_ATTEMPTS_EXCEEDED` `403` |
+| `02-authz-negative` (TA) | Teaching Assistant (`canGrade: false/true`, team, enrolment, real essay grading) | **PASS** | Outsider `403`, TA self-elevation `403`, TA self-enrol `403`, TA lists learners `200`, TA with `canGrade=false` blocked from grading (`403 ASSESSMENT_FORBIDDEN`) → granted `canGrade=true` → grades essay (`200 GRADED`) |
+| `03-offline-sync` (1) | Learning Sync (furthest-wins, Lost ACK `DUPLICATE`, `V11` `OPERATION_ID_REUSED`, batch > 100) | **PASS** | `200s < 400s` → `IGNORED`, `570s` & `COMPLETE_LESSON` → `APPLIED`, exact retry → `DUPLICATE`, reused `operationId` with different payload (`590s`) → `REJECTED (OPERATION_ID_REUSED)`, `101` ops → `400 SYNC_BATCH_TOO_LARGE` |
+| `03-offline-sync` (2) | Offline Assessment Guard (`PRACTICE`, `GRADED`, `LOCKED`) & Token Refresh / Logout | **PASS** | Enrolled learner downloads `PRACTICE` (`200`), syncs with `localAttemptId` (`V13`) → `APPLIED`, Lost ACK retry → `DUPLICATE`; `GRADED` download blocked (`403`) and batch sync returns `200` with `results[0].status = REJECTED (OFFLINE_GRADED_SUBMISSION_FORBIDDEN)`; refresh token & logout clear `sessionStorage` and redirect to `/`; `LOCKED` account rejected by `AccountStateFilter` (`V10`) with `401 TOKEN_REVOKED` |
+| `04-a11y-responsive` (1) | Keyboard-only navigation (`Tab` + `Enter`) & semantic audit | **PASS** | Keyboard login & Navbar dropdown via `Enter` work; `<main>`, `<nav>`, and `0` unlabeled buttons on `/user` |
+| `04-a11y-responsive` (2) | Responsive (`1280px`, `768px`, `375px`) & `200%` font scaling | **PASS** (overflow recorded) | See Section 3 & screenshots in `docs/qa/evidence/` |
+| `04-a11y-responsive` (3) | Preferences API (`GET`, `PUT` `fontScale=150`/`DARK`/`highContrast`, `reset`) | **PASS** | `200 OK`; `fontScale=200` returns `400` due to DB constraint `80..150` (`KI-10a`) |
 
 ---
 
-## 3. Kết quả Responsive & Cỡ chữ 200%
+## 3. Responsive, 200% Font Scaling & Lighthouse Accessibility
 
-Số đo `document.documentElement.scrollWidth - window.innerWidth` (tràn ngang `> 0px` là lỗi layout):
+Horizontal overflow measured via `document.documentElement.scrollWidth - window.innerWidth` (`> 0px` indicates layout overflow):
 
-| Màn hình / Route | Desktop `1280×720` | Tablet `768×1024` | Mobile `375×812` | Cỡ chữ `200%` (`1280×720`) |
+| Route | Desktop `1280×720` | Tablet `768×1024` | Mobile `375×812` | `200%` Font (`1280×720`) |
 |---|---:|---:|---:|---:|
-| `/` (`Home`) | `0px` (OK) | `0px` (OK) | **`101px` (Tràn ngang)** | — |
+| `/` (`Home`) | `0px` (OK) | `0px` (OK) | **`101px` (Overflow)** | — |
 | `/auth/login` | `0px` (OK) | `0px` (OK) | `0px` (OK) | `0px` (OK) |
 | `/auth/register` | `0px` (OK) | `0px` (OK) | `0px` (OK) | — |
-| `/admin` | — | — | — | **`142px` (Tràn ngang)** |
+| `/admin` | — | — | — | **`142px` (Overflow)** |
 
-Bằng chứng ảnh chụp đã lưu tại `docs/qa/evidence/` (gồm 11 ảnh Responsive/200% và 2 ảnh báo cáo Lighthouse: `lighthouse-a11y-home.png`, `lighthouse-a11y-login.png`).
+Evidence screenshots are stored in `docs/qa/evidence/` (11 Responsive/200% PNGs + 2 Lighthouse reports: `lighthouse-a11y-home.png`, `lighthouse-a11y-login.png`).
 
-- **Kết quả Chrome Lighthouse Accessibility:**
-  - `/` (`http://localhost:5173/`): **100 / 100** (`0` audit lỗi).
-  - `/auth/login` (`http://localhost:5173/auth/login`): **97 / 100** (`1` audit lỗi: `landmark-one-main` — trang chưa bọc nội dung trong thẻ `<main>`).
+- **Chrome Lighthouse Accessibility (Re-tested `2026-12-12`):**
+  - `/` (`http://localhost:5173/`): **`100 / 100`** (`0` failed audits).
+  - `/auth/login` (`http://localhost:5173/auth/login`): **`100 / 100`** (`0` failed audits — improved from `97/100` in Round 1 after adding `<main>` and `role="alert"`).
 
 ---
 
-## 4. Kết quả đo NFR thực tế (`docs/qa/nfr-results.json`)
+## 4. NFR Latency & Rate-Limit Benchmark (`docs/qa/nfr-results.json`)
 
-Đo trực tiếp trên `http://localhost:8080` ngày `2026-12-05`:
+Measured against `http://localhost:8080` on **`2026-12-12`** (`Windows + Docker PostgreSQL 17.12 + Spring Boot 4.1.2 / Java 27`):
 
-| Endpoint / Kịch bản | Mẫu | OK | Lỗi | Min (ms) | Avg (ms) | p50 (ms) | p95 (ms) | Max (ms) |
+| Endpoint | Samples | OK | Errors | Min (ms) | Avg (ms) | p50 (ms) | p95 (ms) | Max (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `POST /api/v1/auth/login` (BCrypt + JWT) | 4 | 4 | 0 | 80.12 | 101.23 | 86.69 | 146.67 | 146.67 |
-| `GET /api/v1/auth/me` | 30 | 30 | 0 | 5.39 | 7.71 | 7.46 | 11.92 | 12.97 |
-| `GET /api/v1/me/preferences` | 30 | 30 | 0 | 5.31 | 7.26 | 6.65 | 9.97 | 17.81 |
-| `PUT /api/v1/me/preferences` | 20 | 20 | 0 | 11.21 | 34.31 | 35.56 | 49.27 | 54.72 |
-| `GET /api/v1/categories` | 20 | 20 | 0 | 6.89 | 12.12 | 9.59 | 21.01 | 25.77 |
-| `GET /api/v1/admin/dashboard` | 20 | 20 | 0 | 13.47 | 19.39 | 18.09 | 24.63 | 29.90 |
-| `GET /api/v1/admin/users?q=quynhan&status=ACTIVE` | 20 | 20 | 0 | 6.46 | 7.53 | 6.87 | 8.18 | 15.82 |
-| `GET /api/v1/offline/practice-packages/{id}` | 20 | 20 | 0 | 9.91 | 12.40 | 11.88 | 14.30 | 17.12 |
-| `POST /api/v1/offline/sync` (practice attempt) | 15 | 15 | 0 | 13.27 | 28.22 | 19.46 | 57.33 | 57.33 |
-| `GET /api/v1/courses` (lỗi `sub_title`) | 5 | 0 | 5 (500) | 21.00 | 35.69 | 37.68 | 42.87 | 42.87 |
+| `POST /api/v1/auth/login` (BCrypt + JWT) | 4 | 4 | 0 | 79.23 | 93.06 | 80.33 | 132.14 | 132.14 |
+| `GET /api/v1/auth/me` | 30 | 30 | 0 | 5.41 | 8.59 | 7.24 | 16.86 | 19.73 |
+| `GET /api/v1/me/preferences` | 30 | 30 | 0 | 6.47 | 11.41 | 9.70 | 20.06 | 26.88 |
+| `PUT /api/v1/me/preferences` | 20 | 20 | 0 | 8.78 | 14.29 | 11.01 | 26.88 | 39.52 |
+| `GET /api/v1/categories` | 20 | 20 | 0 | 6.30 | 8.44 | 7.96 | 11.92 | 12.03 |
+| `GET /api/v1/admin/dashboard` | 20 | 20 | 0 | 54.63 | 75.22 | 66.91 | 102.40 | 161.80 |
+| `GET /api/v1/admin/users?q=quynhan&status=ACTIVE` | 20 | 20 | 0 | 6.56 | 7.50 | 7.28 | 8.36 | 8.46 |
+| `GET /api/v1/offline/practice-packages/{id}` | 20 | 20 | 0 | 10.51 | 13.63 | 12.21 | 21.32 | 22.20 |
+| `POST /api/v1/offline/sync` (practice attempt) | 15 | 15 | 0 | 14.32 | 26.96 | 22.98 | 60.90 | 60.90 |
+| `GET /api/v1/courses` (public catalog) | 20 | 20 | 0 | 4.72 | 6.81 | 6.50 | 7.86 | 10.87 |
 
-- **Kiểm tra Security Rate Limit (`RateLimitFilter`):** Gửi 6 request `POST /api/v1/auth/login` liên tiếp sai mật khẩu trong < 5s → kết quả `[401, 429, 429, 429, 429, 429]` → kích hoạt chống brute-force thành công sau 5 lần/phút/IP (`CAPACITY = 5`).
+- **Security Rate Limit Check (`RateLimitFilter`):** 6 consecutive invalid `POST /api/v1/auth/login` requests within `< 5s` returned `[401, 429, 429, 429, 429, 429]` → brute-force protection enforced (`CAPACITY = 5` req/min/IP).

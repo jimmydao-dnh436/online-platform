@@ -97,12 +97,24 @@ async function main() {
   };
 
   for (const acc of [insCreds, lrnCreds]) {
-    const r = await fetch(`${API_BASE}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(acc),
-    });
-    if (!r.ok) throw new Error(`Register failed: ${r.status}`);
+    let ok = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(`${API_BASE}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(acc),
+      });
+      if (r.ok) {
+        ok = true;
+        break;
+      }
+      if (r.status === 429) {
+        await sleep(62_000);
+        continue;
+      }
+      throw new Error(`Register failed: ${r.status} ${await r.text()}`);
+    }
+    if (!ok) throw new Error('Register failed after rate-limit retries');
   }
 
   const insLogin = await loginWithWait(insCreds.username, insCreds.password);
@@ -121,9 +133,75 @@ async function main() {
   const insAuth = { Authorization: `Bearer ${insToken}`, 'Content-Type': 'application/json' };
   const lrnAuth = { Authorization: `Bearer ${lrnToken}`, 'Content-Type': 'application/json' };
 
+  // Create real Category -> Course -> Section -> Lesson -> Publish (V9 expectedVersion) -> Enrol learner (V8 RBAC)
+  let categoryId;
+  const catRes = await fetch(`${API_BASE}/categories/add`, {
+    method: 'POST',
+    headers: admAuth,
+    body: JSON.stringify({
+      title: `NFR Cat ${suf}`,
+      description: 'NFR benchmark category',
+      status: 'PUBLIC',
+    }),
+  });
+  if (catRes.ok) {
+    categoryId = (await catRes.json()).id;
+  } else {
+    const cats = await (await fetch(`${API_BASE}/categories`, { headers: admAuth })).json();
+    categoryId = cats[0].id;
+  }
+
+  const courseRes = await fetch(`${API_BASE}/instructor/courses`, {
+    method: 'POST',
+    headers: insAuth,
+    body: JSON.stringify({
+      title: `NFR Course ${suf}`,
+      subtitle: 'Benchmark',
+      description: 'NFR benchmark course',
+      level: 'BEGINNER',
+      requirements: '',
+      thumbnailUrl: '',
+      categoryId,
+    }),
+  });
+  if (!courseRes.ok) throw new Error(`Create course failed: ${courseRes.status} ${await courseRes.text()}`);
+  const course = await courseRes.json();
+
+  const secRes = await fetch(`${API_BASE}/instructor/courses/${course.id}/sections`, {
+    method: 'POST',
+    headers: insAuth,
+    body: JSON.stringify({ title: 'NFR Section 1', description: '' }),
+  });
+  const sec = await secRes.json();
+
+  await fetch(`${API_BASE}/instructor/courses/${course.id}/sections/${sec.id}/lessons`, {
+    method: 'POST',
+    headers: insAuth,
+    body: JSON.stringify({
+      title: 'NFR Lesson 1',
+      description: '',
+      contentType: 'TEXT',
+      contentUrl: null,
+      content: 'Benchmark lesson',
+      durationSeconds: null,
+    }),
+  });
+
+  const pubCourseRes = await fetch(`${API_BASE}/instructor/courses/${course.id}/visibility`, {
+    method: 'PATCH',
+    headers: insAuth,
+    body: JSON.stringify({ visibility: 'PUBLISHED', expectedVersion: course.version }),
+  });
+  if (!pubCourseRes.ok) throw new Error(`Publish course failed: ${pubCourseRes.status} ${await pubCourseRes.text()}`);
+
+  const enrolRes = await fetch(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
+    method: 'POST',
+    headers: lrnAuth,
+  });
+  if (!enrolRes.ok) throw new Error(`Enrol failed: ${enrolRes.status} ${await enrolRes.text()}`);
+
   // Create & publish a PRACTICE assessment to benchmark assessment + offline sync APIs
-  const dummyCourseId = randomUUID();
-  const asmRes = await fetch(`${API_BASE}/courses/${dummyCourseId}/assessments`, {
+  const asmRes = await fetch(`${API_BASE}/courses/${course.id}/assessments`, {
     method: 'POST',
     headers: insAuth,
     body: JSON.stringify({
@@ -135,6 +213,7 @@ async function main() {
       maxAttempts: null,
     }),
   });
+  if (!asmRes.ok) throw new Error(`Create assessment failed: ${asmRes.status} ${await asmRes.text()}`);
   const asm = await asmRes.json();
 
   await fetch(`${API_BASE}/assessments/${asm.id}/questions`, {
@@ -211,6 +290,7 @@ async function main() {
         body: JSON.stringify({
           items: [
             {
+              localAttemptId: randomUUID(),
               assessmentId: asm.id,
               score: 10,
               startedAt: new Date(Date.now() - 30_000).toISOString(),
@@ -223,8 +303,8 @@ async function main() {
   );
 
   results.push(
-    await measure('GET /api/v1/courses (known bug: sub_title mismatch)', 5, () =>
-      fetch(`${API_BASE}/courses`, { headers: lrnAuth }),
+    await measure('GET /api/v1/courses (public catalog)', 20, () =>
+      fetch(`${API_BASE}/courses`),
     ),
   );
 
