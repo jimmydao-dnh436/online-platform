@@ -91,12 +91,12 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("""
             select u from UserEntity u
             where (:status is null or u.status = :status)
-              and (:pattern is null
-                   or lower(u.username) like lower(:pattern) escape '!'
-                   or lower(u.email) like lower(:pattern) escape '!'
-                   or lower(u.displayName) like lower(:pattern) escape '!')
+              and (cast(:pattern as string) is null
+                   or lower(u.username) like lower(cast(:pattern as string)) escape '!'
+                   or lower(u.email) like lower(cast(:pattern as string)) escape '!'
+                   or lower(u.displayName) like lower(cast(:pattern as string)) escape '!')
             order by u.createdAt desc, u.id desc
-            """)
+        """)
     Page<UserEntity> searchByPattern(@Param("pattern") String pattern, @Param("status") AccountStatus status,
             Pageable pageable);
 
