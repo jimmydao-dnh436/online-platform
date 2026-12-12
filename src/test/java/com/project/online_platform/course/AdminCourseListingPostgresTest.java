@@ -15,11 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.project.online_platform.shared.web.Pages;
 
-/**
- * The admin course listing pages through {@link CourseApi#searchCourses}. Without a defined sort PostgreSQL may return
- * rows in any order, so a course can appear on two pages (or on none) while the table changes between page requests.
- * The listing is ordered by last update, then by id as a tie-breaker, so the order is total and pages never overlap.
- */
 class AdminCourseListingPostgresTest extends CoursePostgresTestBase {
 
     @Autowired
@@ -42,9 +37,13 @@ class AdminCourseListingPostgresTest extends CoursePostgresTestBase {
             jdbc.update("UPDATE courses SET updated_at = ? WHERE id = ?", Timestamp.from(updatedAt), id);
             seeded.add(new Seeded(id, updatedAt));
         }
+        // Compare UUIDs by canonical string (unsigned byte order, matching PostgreSQL UUID ordering).
         List<UUID> expected = seeded.stream()
-                .sorted(Comparator.comparing(Seeded::updatedAt).thenComparing(Seeded::id).reversed())
-                .map(Seeded::id).toList();
+                .sorted(Comparator.comparing(Seeded::updatedAt)
+                        .thenComparing(s -> s.id().toString())
+                        .reversed())
+                .map(Seeded::id)
+                .toList();
 
         List<UUID> paged = new ArrayList<>();
         for (int page = 0; page < 4; page++) {
