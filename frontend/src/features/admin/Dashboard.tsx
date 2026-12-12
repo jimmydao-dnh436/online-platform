@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "../../services/api";
-import { Users, UserPlus, CircleCheck, Activity, Percent} from "lucide-react";
+import { Users, UserPlus, CircleCheck, Activity, Percent, RefreshCw } from "lucide-react";
 import type { Figures, CourseFigures, DashboardResponse } from "../../services/interfaces";
+import Button from "../../components/Button";
 
 const gridLayout =
     "grid grid-cols-[minmax(240px,1fr)_136px_142px_100px_136px_111px_88px_200px] items-center gap-6 px-5";
@@ -20,6 +21,7 @@ const columns = [
 const Dashboard = () => {
     const [rows, setRows] = useState<CourseFigures[]>([]);
     const [figures, setFigures] = useState<Figures>();
+    const [isRefreshing, setIsRefreshing] = useState(false);
 
     const stats = [
     {
@@ -54,17 +56,24 @@ const Dashboard = () => {
     },
     ];
 
-    useEffect(() => {
-        const fetchCourses = async () => {
-            const response = await apiFetch("/admin/dashboard");
-            const data: DashboardResponse = await response.json();
+    
 
-            setRows(data.courses);
-            setFigures(data.figures);
-        };
-
-        fetchCourses();
+    const fetchDashboard = useCallback(async () => {
+      setIsRefreshing(true);
+      try {
+        const response = await apiFetch("/admin/dashboard");
+        if (!response.ok) return;
+        const data: DashboardResponse = await response.json();
+        setRows(data.courses);
+        setFigures(data.figures);
+      } finally {
+        setIsRefreshing(false);
+      }
     }, []);
+
+    useEffect(() => {
+      fetchDashboard();
+    }, [fetchDashboard]);
 
     return (
           <div className="space-y-6">
@@ -72,11 +81,24 @@ const Dashboard = () => {
         Admin &gt; Dashboard
       </p>
 
-      <div>
-        <h1 className="text-3xl font-bold">Dashboard</h1>
-        <p className="text-muted-foreground mt-1">
-          Overview of your learning platform.
-        </p>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">Dashboard</h1>
+          <p className="text-muted-foreground mt-1">
+            Overview of your learning platform.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          onClick={fetchDashboard}
+          disabled={isRefreshing}
+          className="h-11 shrink-0 cursor-pointer font-semibold text-[13px] leading-4"
+        >
+          <RefreshCw size={18} className={isRefreshing ? "animate-spin" : ""} />
+          Refresh
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">

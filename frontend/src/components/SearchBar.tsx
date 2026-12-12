@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import searchIcon from "../../../assets/search.svg";
+import searchIcon from "../assets/search.svg";
 
-interface SearchCoursesProps {
+interface SearchBarProps {
   value?: string;
   onChange?: (value: string) => void;
   onSubmit?: (value: string) => void;
@@ -9,13 +9,13 @@ interface SearchCoursesProps {
   className?: string;
 }
 
-const SearchCourses = ({
+const SearchBar = ({
   value,
   onChange,
   onSubmit,
   placeholder = "Search by course title",
   className = "",
-}: SearchCoursesProps) => {
+}: SearchBarProps) => {
   const [internalValue, setInternalValue] = useState("");
   const isControlled = value !== undefined;
   const currentValue = isControlled ? value : internalValue;
@@ -37,7 +37,7 @@ const SearchCourses = ({
     <form
       role="search"
       onSubmit={handleSubmit}
-      className={`bg-white border border-[#e2e8f0] border-solid h-11 w-full rounded-2 px-3 transition-colors focus-within:border-blue-400 ${className}`}
+      className={`bg-white border border-[#e2e8f0] border-solid h-11 w-full rounded-lg px-3 transition-colors focus-within:border-blue-400 ${className}`}
     >
       <label className="flex size-full cursor-text items-center gap-2">
         <img
@@ -61,4 +61,4 @@ const SearchCourses = ({
   );
 };
 
-export default SearchCourses;
+export default SearchBar;

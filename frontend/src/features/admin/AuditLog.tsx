@@ -2,6 +2,19 @@ import { useState, useEffect } from "react";
 import { apiFetch } from "../../services/api";
 
 const AuditLog = () => {
+    const [auditlogs, setAuditlogs] = useState();
+    useEffect(() => {
+        const fetchAuditlogs = async () => {
+            const response = await apiFetch("/admin/audit-log");
+            const data = await response.json();
+
+            console.log(data);
+            setAuditlogs(data);
+        }
+
+        fetchAuditlogs();
+    }, [])
+
     return (
         <div className="space-y-6">
             <p className="text-sm text-muted-foreground">Admin &gt; Audit log</p>
