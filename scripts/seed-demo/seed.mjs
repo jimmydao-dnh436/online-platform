@@ -34,7 +34,13 @@ function validateContent() {
       for (const lesson of section.lessons) {
         assert(!lessonTitles.has(lesson.title), `Duplicate lesson: ${lesson.title}`);
         lessonTitles.add(lesson.title);
-        assert(lesson.content.length >= 300, `Lesson content is too short: ${lesson.title}`);
+        const type = lesson.contentType || 'TEXT';
+        if (type === 'TEXT') {
+          assert(lesson.content && lesson.content.length >= 300, `Lesson content is too short: ${lesson.title}`);
+        } else {
+          assert(typeof lesson.contentUrl === 'string' && lesson.contentUrl.startsWith('https://'),
+            `Lesson ${lesson.title} (${type}) requires an https:// contentUrl`);
+        }
         lessonCount++;
       }
     }
@@ -151,7 +157,7 @@ async function ensureCourse(course, categoryIds, instructorToken) {
         description: course.description,
         level: course.level,
         requirements: course.requirements,
-        thumbnailUrl: null,
+        thumbnailUrl: course.thumbnailUrl ?? null,
         categoryId: categoryIds.get(course.category),
       },
     });
@@ -174,15 +180,25 @@ async function ensureCourse(course, categoryIds, instructorToken) {
     for (const lesson of section.lessons) {
       if (current.lessons?.some((row) => row.title === lesson.title)) continue;
       assert(found.status === 'DRAFT', `Published course ${course.title} is missing a lesson; review it manually.`);
+      const type = lesson.contentType || 'TEXT';
+      const lessonBody = type === 'TEXT'
+        ? {
+            title: lesson.title,
+            description: lesson.description,
+            contentType: 'TEXT',
+            content: lesson.content,
+            durationSeconds: lesson.durationSeconds ?? 600,
+          }
+        : {
+            title: lesson.title,
+            description: lesson.description,
+            contentType: type,
+            contentUrl: lesson.contentUrl,
+            ...(lesson.durationSeconds ? { durationSeconds: lesson.durationSeconds } : {}),
+          };
       await request('POST', `${sectionPath}/${current.id}/lessons`, {
         token: instructorToken,
-        body: {
-          title: lesson.title,
-          description: lesson.description,
-          contentType: 'TEXT',
-          content: lesson.content,
-          durationSeconds: 600,
-        },
+        body: lessonBody,
       });
       console.log(`Added lesson ${lesson.title}.`);
     }

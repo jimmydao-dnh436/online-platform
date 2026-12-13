@@ -2,7 +2,7 @@
 
 This is a **manual** seed for the current Spring Boot API. It does not run at application startup, use the legacy `demo` profile, or bypass business rules with direct SQL. Titles and lesson copy are original educational content and contain no “demo” labels. The data is intended for a disposable local/staging database, not production.
 
-It prepares three public categories, three published courses, twelve text lessons in six sections, and four published assessments (three PRACTICE and one GRADED, eight questions in total). It also creates two fictional accounts and enrols the learner in all three courses:
+It prepares **8 public categories**, **16 published courses** (across `BEGINNER`, `INTERMEDIATE`, and `ADVANCED` levels), **92 lessons** covering all four material types (`VIDEO` with direct Harvard CS50 / MIT OCW / freeCodeCamp / Google Chrome Developers lectures plus two native HTML5 `.mp4` clips, `DOCUMENT`, `SLIDES`, and offline-ready `TEXT` lessons), and **33 questions** across `PRACTICE` and `GRADED` (MCQ + Essay) assessments. It also creates two fictional accounts and enrols the learner in all 16 courses:
 
 | Username | Display name | Role in this sample |
 |---|---|---|
@@ -34,10 +34,10 @@ The default API URL is localhost. To target a remote staging API, set `SEED_API_
 
 ## What to try after loading
 
-1. Open the public `/courses` page: search for “SQL”, “HTTP”, or “Accessible”. Each course has a complete outline and readable lesson content.
-2. Sign in as `jordan.lee` with the supplied sample password. `/learn` has three enrolled courses with progress untouched, so you can test resume, position saving and lesson completion.
-3. Sign in as `taylor.nguyen` to inspect courses and assessment authoring. The SQL course includes a GRADED assessment with a multiple-choice and an essay question; the other assessments are PRACTICE.
-4. Sign in as ADMIN and inspect the three categories and courses. The names are ordinary catalogue content; no placeholder images or external video links are required.
+1. Open the public `/courses` page: browse all **16 courses** with thumbnails, filter across **8 categories** and 3 levels, or search for “SQL”, “Python”, “Docker”, “AI”, “Cybersecurity”, or “PWA”.
+2. Sign in as `jordan.lee` with the supplied sample password. `/learn` lists all **16 enrolled courses** with untouched progress so you can test video playback (`VIDEO`), external lecture notes/slides (`DOCUMENT`/`SLIDES`), offline-ready reading (`TEXT`), progress saving, resume, and `PRACTICE`/`GRADED` assessments.
+3. Sign in as `taylor.nguyen` to inspect all 16 authored courses, edit sections/lessons, grade submitted `GRADED` essay attempts (in SQL, Python, Docker, Testing & CI/CD, and Cybersecurity courses), and publish grades.
+4. Sign in as `ADMIN` (`/admin`) to inspect the dashboard metrics, 8 public categories, 16 courses, users, and audit logs.
 
 ## Re-run behavior and safety
 
