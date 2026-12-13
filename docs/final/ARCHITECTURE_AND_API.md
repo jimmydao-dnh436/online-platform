@@ -58,3 +58,56 @@ Notable current behavior: there is **no category DELETE endpoint** (categories s
 `frontend/src/router.tsx` mounts these routes. Public: `/`, `/courses`, `/courses/:slug`, `/explore` (redirect) and `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`. Authenticated: `/account` (profile, password, display/accessibility settings), `/learn` and `/learn/:courseId` (player), `/learn/:courseId/assessments`, `/attempts/:attemptId` and `/attempts/:attemptId/result`, `/offline/practice/:assessmentId`, and instructor routes `/instructor`, `/instructor/courses/new`, `/instructor/courses/:id`, `/instructor/courses/:courseId/assessments`, `/instructor/assessments/:assessmentId` (editor) and `/instructor/attempts/:attemptId/grade`. Administrator only: `/admin/users`, `/admin/courses`, `/admin/categories`, `/admin/reports`, `/admin/audit-log`. Unknown paths render a not-found page.
 
 PWA pieces in `frontend/`: `public/manifest.webmanifest`, `public/sw.js` (app-shell cache, registered only in production builds), a connectivity banner, and `src/services/offlineLearning.ts` (IndexedDB, account-scoped lesson/practice storage plus progress and practice queues). Verified on 12 December 2026 against a rebuilt backend and throwaway PostgreSQL 17: core Playwright specs 01-04 (11 passed), `04-assessment-ui.spec.ts` (3 passed, mocked API) and `05-pwa-shell.spec.ts` (1 passed, production build). Remaining gaps: a search of `frontend/src` found no browser UI for discussion, announcements, deadline reminders, notifications or notification preferences (these exist only as backend endpoints); install-prompt evidence and a real-backend offline lesson run are not recorded; see KI-FINAL-01 and KI-FINAL-02.
+
+## Deployment view (Docker Compose)
+
+The repository provides a single-host three-container setup (`docker-compose.prod.yml`). Public TLS/HTTPS termination is handled externally by a reverse proxy in front of the host ports.
+
+```mermaid
+flowchart TB
+  subgraph Client["User Device (Browser / Installed PWA)"]
+    SPA["React 19 SPA (Vite 8 bundle)"]
+    SW["Service Worker (sw.js)<br/>App-shell Cache"]
+    IDB[("IndexedDB<br/>Account-scoped lessons, practice & queues")]
+    SPA <--> SW
+    SPA <--> IDB
+  end
+
+  subgraph Host["Production Host (Docker Compose)"]
+    Proxy["Reverse Proxy / TLS (External HTTPS)"]
+    FE["Frontend Container (Nginx :80)<br/>Static SPA + manifest.webmanifest"]
+    BE["Backend Container (Temurin JRE 25 :8080)<br/>Spring Boot 4.1.2 Modular Monolith<br/>Flyway V1–V22 (ddl-auto: none)"]
+    DB[("PostgreSQL 17 Container<br/>Internal network only")]
+
+    Proxy --> FE
+    Proxy --> BE
+    BE --> DB
+  end
+
+  SPA -->|"HTTPS (Static assets)"| Proxy
+  SPA -->|"HTTPS /api/v1/* (JSON + Bearer JWT)"| Proxy
+
+```
+
+## PWA & Offline Synchronization Architecture (Direction 7)
+Offline capabilities are scoped to the authenticated account inside IndexedDB (`frontend/src/services/offlineLearning.ts`) and strictly guard against unauthorized offline graded exams.
+
+```mermaid
+flowchart LR
+subgraph Online["1. Online Preparation"]
+L1["Save Text Lessons Offline"] --> IDB_L[("IndexedDB: Cached Lessons")]
+L2["GET /api/v1/offline/practice-packages/{id}<br/>(PRACTICE only; GRADED -> 403)"] --> IDB_P[("IndexedDB: Practice Packages")]
+end
+
+subgraph Offline["2. Offline Execution (sw.js serves app shell)"]
+IDB_L --> Study["Study Lesson & Track Position"]
+Study --> Q_Prog[("Progress Queue<br/>operationId (UUID), recordedAt")]
+IDB_P --> Quiz["Self-Grade Practice Quiz"]
+Quiz --> Q_Prac[("Practice Queue<br/>localAttemptId (UUID), timestamps")]
+end
+
+subgraph Reconnect["3. Reconnection Sync (Idempotent)"]
+Q_Prog -->|"POST /api/v1/learning/sync<br/>(<=100 ops, sorted by recordedAt)"| S_Learn["Learning Sync Service<br/>Furthest-wins + SHA-256 digest<br/>PK: (user_id, operation_id)"]
+Q_Prac -->|"POST /api/v1/offline/sync<br/>(<=100 items)"| S_Off["Offline Guard Service<br/>Dedup: (student_id, local_attempt_id)<br/>Score stored as NULL"]
+end
+```

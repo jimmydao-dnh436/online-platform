@@ -237,6 +237,8 @@ Modules call each other only through public APIs (`UserApi`, `CourseApi`, `Learn
 
 ## Module: user (auth) - `AuthController`, `@RequestMapping("/api/v1/auth")`, 8 endpoints
 
+Password rule: 8–72 ASCII characters (BCrypt byte limit), containing at least one uppercase letter, one lowercase letter, one digit, and one special character.
+
 ### `POST /api/v1/auth/register`
 **Purpose:** Create a USER/ACTIVE account without logging the user in.
 **Access:** public (`SecurityConfig.PUBLIC_POST_ENDPOINTS`); rate limited.
@@ -1944,9 +1946,9 @@ Any other `ApiException` code from the study path is stored the same way as the 
 | createdAt, updatedAt | Instant | |
 | questions[] | object | `id, questionOrder, questionType, content, optionsJson (string), correctAnswer, explanation, points`, ordered by `questionOrder` |
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"","mode":"PRACTICE","status":"PUBLISHED","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":10,"gradesPublished":false,"version":1,"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"SINGLE_CHOICE","content":"Q?","optionsJson":"[\"A\",\"B\"]","correctAnswer":"A","explanation":"Why","points":10}]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"","mode":"PRACTICE","status":"PUBLISHED","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":10,"gradesPublished":false,"version":1,"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"Q?","optionsJson":"[\"A\",\"B\"]","correctAnswer":"A","explanation":"Why","points":10}]}
 ```
-(`questionType` value shown is illustrative; enum values were not read.)
+
 
 **Errors**
 

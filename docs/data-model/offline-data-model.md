@@ -8,7 +8,7 @@ The Offline module (`OfflineSyncController`, `OfflineGuardService`, DTOs `Offlin
 
 | Data | Owner | Table | Described in |
 |---|---|---|---|
-| Offline practice attempts | Assessment | `assessment_attempts` | Assessment data model (no file exists yet in `docs/data-model`; Unverified) |
+| Offline practice attempts | Assessment | `assessment_attempts` | [assessment-data-model.md](assessment-data-model.md) |
 | Lesson-progress sync operations (`operationId` receipts) | Learning | `sync_operations` | [learning-data-model.md](learning-data-model.md) |
 
 `OfflineGuardService` does not use `sync_operations`; that table serves the Learning sync endpoint (by code read, no reference to it in the `offline` package).
@@ -50,5 +50,5 @@ CREATE UNIQUE INDEX uq_assessment_attempts_student_local
 
 ## 3. Points to check
 
-- No Assessment data-model document exists yet, so the full definition of `assessment_attempts` has no file to point to.
+- [assessment-data-model.md](assessment-data-model.md)
 - Race handling of the unique index, and the stored value of `started_at`, are marked Unverified above.

@@ -10,7 +10,7 @@ The Administration module stores only the audit log. Accounts, courses, reports 
 
 ## 1. ERD (Chen notation)
 
-![ERD of the Learning and Administration modules](ERD_final.png)
+See the full V1–V22 ERD in [DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v22)
 
 The ERD is shared with the Learning module. This module owns AUDIT_ENTRY and PERFORMS (top left); the rest is described in the Learning data model.
 

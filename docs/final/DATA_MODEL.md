@@ -1,6 +1,6 @@
 # Current database model summary
 
-**Source of truth:** `src/main/resources/db/migration/V1__*.sql` through `V22__*.sql` in the 12 December 2026 working tree. The per-module column-level descriptions are in `docs/data-model/*.md` (linked below); the images `docs/data-model/ERD_final.png` and `docs/erd/` still require comparison with V1-V22 before use in the final report (Unverified). PostgreSQL 17 is the currently tested engine; JPA schema generation is disabled.
+**Source of truth:** `src/main/resources/db/migration/V1__*.sql` through `V22__*.sql` in the 12 December 2026 working tree. The per-module column-level descriptions are in `docs/data-model/*.md` (linked below). The full V1–V22 Entity-Relationship Diagram is included at the bottom of this document.. PostgreSQL 17 is the currently tested engine; JPA schema generation is disabled.
 
 | Area | Tables created by migrations | Later schema changes that matter |
 |---|---|---|
@@ -17,3 +17,259 @@ V16 adjusts permission mapping so permitted instructors can read the learner lis
 
 
 **Known cross-module foreign keys.** Although the project rule is to pass IDs across modules, the V3/V4 (and V6) SQL declares real foreign keys that cross module boundaries, and the JPA entities still hold plain UUID columns. As documented in the data-model files: `audit_entries.actor_id` to `users` (admin); `courses.instructor_id`, `categories.created_by` and `course_team_members.user_id` to `users` (course); `enrolments` and `lesson_progress` to `users`, `courses` and `lessons` with `ON DELETE CASCADE` (learning); `comments`, `content_reports`, `notifications` and announcements to lessons, courses and users (interaction); `assessments.created_by` and `assessment_attempts.student_id` to `users` (assessment); `user_preferences.user_id` to `users` with `ON DELETE CASCADE` (accessibility). `offline` holds no foreign key. These deviate from rule CON-10 and remain in the applied migrations, which must not be edited. Consequences for user deletion are described in each file.
+
+## Full Entity-Relationship Diagram (Flyway V1–V22)
+
+This diagram reflects all **28 tables** defined across Flyway `V1`–`V22`. Dashed/logical links (`..`) denote ID-only references without database foreign keys; solid lines denote enforced PostgreSQL foreign keys (including the legacy V3/V4/V6 cross-module FKs noted above).
+
+```mermaid
+erDiagram
+    %% ===== USER & ACCESSIBILITY =====
+    users {
+        uuid id PK
+        varchar username UK "lower(username) live"
+        varchar email UK "exact live"
+        varchar platform_role "USER | ADMIN"
+        varchar status "ACTIVE | LOCKED"
+        int auth_version "V10 session ver"
+        timestamptz deleted_at
+    }
+    refresh_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token_hash UK
+        timestamptz expires_at
+        timestamptz revoked_at
+    }
+    password_reset_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token_hash UK
+        timestamptz expires_at
+        timestamptz used_at
+    }
+    user_preferences {
+        uuid user_id PK, FK
+        int font_scale "80..150"
+        varchar theme "LIGHT | DARK"
+        boolean high_contrast
+        int revision
+    }
+
+    users ||--o{ refresh_tokens : "has sessions"
+    users ||--o{ password_reset_tokens : "requests reset"
+    users ||--o| user_preferences : "display settings"
+
+    %% ===== RBAC (SHARED) =====
+    roles {
+        varchar code PK
+        varchar scope "PLATFORM | COURSE"
+    }
+    permissions {
+        varchar code PK
+        varchar scope "PLATFORM | COURSE"
+    }
+    role_permissions {
+        varchar role_code PK, FK
+        varchar permission_code PK, FK
+    }
+
+    roles ||--o{ role_permissions : "grants"
+    permissions ||--o{ role_permissions : "granted to"
+
+    %% ===== COURSE =====
+    categories {
+        uuid id PK
+        varchar slug UK
+        varchar status "PUBLIC | PRIVATE"
+        uuid created_by FK
+    }
+    courses {
+        uuid id PK
+        uuid category_id FK
+        uuid instructor_id FK
+        varchar slug UK
+        varchar status "DRAFT | PUBLISHED | HIDDEN"
+        bigint version "V9 optimistic lock"
+        boolean hidden_by_admin "V9"
+    }
+    sections {
+        uuid id PK
+        uuid course_id FK
+        int position "UK(course_id, position)"
+    }
+    lessons {
+        uuid id PK
+        uuid id_section FK
+        varchar content_type "VIDEO|TEXT|DOCUMENT|SLIDES"
+        int position "UK(id_section, position)"
+    }
+    course_team_members {
+        uuid id PK
+        uuid course_id FK
+        uuid user_id FK
+        boolean can_grade
+    }
+
+    users ||--o{ categories : "creates"
+    categories ||--o{ courses : "classifies"
+    users ||--o{ courses : "owns"
+    courses ||--o{ sections : "contains"
+    sections ||--o{ lessons : "contains"
+    courses ||--o{ course_team_members : "has TA"
+    users ||--o{ course_team_members : "assists in"
+
+    %% ===== LEARNING =====
+    enrolments {
+        uuid id PK
+        uuid user_id FK
+        uuid course_id FK
+        varchar status "ACTIVE|COMPLETED|DROPPED"
+        uuid last_lesson_id
+        bigint version
+    }
+    lesson_progress {
+        uuid id PK
+        uuid enrolment_id FK
+        uuid lesson_id FK
+        int furthest_seconds
+        int furthest_percent
+        timestamptz completed_at
+        bigint version
+    }
+    sync_operations {
+        uuid user_id PK, FK
+        uuid operation_id PK
+        varchar type "SAVE_POSITION|COMPLETE_LESSON"
+        varchar result "APPLIED|DUPLICATE|IGNORED|REJECTED"
+        char payload_digest "V11 SHA-256"
+        timestamptz processed_at
+    }
+
+    users ||--o{ enrolments : "enrols"
+    courses ||--o{ enrolments : "has learners"
+    enrolments ||--o{ lesson_progress : "tracks"
+    lessons ||--o{ lesson_progress : "studied in"
+    users ||--o{ sync_operations : "sync receipts"
+
+    %% ===== ASSESSMENT =====
+    assessments {
+        uuid id PK
+        uuid course_id "logical ref"
+        uuid lesson_id "logical ref"
+        varchar mode "PRACTICE | GRADED"
+        varchar status "DRAFT | PUBLISHED"
+        boolean grades_published
+        uuid created_by FK
+        bigint version "V12"
+    }
+    assessment_questions {
+        uuid id PK
+        uuid assessment_id FK
+        int question_order "V12 UK"
+        varchar question_type "MULTIPLE_CHOICE | ESSAY"
+        numeric points
+    }
+    assessment_attempts {
+        uuid id PK
+        uuid assessment_id FK
+        uuid student_id FK
+        varchar status "IN_PROGRESS|SUBMITTED|GRADED"
+        boolean is_offline_sync
+        uuid local_attempt_id "V13 partial UK"
+        jsonb draft_answers "V22"
+        int draft_revision "V22"
+        boolean auto_submitted "V22"
+        bigint version "V12"
+    }
+    attempt_answers {
+        uuid id PK
+        uuid attempt_id FK
+        uuid question_id FK
+        numeric earned_points "nullable for ESSAY"
+    }
+
+    courses ||..o{ assessments : "has quizzes"
+    users ||--o{ assessments : "authors"
+    assessments ||--o{ assessment_questions : "defines"
+    assessments ||--o{ assessment_attempts : "attempted via"
+    users ||--o{ assessment_attempts : "takes"
+    assessment_attempts ||--o{ attempt_answers : "submits"
+    assessment_questions ||--o{ attempt_answers : "answered by"
+
+    %% ===== INTERACTION =====
+    comments {
+        uuid id PK
+        uuid lesson_id FK
+        uuid course_id FK
+        uuid author_id FK
+        uuid parent_id FK
+        varchar status "VISIBLE | REMOVED"
+        bigint version
+    }
+    content_reports {
+        uuid id PK
+        uuid comment_id FK
+        uuid reporter_id FK
+        varchar status "OPEN|RESOLVED|DISMISSED"
+        bigint version "V15"
+    }
+    course_announcements {
+        uuid id PK
+        uuid course_id FK
+        uuid author_id FK
+    }
+    deadline_reminders {
+        uuid id PK
+        uuid course_id FK
+        uuid created_by FK
+        timestamptz due_at
+        timestamptz claimed_at "V14"
+        timestamptz reminded_at
+    }
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        varchar type
+        varchar dedup_key "V14 partial UK"
+        timestamptz read_at
+    }
+    notification_preferences {
+        uuid user_id PK "V21 no FK"
+        boolean deadline_reminders
+        boolean course_announcements
+        boolean email_enabled
+    }
+
+    lessons ||--o{ comments : "discussed in"
+    comments ||--o{ comments : "1-level reply"
+    comments ||--o{ content_reports : "reported via"
+    courses ||--o{ course_announcements : "announces"
+    courses ||--o{ deadline_reminders : "schedules"
+    users ||--o{ notifications : "receives"
+    users ||..o| notification_preferences : "configures"
+
+    %% ===== ADMIN & SHARED INFRA =====
+    audit_entries {
+        uuid id PK
+        uuid actor_id FK
+        varchar action "V19 8 actions"
+        varchar target_type "ACCOUNT|COURSE|REPORT|CATEGORY"
+        uuid target_id
+        timestamptz occurred_at
+    }
+    audit_entry_details {
+        uuid audit_entry_id PK, FK
+        varchar detail_key PK
+        varchar detail_value
+    }
+    event_publication {
+        uuid id PK
+        text listener_id
+        text event_type
+        timestamptz completion_date
+    }
+
+    users ||--o{ audit_entries : "performs"
+    audit_entries ||--o{ audit_entry_details : "has metadata"
+```

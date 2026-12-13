@@ -8,7 +8,7 @@ Used by [learning-use-cases.md](../use-cases/learning-use-cases.md) and [API_REF
 
 ## 1. ERD (Chen notation)
 
-![ERD of the Learning and Administration modules](ERD_final.png)
+[DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v22)
 
 The ERD is shared by the Learning module and the Administration module (AUDIT_ENTRY, PERFORMS; see the Administration data model). Its legend and constraints are printed under the diagram and repeated below.
 
