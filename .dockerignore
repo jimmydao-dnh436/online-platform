@@ -1,0 +1,12 @@
+# Keep the build context small and keep local secrets out of every image layer.
+target/
+.git/
+.idea/
+.vscode/
+*.log
+.env
+.env.*
+!.env.example
+frontend/
+docs/
+HELP.md

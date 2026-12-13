@@ -6,6 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class PasswordResetEmailSenderTest {
 
@@ -41,5 +47,26 @@ class PasswordResetEmailSenderTest {
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("Permanent SMTP failure");
         assertThat(attempts.get()).isEqualTo(3);
+    }
+
+    @Test
+    void defaultStubNeverLogsTheRawResetToken() {
+        Logger logger = (Logger) LoggerFactory.getLogger(PasswordResetEmailSender.class);
+        Level previous = logger.getLevel();
+        logger.setLevel(Level.TRACE);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            String secretToken = "super-secret-reset-token-value";
+            new PasswordResetEmailSender().sendWithRetry("learner@example.com", secretToken);
+
+            for (ILoggingEvent event : appender.list) {
+                assertThat(event.getFormattedMessage()).doesNotContain(secretToken);
+            }
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
     }
 }

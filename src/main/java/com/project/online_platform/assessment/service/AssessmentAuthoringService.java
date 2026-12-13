@@ -1,0 +1,217 @@
+package com.project.online_platform.assessment.service;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.project.online_platform.assessment.dto.AssessmentResponse;
+import com.project.online_platform.assessment.dto.AssessmentSummaryResponse;
+import com.project.online_platform.assessment.dto.CreateAssessmentRequest;
+import com.project.online_platform.assessment.dto.CreateQuestionRequest;
+import com.project.online_platform.assessment.dto.PageResponse;
+import com.project.online_platform.assessment.model.AssessmentEntity;
+import com.project.online_platform.assessment.model.AssessmentMode;
+import com.project.online_platform.assessment.model.AssessmentQuestionEntity;
+import com.project.online_platform.assessment.model.AssessmentStatus;
+import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
+import com.project.online_platform.assessment.repository.AssessmentRepository;
+import com.project.online_platform.course.CourseApi;
+import com.project.online_platform.course.LessonRef;
+import com.project.online_platform.learning.LearningApi;
+import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.rbac.AccessPolicy;
+import com.project.online_platform.shared.security.rbac.CourseRoles;
+import com.project.online_platform.shared.security.rbac.Permission;
+import com.project.online_platform.shared.security.rbac.RoleCode;
+
+@Service
+public class AssessmentAuthoringService {
+
+    private static final int MAX_PAGE_SIZE = 50;
+
+    private final AssessmentRepository assessments;
+    private final AssessmentQuestionRepository questions;
+    private final CourseApi courseApi;
+    private final LearningApi learningApi;
+    private final AccessPolicy accessPolicy;
+
+    public AssessmentAuthoringService(AssessmentRepository assessments,
+                                      AssessmentQuestionRepository questions,
+                                      CourseApi courseApi,
+                                      LearningApi learningApi,
+                                      AccessPolicy accessPolicy) {
+        this.assessments = assessments;
+        this.questions = questions;
+        this.courseApi = courseApi;
+        this.learningApi = learningApi;
+        this.accessPolicy = accessPolicy;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AssessmentSummaryResponse> listAssessments(UUID courseId,
+                                                                   UUID callerId,
+                                                                   UUID lessonId,
+                                                                   int page,
+                                                                   int size) {
+        courseApi.findCourse(courseId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found"));
+
+        CourseRoles roles = courseApi.courseRolesOf(courseId, callerId);
+        boolean canSeeDrafts = accessPolicy.allows(roles, Permission.ASSESSMENT_UPDATE)
+                || accessPolicy.allows(roles, Permission.ASSESSMENT_GRADE);
+
+        if (!canSeeDrafts) {
+            Set<RoleCode> extraRoles = learningApi.isEnrolled(callerId, courseId)
+                    ? Set.of(RoleCode.STUDENT)
+                    : Set.of();
+            if (!accessPolicy.allows(roles, extraRoles, Permission.ASSESSMENT_TAKE)) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "ASSESSMENT_FORBIDDEN",
+                        "You do not have permission to view assessments for this course");
+            }
+        }
+
+        Pageable pageable = PageRequest.of(
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
+                Sort.by(Sort.Direction.DESC, "createdAt"));
+
+        Page<AssessmentEntity> resultPage;
+        if (canSeeDrafts) {
+            resultPage = (lessonId != null)
+                    ? assessments.findByCourseIdAndLessonId(courseId, lessonId, pageable)
+                    : assessments.findByCourseId(courseId, pageable);
+        } else {
+            resultPage = (lessonId != null)
+                    ? assessments.findByCourseIdAndLessonIdAndStatus(courseId, lessonId, AssessmentStatus.PUBLISHED, pageable)
+                    : assessments.findByCourseIdAndStatus(courseId, AssessmentStatus.PUBLISHED, pageable);
+        }
+
+        return PageResponse.from(resultPage.map(AssessmentSummaryResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public AssessmentResponse getForAuthoring(UUID assessmentId, UUID callerId) {
+        AssessmentEntity assessment = assessments.findById(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_UPDATE);
+        return AssessmentResponse.from(assessment,
+                questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId).stream()
+                        .map(AssessmentResponse.QuestionDto::withAnswer).toList());
+    }
+
+    @Transactional
+    public AssessmentResponse createAssessment(UUID courseId, UUID creatorId, CreateAssessmentRequest req) {
+        courseApi.findCourse(courseId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Course not found"));
+        requirePermission(courseId, creatorId, Permission.ASSESSMENT_CREATE);
+
+        if (req.lessonId() != null) {
+            LessonRef lesson = courseApi.findLessons(List.of(req.lessonId())).get(req.lessonId());
+            if (lesson == null || !courseId.equals(lesson.courseId())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LESSON",
+                        "Lesson does not belong to this course");
+            }
+        }
+
+        AssessmentEntity entity = new AssessmentEntity();
+        entity.setCourseId(courseId);
+        entity.setLessonId(req.lessonId());
+        entity.setTitle(req.title());
+        entity.setDescription(req.description());
+        entity.setMode(req.mode());
+        entity.setTimeLimitMinutes(req.timeLimitMinutes());
+        entity.setMaxAttempts(req.maxAttempts() != null ? req.maxAttempts()
+                : (req.mode() == AssessmentMode.GRADED ? 1 : null));
+        entity.setCreatedBy(creatorId);
+        AssessmentEntity saved = assessments.save(entity);
+        return AssessmentResponse.from(saved, List.of());
+    }
+
+    @Transactional
+    public AssessmentResponse addQuestion(UUID assessmentId, UUID callerId, CreateQuestionRequest req) {
+        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_UPDATE);
+
+        if (assessment.getStatus() != AssessmentStatus.DRAFT) {
+            throw new ApiException(HttpStatus.CONFLICT, "ASSESSMENT_LOCKED",
+                    "Cannot modify questions of a published assessment");
+        }
+
+        QuestionValidator.validate(req.questionType(), req.optionsJson(), req.correctAnswer());
+
+        List<AssessmentQuestionEntity> existing = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
+        boolean orderExists = existing.stream().anyMatch(q -> q.getQuestionOrder() == req.questionOrder());
+        if (orderExists) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_QUESTION_ORDER",
+                    "Question order " + req.questionOrder() + " already exists in this assessment");
+        }
+        // total_points is NUMERIC(6,2): check before saving so an overflow is a 400 and not a database error.
+        BigDecimal newTotal = existing.stream().map(AssessmentQuestionEntity::getPoints)
+                .reduce(req.points(), BigDecimal::add);
+        if (newTotal.compareTo(QuestionValidator.MAX_TOTAL_POINTS) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOTAL_POINTS_TOO_LARGE",
+                    "The total points of an assessment cannot exceed " + QuestionValidator.MAX_TOTAL_POINTS);
+        }
+
+        AssessmentQuestionEntity q = new AssessmentQuestionEntity();
+        q.setAssessmentId(assessmentId);
+        q.setQuestionOrder(req.questionOrder());
+        q.setQuestionType(req.questionType());
+        q.setContent(req.content());
+        q.setOptionsJson(req.optionsJson());
+        q.setCorrectAnswer(req.correctAnswer());
+        q.setExplanation(req.explanation());
+        q.setPoints(req.points());
+        questions.save(q);
+
+        List<AssessmentQuestionEntity> allQuestions = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
+        BigDecimal total = allQuestions.stream()
+                .map(AssessmentQuestionEntity::getPoints)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assessment.setTotalPoints(total);
+        assessments.save(assessment);
+
+        return AssessmentResponse.from(assessment,
+                allQuestions.stream().map(AssessmentResponse.QuestionDto::withAnswer).toList());
+    }
+
+    @Transactional
+    public AssessmentResponse publishAssessment(UUID assessmentId, UUID callerId) {
+        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_PUBLISH);
+
+        List<AssessmentQuestionEntity> allQuestions = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
+        if (assessment.getStatus() == AssessmentStatus.PUBLISHED) {
+            return AssessmentResponse.from(assessment,
+                    allQuestions.stream().map(AssessmentResponse.QuestionDto::withAnswer).toList());
+        }
+
+        if (allQuestions.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_ASSESSMENT",
+                    "Cannot publish an assessment without questions");
+        }
+        assessment.setStatus(AssessmentStatus.PUBLISHED);
+        assessments.save(assessment);
+        return AssessmentResponse.from(assessment,
+                allQuestions.stream().map(AssessmentResponse.QuestionDto::withAnswer).toList());
+    }
+
+    private void requirePermission(UUID courseId, UUID userId, Permission permission) {
+        CourseRoles roles = courseApi.courseRolesOf(courseId, userId);
+        if (!accessPolicy.allows(roles, permission)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ASSESSMENT_FORBIDDEN",
+                    "You do not have permission to perform this action on this assessment");
+        }
+    }
+}

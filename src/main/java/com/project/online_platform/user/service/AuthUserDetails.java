@@ -17,8 +17,10 @@ import com.project.online_platform.user.model.PlatformRole;
  * The account-state flags ({@code isAccountNonLocked} and friends) keep their default of {@code true} on purpose.
  * Spring checks them <em>before</em> the password, so a locked account would be revealed to anyone who merely
  * knows the username. {@code LoginService} checks {@link #locked()} after the password instead.
+ * {@code authVersion} is the account's session version, copied into the issued access token.
  */
-record AuthUserDetails(UUID id, String email, String passwordHash, PlatformRole role, boolean locked)
+record AuthUserDetails(UUID id, String email, String passwordHash, PlatformRole role, boolean locked,
+                       int authVersion)
         implements UserDetails {
 
     /** Prefix Spring expects for roles, so that {@code hasRole('ADMIN')} matches the authority {@code ROLE_ADMIN}. */
@@ -42,6 +44,6 @@ record AuthUserDetails(UUID id, String email, String passwordHash, PlatformRole 
     /** Leaves the password hash out so that logging an authentication can never leak it. */
     @Override
     public String toString() {
-        return "AuthUserDetails[id=" + id + ", email=" + email + ", role=" + role + ", locked=" + locked + "]";
+        return "AuthUserDetails[id=" + id + ", email=" + email + ", role=" + role + ", locked=" + locked + ", authVersion=" + authVersion + "]";
     }
 }

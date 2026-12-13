@@ -1,6 +1,8 @@
 spring:
   application:
     name: online-platform
+  config:
+    import: optional:file:.env[.properties]
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -9,8 +11,32 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: none
+    properties:
+      hibernate:
+        # Group INSERTs of the same entity into JDBC batches (announcement fan-out writes one row per learner).
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+  # Modulith event registry: incomplete publications (a listener that crashed or a process killed mid-delivery) are
+  # delivered again at startup instead of staying unfinished forever. Listeners must therefore be idempotent.
+  # While running, EventPublicationMaintenance resubmits incomplete publications older than app.events.resubmit-older-than
+  # and deletes completed ones older than app.events.completed-retention (app.events.maintenance-enabled=false stops both).
+  modulith:
+    events:
+      republish-outstanding-events-on-restart: true
+
+# The API documentation lists every route and DTO, so it is off unless SPRINGDOC_ENABLED=true is set for the
+# environment (a developer machine or a staging server). The security rules for its paths can stay: with no
+# controller behind them the paths answer 404.
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
 
 app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   jwt:
     secret: ${JWT_SECRET}
     issuer: online-platform

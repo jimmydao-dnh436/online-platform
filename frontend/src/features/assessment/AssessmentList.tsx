@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ClipboardList, Clock3, Play } from "lucide-react";
+import Button from "../../components/ui/Button";
+import EmptyState from "../../components/ui/EmptyState";
+import ErrorMessage from "../../components/ui/ErrorMessage";
+import Pagination from "../../components/ui/Pagination";
+import Spinner from "../../components/ui/Spinner";
+import { useAsync } from "../../hooks/useAsync";
+import { listAssessments, startAttempt } from "../../services/assessmentService";
+import { errorMessage } from "../../services/errors";
+import { cachedAssessmentList, cachedPractice } from "../../services/offlineLearning";
+import { useAuth } from "../../useAuth";
+
+const AssessmentList = () => {
+  const { courseId = "" } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [page, setPage] = useState(0);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string[]>([]);
+  const assessments = useAsync((signal) => user ? cachedAssessmentList(user.id, courseId, page, signal) : listAssessments(courseId, page, signal), [courseId, page, user?.id]);
+
+  const begin = async (id: string) => {
+    setStarting(id);
+    setActionError(null);
+    try {
+      const attempt = await startAttempt(id);
+      navigate(`/attempts/${attempt.attemptId}`);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  return (
+    <div className="page-shell space-y-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link to={`/learn/${courseId}`} className="text-sm font-medium text-blue-800 hover:underline">← Back to course</Link>
+          <p className="mt-4 text-sm font-semibold uppercase tracking-widest text-blue-700">Practice and check your progress</p>
+          <h1 className="mt-1 text-3xl font-bold text-slate-950">Assessments</h1>
+          <p className="mt-2 max-w-2xl text-slate-600">Choose an activity when you are ready. A timed activity starts only after you select Start.</p>
+        </div>
+        <div className="rounded-2xl bg-blue-50 p-3 text-blue-700"><ClipboardList aria-hidden="true" size={28} /></div>
+      </div>
+
+      {actionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{actionError}</div>}
+      {assessments.loading && <Spinner label="Loading assessments" />}
+      {assessments.error !== undefined && <ErrorMessage error={assessments.error} onRetry={assessments.reload} />}
+      {assessments.data && assessments.data.content.length === 0 && (
+        <EmptyState title="No assessments yet" description="Your instructor has not published an assessment for this course." />
+      )}
+      {assessments.data && assessments.data.content.length > 0 && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {assessments.data.content.map((item) => (
+            <article key={item.id} className="surface-card flex flex-col gap-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${item.mode === "PRACTICE" ? "bg-teal-50 text-teal-800" : "bg-amber-50 text-amber-900"}`}>
+                  {item.mode === "PRACTICE" ? "Practice" : "Graded"}
+                </span>
+                <span className="text-sm text-slate-600">{item.totalPoints} points</span>
+              </div>
+              <div className="flex-1">
+                <h2 className="text-xl font-bold text-slate-950">{item.title}</h2>
+                {item.description && <p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p>}
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm text-slate-600">
+                <span className="inline-flex items-center gap-1"><Clock3 size={16} aria-hidden="true" />{item.timeLimitMinutes ? `${item.timeLimitMinutes} minutes` : "No time limit"}</span>
+                <span>{item.maxAttempts ? `${item.maxAttempts} attempt${item.maxAttempts === 1 ? "" : "s"}` : "Unlimited attempts"}</span>
+              </div>
+              <Button loading={starting === item.id} onClick={() => void begin(item.id)} className="w-full sm:w-auto">
+                <Play size={16} aria-hidden="true" /> Start or resume
+              </Button>
+              {item.mode === "PRACTICE" && user && <div className="flex flex-wrap items-center gap-3"><button type="button" className="text-sm font-semibold text-blue-800 underline hover:text-blue-950" onClick={() => { void import("./OfflinePracticePage"); /* Preload the lazy route chunk so the service worker caches it while online. */ void cachedPractice(user.id, item.id).then(() => setSaved((old) => [...old, item.id])).catch((error) => setActionError(errorMessage(error))); }}>Save practice offline</button><Link to={`/offline/practice/${item.id}`} className="text-sm font-semibold text-teal-800 underline hover:text-teal-950">Practise offline →</Link>{saved.includes(item.id) && <span role="status" className="text-sm text-teal-800">Saved on this device</span>}</div>}
+            </article>
+          ))}
+        </div>
+      )}
+      {assessments.data && assessments.data.page.totalPages > 1 && (
+        <Pagination page={assessments.data.page} onChange={setPage} />
+      )}
+    </div>
+  );
+};
+
+export default AssessmentList;

@@ -12,7 +12,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -67,6 +66,15 @@ public class UserEntity {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /**
+     * Session version, copied into the access token's {@code ver} claim. Never written by an entity flush
+     * ({@code updatable = false}): Hibernate updates every column of a loaded entity, so a stale copy could
+     * otherwise roll the counter back and revive revoked tokens. It only changes through
+     * {@code UserRepository.bumpAuthVersion}, one atomic SQL increment.
+     */
+    @Column(name = "auth_version", nullable = false, updatable = false)
+    private int authVersion;
 
     /** Set when the account is soft-deleted; null while it is alive. */
     @Column(name = "deleted_at")

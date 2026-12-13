@@ -55,6 +55,15 @@ final class AuthErrors {
                 "New password must be different from current password");
     }
 
+    /**
+     * 400 VALIDATION_ERROR. Thrown by: PasswordResetService when the new password is longer than BCrypt's 72
+     * bytes. The request DTO already limits it, so this is a second line of defence for other callers.
+     */
+    static ApiException passwordTooLong() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
+                "Password must be at most 72 bytes");
+    }
+
     /** 400 INVALID_RESET_TOKEN. Thrown by: PasswordResetService when the reset token is unknown, expired, or already used. */
     static ApiException invalidResetToken() {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN",

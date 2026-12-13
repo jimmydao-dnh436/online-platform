@@ -32,7 +32,10 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
     @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")
     int revokeIfActive(@Param("id") UUID id, @Param("now") Instant now);
 
-    /** Revokes every token of a user that is still usable (reuse detected). Returns how many rows changed. */
+    /**
+     * Revokes every token of a user that is still usable (reuse detected, or the account was locked by an
+     * administrator). Returns how many rows changed.
+     */
     @Modifying
     @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.userId = :userId and t.revokedAt is null")
     int revokeAllActiveOfUser(@Param("userId") UUID userId, @Param("now") Instant now);
@@ -41,4 +44,16 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
     @Modifying
     @Query("update RefreshTokenEntity t set t.revokedAt = :now where t.tokenHash = :hash and t.revokedAt is null")
     int revokeActiveByHash(@Param("hash") String hash, @Param("now") Instant now);
+
+    /**
+     * Deletes up to {@code batch} tokens that are useless for good: expired, or revoked, before {@code cutoff}.
+     * The limit keeps each statement (and its row locks) short; the caller repeats until fewer than {@code batch}
+     * rows are deleted. Native SQL because JPQL has no {@code LIMIT} in a delete.
+     *
+     * @return how many rows were deleted
+     */
+    @Modifying
+    @Query(value = "DELETE FROM refresh_tokens WHERE id IN (SELECT id FROM refresh_tokens "
+            + "WHERE expires_at < :cutoff OR revoked_at < :cutoff LIMIT :batch)", nativeQuery = true)
+    int deleteStaleBatch(@Param("cutoff") Instant cutoff, @Param("batch") int batch);
 }

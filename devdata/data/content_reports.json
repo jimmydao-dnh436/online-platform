@@ -1,0 +1,167 @@
+[
+  {
+    "id": "a2f6c1d8-5e39-4b07-9c84-1d7b0e3a6f52",
+    "comment_id": "3e7d2a85-c0f1-4b68-9c4a-f2b8d5e01a37",
+    "reporter_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "reason": "Binh luan xin file dap an bai tap, trai voi quy dinh hoc tap cua khoa hoc.",
+    "status": "RESOLVED",
+    "created_at": "2025-10-11T06:20:00+07:00",
+    "resolved_at": "2025-10-11T08:00:00+07:00",
+    "resolved_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "resolution_note": "Da go binh luan xin dap an va nhac nho hoc vien."
+  },
+  {
+    "id": "7d0b93e4-c8a1-4f26-b5d7-e9a2c6f1084b",
+    "comment_id": "3e7d2a85-c0f1-4b68-9c4a-f2b8d5e01a37",
+    "reporter_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "reason": "Hoc vien xin dap an bai tap, can nhac nho de giu cong bang cho nguoi lam bai.",
+    "status": "RESOLVED",
+    "created_at": "2025-10-11T07:05:00+07:00",
+    "resolved_at": "2025-10-11T08:00:00+07:00",
+    "resolved_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "resolution_note": "Da xu ly cung bao cao khac, binh luan da bi go."
+  },
+  {
+    "id": "e5c8a7f1-2b64-4d90-8a3e-b0d1f9c37a26",
+    "comment_id": "7e18a3c6-d5f0-4b49-a9e2-b4c7d1f08e53",
+    "reporter_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "reason": "Binh luan che bai bai giang bang loi le thieu lich su, anh huong den khong khi hoc.",
+    "status": "RESOLVED",
+    "created_at": "2026-01-21T07:45:30+07:00",
+    "resolved_at": "2026-01-21T09:00:00+07:00",
+    "resolved_by": "3f8a1c52-7d4e-4b19-9a36-c2e5d8f01b74",
+    "resolution_note": "Noi dung thieu lich su, da go binh luan."
+  },
+  {
+    "id": "19b4e6d2-f7a0-4c53-a8e1-5c3d9b0f7e84",
+    "comment_id": "3a69d1f4-87c5-4e20-9d0b-e5b2a8c7f163",
+    "reporter_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "reason": "Binh luan nho nguoi khac gui dap an bai tap cuoi khoa, vi pham quy che lam bai.",
+    "status": "RESOLVED",
+    "created_at": "2025-09-23T07:10:20+07:00",
+    "resolved_at": "2025-09-23T08:30:00+07:00",
+    "resolved_by": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "resolution_note": "Da go binh luan xin dap an cuoi khoa."
+  },
+  {
+    "id": "c3e90a75-d148-4b62-9f0d-a7b5e2c81d39",
+    "comment_id": "8b0e5c37-f2d1-4d49-b6a8-c4a1e9f07d35",
+    "reporter_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "reason": "Phan giai thich ve HAVING co ve chua day du, de gay hieu nham cho nguoi moi hoc.",
+    "status": "DISMISSED",
+    "created_at": "2025-08-07T21:00:00+07:00",
+    "resolved_at": "2025-08-08T09:30:00+07:00",
+    "resolved_by": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "resolution_note": "Da kiem tra, noi dung chinh xac va khong vi pham quy dinh."
+  },
+  {
+    "id": "58a1d7c0-e3b9-4f24-8c65-0f2e9a4b1d73",
+    "comment_id": "f8a2d6b0-3c49-4e71-9d05-1b7e5a9c4f13",
+    "reporter_id": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "reason": "Thong tin ve align-items chua chinh xac, trong mot so truong hop no van hoat dong khi container khong dat chieu cao co dinh.",
+    "status": "OPEN",
+    "created_at": "2025-10-06T20:15:00+07:00",
+    "resolved_at": null,
+    "resolved_by": null,
+    "resolution_note": null
+  },
+  {
+    "id": "f0d6b2a9-1c75-4e38-b4a0-8e3c7d5f9a16",
+    "comment_id": "63e0c9d2-8b17-4a54-b1f6-a4d7e3c5092b",
+    "reporter_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "reason": "Binh luan khen ngoi qua muc, co dau hieu spam de tang tuong tac.",
+    "status": "DISMISSED",
+    "created_at": "2025-10-03T09:00:00+07:00",
+    "resolved_at": "2025-10-03T14:30:00+07:00",
+    "resolved_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "resolution_note": "Day la phan hoi chan thanh cua hoc vien, khong phai spam."
+  },
+  {
+    "id": "3b7e5c18-a9d2-4f40-8e61-d2a0c4f7b935",
+    "comment_id": "0f4e8c71-b3a9-4d26-8c05-6a2d7b1e9f38",
+    "reporter_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "reason": "Cau tra loi chua noi ro co nen dung cum tu nay voi cap tren hay khong, de gay hieu nham.",
+    "status": "OPEN",
+    "created_at": "2025-07-22T20:40:12+07:00",
+    "resolved_at": null,
+    "resolved_by": null,
+    "resolution_note": null
+  },
+  {
+    "id": "84c2f9e6-7b03-4a15-9d8c-e1b6a3d0f527",
+    "comment_id": "92b5d0e6-4a18-4f73-a1c9-e8f3b6d2c507",
+    "reporter_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "reason": "Binh luan co dau hieu quang ba mau email cua ben ngoai khoa hoc.",
+    "status": "DISMISSED",
+    "created_at": "2025-08-29T07:30:00+07:00",
+    "resolved_at": "2025-08-29T09:00:00+07:00",
+    "resolved_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "resolution_note": "Khong co dau hieu quang cao, giu nguyen binh luan."
+  },
+  {
+    "id": "d9a35e07-4c18-4b62-a0f3-6c7e1b8d2a54",
+    "comment_id": "cb62e1f7-3a94-4d05-9c8e-2d7b0a5f6e31",
+    "reporter_id": "08d4f6b3-c5a1-47e2-a9d8-7b3e1f5c6a29",
+    "reason": "Cau hoi ve CORS khong thuoc pham vi bai hoc, nen chuyen sang dien dan thao luan chung.",
+    "status": "OPEN",
+    "created_at": "2026-02-21T10:10:00+07:00",
+    "resolved_at": null,
+    "resolved_by": null,
+    "resolution_note": null
+  },
+  {
+    "id": "6e1c8b34-d5f7-4a90-b2e8-9a0d3c5f7b41",
+    "comment_id": "4b7f1d29-e8c6-4a05-9d32-a0b3e5c7f610",
+    "reporter_id": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "reason": "Huong dan dung id lam key chua noi ro cach xu ly khi du lieu khong co id on dinh.",
+    "status": "OPEN",
+    "created_at": "2025-10-01T20:00:00+07:00",
+    "resolved_at": null,
+    "resolved_by": null,
+    "resolution_note": null
+  },
+  {
+    "id": "b8f40d92-3a6e-4c17-8d5b-f1c9e7a2b063",
+    "comment_id": "d86a1b34-7f02-4c59-b8e3-a1d5c9e07f42",
+    "reporter_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "reason": "Cau hoi khong lien quan toi noi dung bai hoc va co the lam loang thao luan.",
+    "status": "DISMISSED",
+    "created_at": "2025-07-22T21:00:00+07:00",
+    "resolved_at": "2025-07-23T09:00:00+07:00",
+    "resolved_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "resolution_note": "Cau hoi lien quan truc tiep den phan phan doi lich su trong bai."
+  },
+  {
+    "id": "27d5a6e1-c0b8-4f93-a4e2-5b8f1d7c3a90",
+    "comment_id": "06b7a4d9-c3e8-4f51-8d2a-a9f1e5b3c760",
+    "reporter_id": "a94b7e21-6f38-4c05-9d12-e8a0c4b57f63",
+    "reason": "Cau hoi nay trung voi nhieu cau hoi truoc do ve bang Hiragana.",
+    "status": "DISMISSED",
+    "created_at": "2026-01-10T09:00:00+07:00",
+    "resolved_at": "2026-01-11T10:00:00+07:00",
+    "resolved_by": "b71e9d04-2a8c-4f63-8e15-5c9a3d7e46f2",
+    "resolution_note": "Cau hoi hop le, giu nguyen binh luan."
+  },
+  {
+    "id": "90e3c7b5-f2a4-4d08-b6c1-a3d8e0f95b27",
+    "comment_id": "a7e2b1c5-5d96-4f08-9b4d-3c0a6e8f1d72",
+    "reporter_id": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "reason": "Noi dung ve cach loc gia tri NULL sau LEFT JOIN co the gay hieu nham cho nguoi moi.",
+    "status": "OPEN",
+    "created_at": "2025-07-19T21:10:00+07:00",
+    "resolved_at": null,
+    "resolved_by": null,
+    "resolution_note": null
+  },
+  {
+    "id": "4c9f1a68-e7d3-4b25-8a0e-d6b2c5f3917e",
+    "comment_id": "e46c0b81-2a95-4d17-b3e8-9f1d7a5c0b36",
+    "reporter_id": "5d1c3a96-e07b-4a84-8c5f-2b9d6e1a40c7",
+    "reason": "Cau tra loi ve placeholder va label thieu vi du minh hoa cu the.",
+    "status": "DISMISSED",
+    "created_at": "2025-09-20T21:30:00+07:00",
+    "resolved_at": "2025-09-21T09:00:00+07:00",
+    "resolved_by": "e5c2a8f7-91b3-4d60-b4a7-18f6d2c93e05",
+    "resolution_note": "Cau tra loi chinh xac va day du, khong vi pham quy dinh."
+  }
+]

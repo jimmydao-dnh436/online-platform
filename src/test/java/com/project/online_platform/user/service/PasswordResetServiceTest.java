@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -65,24 +67,50 @@ class PasswordResetServiceTest {
     }
 
     @Test
-    void requestResetSavesHashedTokenAndSendsRawTokenViaEmail() {
+    void requestResetInvalidatesOldTokensSavesHashedTokenAndSendsRawTokenViaEmail() {
         when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
 
-        service.requestReset(new ForgotPasswordRequest("learner@example.com"));
+        service.requestReset(new ForgotPasswordRequest("  learner@example.com  "));
+
+        InOrder tokenOrder = inOrder(resetTokens);
+        tokenOrder.verify(resetTokens).invalidateActiveOfUser(user.getId(), NOW);
+        ArgumentCaptor<PasswordResetTokenEntity> savedCaptor = ArgumentCaptor.forClass(PasswordResetTokenEntity.class);
+        tokenOrder.verify(resetTokens).save(savedCaptor.capture());
+        PasswordResetTokenEntity saved = savedCaptor.getValue();
 
         ArgumentCaptor<String> rawTokenCaptor = ArgumentCaptor.forClass(String.class);
         verify(emailSender).sendWithRetry(eq("learner@example.com"), rawTokenCaptor.capture());
         String rawToken = rawTokenCaptor.getValue();
-
-        ArgumentCaptor<PasswordResetTokenEntity> savedCaptor = ArgumentCaptor.forClass(PasswordResetTokenEntity.class);
-        verify(resetTokens).save(savedCaptor.capture());
-        PasswordResetTokenEntity saved = savedCaptor.getValue();
 
         assertThat(rawToken).hasSize(43);
         assertThat(saved.getUserId()).isEqualTo(user.getId());
         assertThat(saved.getTokenHash()).isEqualTo(RefreshTokenService.hash(rawToken)).isNotEqualTo(rawToken);
         assertThat(saved.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(30)));
         assertThat(saved.getUsedAt()).isNull();
+    }
+
+    @Test
+    void requestResetDispatchesEmailOnlyAfterTransactionCommitsAndSwallowsMailFailure() {
+        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        org.mockito.Mockito.doThrow(new RuntimeException("SMTP down"))
+                .when(emailSender).sendWithRetry(eq("learner@example.com"), any());
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.requestReset(new ForgotPasswordRequest("learner@example.com"));
+
+            // Not sent while the transaction is still open.
+            verifyNoInteractions(emailSender);
+            var synchronizations =
+                    org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+            assertThat(synchronizations).hasSize(1);
+
+            // Firing afterCommit sends the mail and swallows the failure so the HTTP endpoint still returns 202.
+            synchronizations.get(0).afterCommit();
+            verify(emailSender).sendWithRetry(eq("learner@example.com"), any());
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
@@ -111,12 +139,52 @@ class PasswordResetServiceTest {
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(resetTokens.markAsUsedIfActive(token.getId(), NOW)).thenReturn(1);
         when(passwordEncoder.encode("NewPass1!")).thenReturn("new-bcrypt-hash");
+        when(users.bumpAuthVersion(user.getId())).thenReturn(1);
 
         service.resetPassword(new ResetPasswordRequest("raw-reset-token", "NewPass1!"));
 
         assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
         verify(users).save(user);
         verify(refreshTokens).revokeAllOfUser(user.getId());
+        // The bump flushes pending changes, so it must come after the hash is set and saved.
+        InOrder order = inOrder(users, refreshTokens);
+        order.verify(users).save(user);
+        order.verify(refreshTokens).revokeAllOfUser(user.getId());
+        order.verify(users).bumpAuthVersion(user.getId());
+    }
+
+    @Test
+    void resetPasswordRejectsAPasswordOver72BytesBeforeTouchingTheToken() {
+        // 73 bytes: the DTO regex would already refuse it, this is the service-level second line of defence.
+        String tooLong = "A1!" + "x".repeat(70);
+
+        assertError(new ResetPasswordRequest("raw-reset-token", tooLong), HttpStatus.BAD_REQUEST, "VALIDATION_ERROR");
+
+        verifyNoInteractions(resetTokens, users, passwordEncoder, refreshTokens);
+    }
+
+    @Test
+    void resetPasswordCountsBytesNotCharacters() {
+        // 38 characters but 73 bytes in UTF-8 (the e-acute below is 2 bytes): must be refused as well.
+        String multiByte = "A1!" + "\u00e9".repeat(35);
+
+        assertError(new ResetPasswordRequest("raw-reset-token", multiByte), HttpStatus.BAD_REQUEST, "VALIDATION_ERROR");
+        verifyNoInteractions(resetTokens, users);
+    }
+
+    @Test
+    void resetPasswordAcceptsExactly72Bytes() {
+        String limit = "A1!" + "x".repeat(69);
+        PasswordResetTokenEntity token = validToken();
+        when(resetTokens.findByTokenHash(any())).thenReturn(Optional.of(token));
+        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        when(resetTokens.markAsUsedIfActive(token.getId(), NOW)).thenReturn(1);
+        when(passwordEncoder.encode(limit)).thenReturn("hash");
+        when(users.bumpAuthVersion(user.getId())).thenReturn(1);
+
+        service.resetPassword(new ResetPasswordRequest("raw-reset-token", limit));
+
+        verify(users).bumpAuthVersion(user.getId());
     }
 
     @Test
@@ -135,6 +203,7 @@ class PasswordResetServiceTest {
 
         assertError(new ResetPasswordRequest("used-token", "NewPass1!"), HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN");
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
     }
 
     @Test
@@ -145,6 +214,7 @@ class PasswordResetServiceTest {
 
         assertError(new ResetPasswordRequest("expired-token", "NewPass1!"), HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN");
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
     }
 
     @Test
@@ -167,6 +237,7 @@ class PasswordResetServiceTest {
 
         assertError(new ResetPasswordRequest("race-token", "NewPass1!"), HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN");
         verify(users, never()).save(any());
+        verify(users, never()).bumpAuthVersion(any());
         verifyNoInteractions(refreshTokens);
     }
 

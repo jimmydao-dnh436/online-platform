@@ -3,6 +3,7 @@ package com.project.online_platform.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -64,13 +65,14 @@ class LoginServiceTest {
         user.setUsername("NguyenVanA");
         user.setEmail("learner@example.com");
         user.setPasswordHash(passwordEncoder.encode(PASSWORD));
+        user.setAuthVersion(3);
     }
 
     @Test
     void logsInWithUsernameCaseInsensitiveLookup() {
         AuthResponse tokens = AuthResponse.bearer("access", "refresh", 900);
         when(users.findByUsernameCaseInsensitive("nguyenvana")).thenReturn(Optional.of(user));
-        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole())).thenReturn(tokens);
+        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 3)).thenReturn(tokens);
 
         AuthResponse result = service.login(new LoginRequest("nguyenvana", PASSWORD));
 
@@ -82,7 +84,7 @@ class LoginServiceTest {
     void identifierWithAtSignIsLookedUpAsEmail() {
         AuthResponse tokens = AuthResponse.bearer("access", "refresh", 900);
         when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
-        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole())).thenReturn(tokens);
+        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 3)).thenReturn(tokens);
 
         AuthResponse result = service.login(new LoginRequest("learner@example.com", PASSWORD));
 
@@ -98,7 +100,7 @@ class LoginServiceTest {
 
         // Spring's provider compares against a placeholder hash, so this case costs as much as a wrong password.
         verify(passwordEncoder).matches(eq(PASSWORD), anyString());
-        verify(tokenIssuer, never()).issueFor(any(), any(), any());
+        verify(tokenIssuer, never()).issueFor(any(), any(), any(), anyInt());
     }
 
     @Test
@@ -106,7 +108,7 @@ class LoginServiceTest {
         when(users.findByUsernameCaseInsensitive("NguyenVanA")).thenReturn(Optional.of(user));
 
         assertError(new LoginRequest("NguyenVanA", "Wrong1!pass"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
-        verify(tokenIssuer, never()).issueFor(any(), any(), any());
+        verify(tokenIssuer, never()).issueFor(any(), any(), any(), anyInt());
     }
 
     @Test
@@ -115,7 +117,7 @@ class LoginServiceTest {
         when(users.findByUsernameCaseInsensitive("NguyenVanA")).thenReturn(Optional.of(user));
 
         assertError(new LoginRequest("NguyenVanA", PASSWORD), HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED");
-        verify(tokenIssuer, never()).issueFor(any(), any(), any());
+        verify(tokenIssuer, never()).issueFor(any(), any(), any(), anyInt());
     }
 
     @Test

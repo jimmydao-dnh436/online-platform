@@ -1,0 +1,11 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,gen_random_uuid(),,,
+username,character varying,NO,,30,,
+email,character varying,NO,,255,,
+display_name,character varying,NO,,100,,
+password_hash,character varying,NO,,255,,
+platform_role,character varying,NO,'USER'::character varying,20,,
+status,character varying,NO,'ACTIVE'::character varying,20,,
+created_at,timestamp with time zone,NO,CURRENT_TIMESTAMP,,,
+updated_at,timestamp with time zone,NO,CURRENT_TIMESTAMP,,,
+deleted_at,timestamp with time zone,YES,,,,

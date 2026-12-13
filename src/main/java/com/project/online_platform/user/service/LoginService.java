@@ -1,9 +1,6 @@
 package com.project.online_platform.user.service;
 
-import static com.project.online_platform.user.dto.AuthValidation.BCRYPT_MAX_PASSWORD_BYTES;
 import static com.project.online_platform.user.dto.AuthValidation.fitsBcryptLimit;
-
-import java.nio.charset.StandardCharsets;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -64,7 +61,7 @@ public class LoginService {
         if (user.locked()) {
             throw AuthErrors.accountLocked();
         }
-        return tokenIssuer.issueFor(user.id(), user.email(), user.role());
+        return tokenIssuer.issueFor(user.id(), user.email(), user.role(), user.authVersion());
     }
 
 

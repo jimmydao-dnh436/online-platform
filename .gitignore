@@ -32,5 +32,12 @@ build/
 ### VS Code ###
 .vscode/
 
+### Application.properties ###
+src/main/resources/application.yaml
+
 ### env ###
 .env
+### Demo seed (local credentials) ###
+scripts/seed-demo/.seed-accounts.local
+### Local mock accounts (contain passwords) ###
+devdata/accounts.csv

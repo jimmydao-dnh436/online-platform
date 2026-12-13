@@ -54,6 +54,7 @@ class RefreshServiceTest {
         user = new UserEntity();
         user.setId(UUID.randomUUID());
         user.setEmail("learner@example.com");
+        user.setAuthVersion(6);
 
         token = new RefreshTokenEntity();
         token.setId(UUID.randomUUID());
@@ -67,7 +68,7 @@ class RefreshServiceTest {
         when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(refreshTokens.revokeIfActive(token.getId())).thenReturn(true);
-        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole())).thenReturn(pair);
+        when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 6)).thenReturn(pair);
 
         AuthResponse result = service.refresh(new RefreshTokenRequest(RAW));
 

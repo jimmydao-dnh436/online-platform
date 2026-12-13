@@ -1,0 +1,14 @@
+column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
+id,uuid,NO,,,,
+lesson_id,uuid,NO,,,,
+course_id,uuid,NO,,,,
+author_id,uuid,NO,,,,
+parent_id,uuid,YES,,,,
+content,text,NO,,,,
+status,character varying,NO,,16,,
+edited,boolean,NO,false,,,
+created_at,timestamp with time zone,NO,,,,
+updated_at,timestamp with time zone,NO,,,,
+removed_at,timestamp with time zone,YES,,,,
+removed_by,uuid,YES,,,,
+version,bigint,NO,0,,64,0

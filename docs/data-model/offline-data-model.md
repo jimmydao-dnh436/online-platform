@@ -1,0 +1,54 @@
+# Data Model — Offline Module
+
+> **Schema status.** Matches Flyway V1–V22. The Offline module owns **no table** and has no Flyway migration of its own. The only offline-specific schema is one column and one index added by V13 to a table owned by the Assessment module.
+
+Module: `offline` · Tables: none · Schema updated to V22
+
+The Offline module (`OfflineSyncController`, `OfflineGuardService`, DTOs `OfflineSyncRequest` and `OfflineSyncResponse`) is a thin entry point. It checks that the caller is an active account through `UserApi`, then calls the public `AssessmentApi`: `getPracticePackage` to download a practice assessment, and `recordOfflinePractice` to store an attempt that the learner completed offline. It has no repository and no entity. Its data lives in other modules' tables:
+
+| Data | Owner | Table | Described in |
+|---|---|---|---|
+| Offline practice attempts | Assessment | `assessment_attempts` | Assessment data model (no file exists yet in `docs/data-model`; Unverified) |
+| Lesson-progress sync operations (`operationId` receipts) | Learning | `sync_operations` | [learning-data-model.md](learning-data-model.md) |
+
+`OfflineGuardService` does not use `sync_operations`; that table serves the Learning sync endpoint (by code read, no reference to it in the `offline` package).
+
+## 1. Offline-specific parts of `assessment_attempts`
+
+Only the columns and constraints that the offline flow relies on are listed. The rest of the table (V6, V12, V22) belongs to the Assessment module.
+
+| Column | Type | Null | Default | Source | Offline meaning |
+|---|---|---|---|---|---|
+| `local_attempt_id` | `UUID` | yes | none | V13 | Client-generated id of the queued attempt. NULL for attempts made online. |
+| `is_offline_sync` | `BOOLEAN` | no | `FALSE` | V6 | Set to TRUE for an attempt created by `recordOfflinePractice`. Entity field `offlineSync`. |
+| `score` | `NUMERIC(6,2)` | yes | none | V6 | Stored as NULL for an offline attempt. |
+| `status` | `VARCHAR(20)` | no | `'IN_PROGRESS'` | V6 | Stored as `GRADED` for an offline attempt (CHECK `IN_PROGRESS`, `SUBMITTED`, `GRADED`). |
+| `submitted_at` | `TIMESTAMPTZ` | yes | none | V6 | Set to the client `completedAt`. |
+| `auto_submitted` | `BOOLEAN` | no | `FALSE` | V22 | Means "submitted by the expiry job". Left at FALSE for offline attempts (the flow never sets it). |
+
+Constraint and index added by V13:
+
+```sql
+ALTER TABLE assessment_attempts ADD COLUMN local_attempt_id UUID;
+
+CREATE UNIQUE INDEX uq_assessment_attempts_student_local
+    ON assessment_attempts (student_id, local_attempt_id)
+    WHERE local_attempt_id IS NOT NULL;
+```
+
+## 2. Invariants and write rules
+
+- **De-duplication.** The partial unique index makes `(student_id, local_attempt_id)` unique among rows with a non-NULL `local_attempt_id`; many online attempts with NULL are allowed. `recordOfflinePractice` first looks the pair up (`findByStudentIdAndLocalAttemptId`) and returns `DUPLICATE` with the existing attempt id on a hit, so a resent item stores nothing new. The index is the backstop for a race between two requests; whether the service maps a race violation to `DUPLICATE` is not handled in the code read (Unverified), so the second request would surface as a database error.
+- **`localAttemptId` is mandatory** in the flow: a null value is rejected with `LOCAL_ATTEMPT_ID_REQUIRED` and nothing is written.
+- **Score is never trusted.** The client score is validated (0 to the assessment `total_points`, else `INVALID_SCORE`) but the row is saved with `score = NULL`, so the server does not record a self-reported grade as official (comment "D9" in the adapter). The NOT NULL rules of the table do not require a score.
+- **Practice only.** `GRADED`-mode assessments are rejected (`OFFLINE_GRADED_SUBMISSION_FORBIDDEN`); the assessment must be `PUBLISHED` and the student enrolled (checked through `LearningApi.isEnrolled`, a direct call, not a SQL join).
+- **Timestamps.** `completedAt` must not precede `startedAt` and neither may be in the future beyond a clock allowance; otherwise `INVALID_TIMESTAMPS` or `TIMESTAMP_IN_FUTURE`. Only `completedAt` is stored (`submitted_at`). The row's `started_at` is not set from the client value in the code read, so it takes the column default (Unverified).
+- **Answers.** No `attempt_answers` rows are written for an offline attempt.
+- **Writer.** Only the Assessment module writes `assessment_attempts`, in `AssessmentApiAdapter.recordOfflinePractice` (`@Transactional`, one transaction per item). `OfflineGuardService` itself has no transaction: each item commits on its own, and a rejected item does not roll back the others.
+- **Locking.** The attempt row has a `version` column (V12) used by the Assessment module; the offline insert needs no lock. There is no `version` or locking column owned by the Offline module.
+- **Cross-module rule.** The Offline module passes ids and values through `AssessmentApi` and `UserApi`; it holds no foreign key and no JPA association.
+
+## 3. Points to check
+
+- No Assessment data-model document exists yet, so the full definition of `assessment_attempts` has no file to point to.
+- Race handling of the unique index, and the stored value of `started_at`, are marked Unverified above.

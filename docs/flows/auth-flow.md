@@ -1,10 +1,10 @@
 # Luồng xử lý `register` và `login`: sequence, activity và Spring Security
 
-Cập nhật lần cuối: 2026-10-15. File ghi chú cá nhân (tiếng Việt, tên lớp giữ tiếng Anh).
-Hợp đồng API chính thức: [docs/api/auth-api.md](../api/auth-api.md) (mục 5.1 và 5.2).
+Cập nhật lần cuối: 2026-12-12. File ghi chú cá nhân (tiếng Việt, tên lớp giữ tiếng Anh).
+Hợp đồng API chính thức: [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) (các mục `POST /api/v1/auth/register` và `POST /api/v1/auth/login`).
 
-Nội dung dựa trên code hiện tại và đã được kiểm chứng bằng cách chạy app thật trên PostgreSQL với
-`logging.level.org.springframework.security=DEBUG`. Danh sách filter ở mục 3 là danh sách in ra từ log, không phải suy đoán.
+Nội dung đã được đối chiếu với source hiện tại (2026-12-12). Danh sách filter mặc định ở mục 3 là danh sách in ra từ log
+`logging.level.org.springframework.security=DEBUG` ở thời điểm viết ban đầu; chuỗi hiện tại có thêm `CorsFilter`, `RateLimitFilter` và `AccountStateFilter` (số filter chính xác chưa chạy lại để kiểm: Unverified).
 
 Mermaid hiển thị trên GitHub, hoặc trong VS Code với extension hỗ trợ Mermaid.
 
@@ -20,9 +20,10 @@ Quy ước màu trong các activity diagram: **xanh lá** = code tự viết, **
 | `JwtConfig` (`SecretKey`, `JwtEncoder`, `JwtDecoder`) | Tự viết (cấu hình) | Cấp khóa HS256, bộ ký token, bộ kiểm token |
 | `PasswordConfig` | Tự viết (cấu hình) | Khai báo bean `BCryptPasswordEncoder` |
 | `AuthUserDetailsService`, `AuthUserDetails` | Tự viết | Cầu nối: nạp tài khoản từ DB vào kiểu mà Spring Security hiểu |
-| `AuthController`, `RegisterService`, `LoginService`, `TokenIssuer`, `RefreshTokenService`, `JwtUtils`, `UserRepository` | Tự viết | Logic nghiệp vụ |
-| `GlobalExceptionHandler`, `ApiException`, `AuthErrors` | Tự viết | Đổi lỗi nghiệp vụ thành `ProblemDetail` |
-| `FilterChainProxy` và 13 filter | Spring Security | Chạy trước controller |
+| `AuthController`, `RegisterService`, `LoginService`, `RefreshService`, `LogoutService`, `ProfileService`, `ChangePasswordService`, `PasswordResetService`, `TokenIssuer`, `RefreshTokenService`, `JwtUtils`, `UserRepository` | Tự viết | Logic nghiệp vụ |
+| `GlobalExceptionHandler`, `FrameworkExceptionHandler`, `ApiException`, `AuthErrors` | Tự viết | Đổi lỗi nghiệp vụ thành `ProblemDetail` |
+| `RateLimitFilter`, `AccountStateFilter`, `ProblemAccessDeniedHandler` (`pkg/security`) | Tự viết | Giới hạn tần suất login/register/forgot/reset; kiểm tra tài khoản và `ver` của access token ở mỗi request; trả `403 ACCESS_DENIED` dạng Problem Details |
+| `FilterChainProxy` và các filter mặc định | Spring Security | Chạy trước controller |
 | `DaoAuthenticationProvider`, `ProviderManager` | Spring Security | Kiểm tra mật khẩu (chỉ ở login) |
 | `BCryptPasswordEncoder`, `NimbusJwtEncoder`, `NimbusJwtDecoder` | Spring Security | Băm mật khẩu, ký và kiểm JWT |
 
@@ -34,12 +35,14 @@ Quy ước màu trong các activity diagram: **xanh lá** = code tự viết, **
      **`LoginService` gọi nó bằng tay.**
   2. Cái nằm bên trong `oauth2ResourceServer`, chứa `JwtAuthenticationProvider`: **`BearerTokenAuthenticationFilter` gọi nó**
      cho các request có header `Authorization: Bearer ...`.
-- **`register` và `login` đều là request ẩn danh** (anonymous). Không đoạn code nào đặt `Authentication` vào `SecurityContextHolder`,
-  vì hai endpoint này chỉ **phát token**. Request kế tiếp mới được xác thực, bằng token qua đường Bearer.
+- **`register` và `login` đều là request ẩn danh** (anonymous). Không đoạn code nào đặt `Authentication` vào `SecurityContextHolder`.
+  Register chỉ tạo tài khoản và trả `ProfileResponse` (không phát token); login mới **phát token**. Request kế tiếp mới được xác thực, bằng token qua đường Bearer.
 - Spring Security **không bắt** lỗi của controller, và `GlobalExceptionHandler` **không thấy** lỗi của Security
   (lỗi Security xảy ra trong filter, trước `DispatcherServlet`).
+  Ngoại lệ: `RateLimitFilter` (429 `RATE_LIMIT_EXCEEDED`) và `AccountStateFilter` (401 `TOKEN_REVOKED` / `ACCOUNT_LOCKED`) tự ghi body Problem Details trong filter,
+  và `ProblemAccessDeniedHandler` trả `403 ACCESS_DENIED` có body.
 
-## 3. Danh sách filter thật của `SecurityFilterChain` (từ log)
+## 3. Danh sách filter mặc định của `SecurityFilterChain` (từ log lúc viết ban đầu)
 
 | # | Filter | Có mặt vì |
 |---|---|---|
@@ -59,6 +62,10 @@ Quy ước màu trong các activity diagram: **xanh lá** = code tự viết, **
 
 Không có `CsrfFilter`: đã bị `csrf.disable()` loại bỏ.
 
+Các filter thêm vào sau khi bảng trên được ghi: `CorsFilter` (do `.cors(...)`, origin cho phép lấy từ `app.cors.allowed-origins`),
+`RateLimitFilter` (đặt trước `BearerTokenAuthenticationFilter`, để lượt thử được đếm kể cả khi token sai) và
+`AccountStateFilter` (đặt ngay sau `BearerTokenAuthenticationFilter`, bỏ qua các `POST` public của `/api/v1/auth`).
+
 ## 4. Register
 
 ### 4.1 Sequence diagram
@@ -76,14 +83,11 @@ sequenceDiagram
     participant Repo as UserRepository
     participant DB as PostgreSQL
     participant PE as BCryptPasswordEncoder
-    participant TI as TokenIssuer
-    participant JU as JwtUtils + JwtEncoder
-    participant RT as RefreshTokenService
     participant EH as GlobalExceptionHandler
 
     C->>FCP: POST /api/v1/auth/register + JSON
     Note over FCP: Chon SecurityFilterChain (bean trong SecurityConfig). StrictHttpFirewall kiem tra URL.
-    FCP->>FL: chay lan luot filter 1 den 12
+    FCP->>FL: chay lan luot cac filter (RateLimitFilter dem luot goi, qua 5 lan/phut/IP+username hoac 60 lan/phut/IP thi 429 RATE_LIMIT_EXCEEDED)
     Note over FL: Khong co header Authorization nen BearerTokenAuthenticationFilter bo qua.<br/>AnonymousAuthenticationFilter dat nguoi dung anonymous.<br/>SecurityContextHolderFilter va HeaderWriterFilter ghi header o luot tra ve.
     FL->>AZ: tiep tuc
     AZ->>AZ: khop rule POST /api/v1/auth/register la permitAll
@@ -116,16 +120,9 @@ sequenceDiagram
         S-->>EH: toDomainError thanh ApiException 409
         EH-->>C: 409
     end
-    S->>TI: issueFor(userId, email)
-    TI->>JU: generateAccessToken(userId, email)
-    JU-->>TI: JWT HS256
-    TI->>RT: issue(userId)
-    RT->>DB: INSERT refresh_tokens (chi luu SHA-256)
-    RT-->>TI: refresh token tho
-    TI-->>S: AuthResponse
     Note over S,DB: Ket thuc binh thuong thi COMMIT. Co RuntimeException thi ROLLBACK.
-    S-->>Ctl: AuthResponse
-    Ctl-->>MVC: AuthResponse
+    S-->>Ctl: ProfileResponse (khong co token)
+    Ctl-->>MVC: ProfileResponse
     MVC-->>C: 201 + JSON (HeaderWriterFilter them Cache-Control no-store)
 ```
 
@@ -134,12 +131,12 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A(["Client POST /api/v1/auth/register"])
-    FW1["FilterChainProxy chọn SecurityFilterChain, kiểm tra URL"]:::sec
+    FW1["FilterChainProxy chọn SecurityFilterChain, kiểm tra URL; RateLimitFilter đếm lượt (quá giới hạn: 429 RATE_LIMIT_EXCEEDED)"]:::sec
     F3["SecurityContextHolderFilter: context rỗng (STATELESS)"]:::sec
     F7["BearerTokenAuthenticationFilter: không có header Authorization nên bỏ qua"]:::sec
     F10["AnonymousAuthenticationFilter: đặt người dùng anonymous"]:::sec
     F13{"AuthorizationFilter: khớp rule permitAll?"}:::sec
-    E401(["401/403 do Security, body rỗng"]):::sec
+    E401(["401 do Security (body rỗng) hoặc 403 ACCESS_DENIED (Problem Details)"]):::sec
     D1["DispatcherServlet chọn AuthController.register"]:::fw
     D2["Jackson đọc JSON thành RegisterRequest"]:::fw
     D3{"@Valid hợp lệ?"}:::fw
@@ -151,10 +148,8 @@ flowchart TD
     S3["PasswordEncoder.encode: BCrypt"]:::sec
     S4["UserRepository.saveAndFlush: INSERT users"]:::fw
     S5{"DB từ chối vì trùng?"}:::fw
-    T1["JwtUtils.generateAccessToken: JwtEncoder ký HS256"]:::sec
-    T2["RefreshTokenService.issue: SecureRandom, SHA-256, INSERT refresh_tokens"]:::mine
     S6["COMMIT transaction"]:::fw
-    R(["201 Created: accessToken + refreshToken"]):::mine
+    R(["201 Created: ProfileResponse, không có token"]):::mine
     FW2["SecurityContextHolderFilter xóa context, HeaderWriterFilter đã thêm header"]:::sec
 
     A --> FW1 --> F3 --> F7 --> F10 --> F13
@@ -167,7 +162,7 @@ flowchart TD
     S2 -- có --> E409
     S2 -- không --> S3 --> S4 --> S5
     S5 -- có --> E409
-    S5 -- không --> T1 --> T2 --> S6 --> R --> FW2
+    S5 -- không --> S6 --> R --> FW2
 
     classDef mine fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef sec fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
@@ -225,8 +220,9 @@ Mỗi bước dưới đây ghi rõ: Spring làm gì, code nào của bạn tạ
       provider này gọi `JwtDecoder` kiểm chữ ký, hạn dùng, issuer. Hợp lệ thì lưu `JwtAuthenticationToken` vào `SecurityContext`.
       Không hợp lệ thì `BearerTokenAuthenticationEntryPoint` trả `401` kèm header `WWW-Authenticate`.
 - **Code của bạn:**
-  - Dòng `.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))` trong `LegacySecurityConfig` là thứ **thêm hai filter này vào chuỗi**.
+  - Dòng `.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))` trong `SecurityConfig` (nay có thêm `jwtAuthenticationConverter` để đọc claim `roles` và quyền RBAC) là thứ **thêm hai filter này vào chuỗi**.
   - `JwtConfig.jwtDecoder` là bean mà `JwtAuthenticationProvider` tìm theo kiểu: HS256 + validator issuer; validator thời gian là mặc định.
+  - Sau filter 7, `AccountStateFilter` đọc tài khoản từ DB và từ chối token có `ver` khác `users.auth_version` (401 `TOKEN_REVOKED`) hoặc tài khoản bị khóa (401 `ACCOUNT_LOCKED`).
   - `JwtConfig.jwtSecretKey` cấp khóa chung cho bộ ký và bộ kiểm.
 - **Hệ quả cho register:** vì filter này chạy **trước** `AuthorizationFilter`, một token rác gửi tới `/register` vẫn bị 401, dù `/register` là `permitAll`.
   Frontend không nên gắn `Authorization` vào các endpoint public.
@@ -253,8 +249,9 @@ Mỗi bước dưới đây ghi rõ: Spring làm gì, code nào của bạn tạ
 - **Spring làm gì:** bọc phần còn lại của chuỗi trong `try/catch`. Nếu `AuthorizationFilter` ném `AccessDeniedException`:
   - người dùng là anonymous thì gọi `AuthenticationEntryPoint` (ở đây là `BearerTokenAuthenticationEntryPoint`, 401);
   - người dùng đã xác thực thì gọi `AccessDeniedHandler` (403).
-- **Code của bạn:** không có. Vì thế 401/403 của Security có **body rỗng**. Muốn trả `ProblemDetail` có `code` thì sau này phải cài `AuthenticationEntryPoint`
-  và `AccessDeniedHandler` riêng. `GlobalExceptionHandler` không xử lý được chúng.
+- **Code của bạn:** `ProblemAccessDeniedHandler` được cài làm `AccessDeniedHandler`, nên 403 trả `ProblemDetail` với `code: ACCESS_DENIED`.
+  `AuthenticationEntryPoint` vẫn là mặc định của Bearer, nên 401 do Security (thiếu/sai/hết hạn token) vẫn có **body rỗng**.
+  `GlobalExceptionHandler` không xử lý được các lỗi này.
 
 ### Bước 13: `AuthorizationFilter`
 
@@ -262,13 +259,15 @@ Mỗi bước dưới đây ghi rõ: Spring làm gì, code nào của bạn tạ
   Các rule được duyệt **từ trên xuống, khớp đầu tiên thì dừng**.
 - **Code của bạn:** toàn bộ khối `authorizeHttpRequests`:
 
-  | Thứ tự | Rule trong `LegacySecurityConfig` | Với `POST /api/v1/auth/register` |
+  | Thứ tự | Rule trong `SecurityConfig` (rút gọn) | Với `POST /api/v1/auth/register` |
   |---|---|---|
   | 1 | `requestMatchers(POST, PUBLIC_POST_ENDPOINTS).permitAll()` | **Khớp** nên được phép, chuyển tiếp |
-  | 2 | `requestMatchers("/error").permitAll()` | không xét tới |
-  | 3 | `anyRequest().authenticated()` | không xét tới |
+  | 2 | `GET` tài liệu API (`/swagger-ui/**`, `/v3/api-docs/**`) và `GET` catalog public (`/api/v1/courses`, `/api/v1/courses/{slug}`, `/api/v1/categories`): `permitAll()` | không xét tới |
+  | 3 | `requestMatchers("/error").permitAll()` | không xét tới |
+  | 4 | `requestMatchers("/api/v1/admin/**").hasRole("ADMIN")` | không xét tới |
+  | 5 | `anyRequest().authenticated()` | không xét tới |
 
-  Mảng `PUBLIC_POST_ENDPOINTS` là thứ khiến register và login **không cần token**.
+  Mảng `PUBLIC_POST_ENDPOINTS` (register, login, refresh, logout, forgot-password, reset-password) là thứ khiến các endpoint này **không cần token**.
 
 ### Ra khỏi Spring Security: Spring MVC lo phần còn lại
 
@@ -287,9 +286,9 @@ Từ đây không còn là Spring Security.
 
 1. **`passwordEncoder.encode(...)` trong `RegisterService`:** gọi bean `BCryptPasswordEncoder`. Bean do bạn khai báo ở `PasswordConfig`,
    lớp là của Spring Security. Đây là phần **duy nhất** của "Spring Security xác thực" mà register dùng.
-2. **`JwtUtils.generateAccessToken(...)` qua `TokenIssuer`:** gọi bean `JwtEncoder` (`NimbusJwtEncoder`) do bạn khai báo ở `JwtConfig`.
-   `JwtUtils` tự viết (dựng claims), còn việc ký HS256 do thư viện làm.
-3. Register **không** gọi `AuthenticationManager`, `UserDetailsService` hay `SecurityContext`: người dùng chưa đăng nhập, chỉ nhận token.
+2. Register **không** phát token: `RegisterService` trả `ProfileResponse` và không gọi `TokenIssuer`, `JwtUtils`, `RefreshTokenService`.
+   Việc ký JWT (`JwtUtils` dựng claims `sub`, `email`, `roles`, `ver`; `JwtEncoder` ký HS256) chỉ xảy ra ở login và refresh.
+3. Register **không** gọi `AuthenticationManager`, `UserDetailsService` hay `SecurityContext`: người dùng chưa đăng nhập, phải gọi `/login` sau đó.
 
 ### Đường về
 
@@ -317,7 +316,7 @@ sequenceDiagram
     participant EH as GlobalExceptionHandler
 
     C->>FCP: POST /api/v1/auth/login + JSON
-    Note over FCP: Giong register: anonymous, rule permitAll khop, cho di qua
+    Note over FCP: Giong register: RateLimitFilter dem luot (qua gioi han: 429 RATE_LIMIT_EXCEEDED), anonymous, rule permitAll khop, cho di qua
     FCP->>Ctl: login(LoginRequest) sau Jackson va @Valid
     Ctl->>S: login(request)
     Note over S,DB: Proxy @Transactional mo transaction
@@ -353,8 +352,8 @@ sequenceDiagram
         S-->>EH: AuthErrors.accountLocked
         EH-->>C: 403 ACCOUNT_LOCKED
     end
-    S->>TI: issueFor(id, email)
-    Note over TI: Nhu register: JWT roi INSERT refresh_tokens
+    S->>TI: issueFor(id, email, role, authVersion)
+    Note over TI: JWT (claims sub, email, roles, ver) roi INSERT refresh_tokens (moi lan login mot refresh token)
     TI-->>S: AuthResponse
     S-->>Ctl: AuthResponse
     Ctl-->>C: 200 + JSON
@@ -365,7 +364,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A(["Client POST /api/v1/auth/login"])
-    FW["13 filter Security: anonymous, rule permitAll khớp, cho đi qua"]:::sec
+    FW["Các filter Security: RateLimitFilter (429 nếu quá giới hạn), anonymous, rule permitAll khớp, cho đi qua"]:::sec
     D3{"@Valid hợp lệ?"}:::fw
     E400(["400 VALIDATION_ERROR"]):::mine
     L0["LoginService.login: proxy mở transaction"]:::fw
@@ -417,30 +416,42 @@ Qua 13 filter, login đi giống hệt register (bước 0 đến 13 ở mục 5
 | d | `preAuthenticationChecks` kiểm `isAccountNonLocked`, `isEnabled`, `isAccountNonExpired`. | `AuthUserDetails` **cố ý không ghi đè** nên chúng mặc định `true`. Lý do: nếu trả `false` thì Spring từ chối **trước khi kiểm mật khẩu**, làm lộ tài khoản bị khóa cho người chỉ biết username. |
 | e | `additionalAuthenticationChecks` gọi `passwordEncoder.matches(mật khẩu gõ vào, userDetails.getPassword())`. Sai thì `BadCredentialsException`. | `PasswordConfig` (bean BCrypt); `AuthUserDetails.getPassword()` trả `passwordHash` |
 | f | `postAuthenticationChecks` kiểm `isCredentialsNonExpired` (mặc định `true`). | Không có |
-| g | `createSuccessAuthentication` tạo `UsernamePasswordAuthenticationToken.authenticated(principal = AuthUserDetails, ..., authorities = [ROLE_USER])`. `ProviderManager` xóa mật khẩu gõ vào khỏi token trả về. | `AuthUserDetails.getAuthorities()` trả `ROLE_<role>` (hiện chưa được dùng, vì access token không có role) |
-| h | Quay về `LoginService`: ép kiểu principal về `AuthUserDetails`, kiểm `user.locked()` (sau khi mật khẩu đã đúng), rồi gọi `tokenIssuer.issueFor(user.id(), user.email())`. | `LoginService`, `AuthUserDetails` (có `id` và `email` mà `User` chuẩn của Spring không có chỗ chứa) |
+| g | `createSuccessAuthentication` tạo `UsernamePasswordAuthenticationToken.authenticated(principal = AuthUserDetails, ..., authorities = [ROLE_<role>])`. `ProviderManager` xóa mật khẩu gõ vào khỏi token trả về. | `AuthUserDetails.getAuthorities()` trả `ROLE_<role>` (không được đặt vào `SecurityContext` ở login; quyền của các request sau lấy từ claim `roles` trong access token) |
+| h | Quay về `LoginService`: ép kiểu principal về `AuthUserDetails`, kiểm `user.locked()` (sau khi mật khẩu đã đúng), rồi gọi `tokenIssuer.issueFor(user.id(), user.email(), user.role(), user.authVersion())`: access token mang `sub`, `email`, `roles`, `ver`. | `LoginService`, `AuthUserDetails` (có `id`, `email`, `role`, `authVersion` mà `User` chuẩn của Spring không có chỗ chứa) |
 
-Điều đáng chú ý: `LoginService` **không** gọi `SecurityContextHolder.getContext().setAuthentication(...)`. Kết quả xác thực chỉ dùng để lấy `id` và `email`,
+Điều đáng chú ý: `LoginService` **không** gọi `SecurityContextHolder.getContext().setAuthentication(...)`. Kết quả xác thực chỉ dùng để lấy `id`, `email`, `role` và `authVersion`,
 rồi bị bỏ đi. Request vẫn ẩn danh từ đầu đến cuối.
 
 ## 7. Sau khi có token: request được bảo vệ khác register thế nào
 
-Khi client gửi `Authorization: Bearer <accessToken>` tới một endpoint cần xác thực (ví dụ `/me` sau này), **chỉ bước 7 và 13 khác**:
+Khi client gửi `Authorization: Bearer <accessToken>` tới một endpoint cần xác thực (ví dụ `GET /api/v1/auth/me`), **bước 7 và 13 khác, và có thêm `AccountStateFilter`**:
 
 | Bước | Register (không token) | Endpoint được bảo vệ (có token hợp lệ) |
 |---|---|---|
-| 7 `BearerTokenAuthenticationFilter` | bỏ qua | giải mã bằng bean `JwtDecoder` (`JwtConfig`), lưu `JwtAuthenticationToken` vào `SecurityContext` |
+| 7 `BearerTokenAuthenticationFilter` | bỏ qua | giải mã bằng bean `JwtDecoder` (`JwtConfig`), lưu `JwtAuthenticationToken` vào `SecurityContext`; `JwtPermissionAuthoritiesConverter` biến claim `roles` thành authority `ROLE_<role>` và các permission nền tảng |
+| Sau 7: `AccountStateFilter` | bỏ qua (`POST` public của `/auth`) | đọc tài khoản từ DB: thiếu/đã xóa hoặc `ver` khác `users.auth_version` thì 401 `TOKEN_REVOKED`; tài khoản khóa thì 401 `ACCOUNT_LOCKED` |
 | 10 `AnonymousAuthenticationFilter` | đặt anonymous | bỏ qua vì đã có `Authentication` |
-| 13 `AuthorizationFilter` | khớp rule `permitAll` | rơi vào `anyRequest().authenticated()`, cần `Authentication` không phải anonymous |
+| 13 `AuthorizationFilter` | khớp rule `permitAll` | rơi vào `anyRequest().authenticated()` (riêng `/api/v1/admin/**` cần `hasRole("ADMIN")`), cần `Authentication` không phải anonymous; `@PreAuthorize` có thể trả 403 `ACCESS_DENIED` |
 | Trong controller | | `@AuthenticationPrincipal Jwt jwt` lấy `jwt.getSubject()` là userId |
 
-Token sai, hết hạn hoặc thiếu thì dừng ở filter 7 hoặc 13 với `401` và body rỗng (xem bước 12).
+Token sai, hết hạn hoặc thiếu thì dừng ở filter 7 hoặc 13 với `401` và body rỗng (xem bước 12). Token hợp lệ về chữ ký nhưng bị thu hồi (đổi mật khẩu, reset mật khẩu, admin khóa tài khoản làm tăng `auth_version`) bị `AccountStateFilter` chặn với 401 có `code`.
 
 ## 8. Điểm cần nhớ khi review
 
-- `AuthUserDetails.getAuthorities()` trả `ROLE_USER` nhưng access token không mang role, và quyền admin dự kiến đọc từ DB.
-  Nếu không dùng quyền từ `AuthUserDetails`, có thể bỏ để đơn giản.
-- 401/403 do Security vẫn trả body rỗng, chưa theo `ProblemDetail`.
-- Chưa có CORS: preflight `OPTIONS` từ frontend khác origin sẽ bị `AuthorizationFilter` từ chối với 401.
-- Chưa chống dò mật khẩu (rate limit), dự kiến v0.3 cùng Redis.
-- `docs/api/auth-api.md` và `CLAUDE.md` còn nhắc claim `roles` và tên module `auth`.
+- `AuthUserDetails.getAuthorities()` trả `ROLE_<role>`; chỉ dùng trong lúc xác thực mật khẩu ở login. Quyền của request sau đó lấy từ claim `roles` của access token (RBAC chi tiết: `JwtPermissionAuthoritiesConverter`).
+- 401 do Security (thiếu/sai/hết hạn token) vẫn trả body rỗng. 403 từ `@PreAuthorize` có body `ACCESS_DENIED`. 401 `TOKEN_REVOKED`/`ACCOUNT_LOCKED` và 429 `RATE_LIMIT_EXCEEDED` do filter tự ghi Problem Details.
+- CORS đã cấu hình (`corsConfigurationSource`, origin từ `app.cors.allowed-origins`, mặc định `http://localhost:5173`).
+- Rate limit trong bộ nhớ của một instance (`KeyedRateLimiter`): login, register, forgot-password, reset-password (5 lần/phút theo IP + identity, 60 lần/phút theo IP); đổi mật khẩu 5 lần/phút theo user. Chạy nhiều instance cần kho dùng chung.
+- Logout chỉ thu hồi một refresh token; access token vẫn sống đến khi hết hạn. Đổi mật khẩu, reset mật khẩu và admin khóa tài khoản tăng `auth_version` nên access token cũ bị từ chối ngay.
+- Chữ ký `JwtUtils.generateAccessToken` nhận `(userId, email, roles, authVersion)`.
+
+## 9. Các luồng auth khác (tóm tắt)
+
+| Endpoint | Luồng chính | Lỗi chính |
+|---|---|---|
+| `POST /auth/refresh` | Băm SHA-256 token, tìm trong `refresh_tokens`; token đã thu hồi thì coi là tái sử dụng: thu hồi mọi refresh token của user rồi 401; hết hạn hoặc tài khoản đã xóa thì 401; tài khoản khóa thì 403; thu hồi token cũ bằng UPDATE có điều kiện rồi phát cặp token mới (xoay vòng) | 401 `INVALID_REFRESH_TOKEN`, 403 `ACCOUNT_LOCKED` |
+| `POST /auth/logout` | Thu hồi một refresh token, luôn trả 204 | 400 `VALIDATION_ERROR` |
+| `GET /auth/me` | Đọc hồ sơ theo `sub` của JWT | 401 `TOKEN_REVOKED`/`ACCOUNT_LOCKED`, 404 `USER_NOT_FOUND` |
+| `PUT /auth/me/password` | Kiểm mật khẩu hiện tại, thay hash, thu hồi mọi refresh token, vô hiệu token reset còn hiệu lực, tăng `auth_version`; 204; phải đăng nhập lại | 400 `SAME_PASSWORD`, 401 `INVALID_CREDENTIALS`, 429 `RATE_LIMIT_EXCEEDED` |
+| `POST /auth/forgot-password` | Luôn 202 với request hợp lệ; nếu email tồn tại và tài khoản không khóa thì tạo token reset 30 phút (lưu SHA-256), gửi thư sau khi commit (3 lần thử, lỗi bị nuốt); bộ gửi thư hiện chỉ ghi log (Unverified: chưa có adapter SMTP) | 400, 429 |
+| `POST /auth/reset-password` | Dùng token một lần, đổi mật khẩu, thu hồi refresh token, tăng `auth_version`; không tự đăng nhập; 204 | 400 `INVALID_RESET_TOKEN`, 403 `ACCOUNT_LOCKED`, 429 |

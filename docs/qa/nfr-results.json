@@ -1,0 +1,127 @@
+{
+  "measuredAt": "2026-12-05T03:09:03.942Z",
+  "environment": "localhost Windows + Docker PostgreSQL 17.12 + Spring Boot 4.1.2 (Java 27)",
+  "latencyBenchmarks": [
+    {
+      "endpoint": "POST /api/v1/auth/login (BCrypt + JWT)",
+      "samples": 4,
+      "ok": 4,
+      "non2xx": 0,
+      "minMs": 104.61,
+      "avgMs": 125.03,
+      "p50Ms": 116.07,
+      "p95Ms": 159.05,
+      "maxMs": 159.05
+    },
+    {
+      "endpoint": "GET /api/v1/auth/me",
+      "samples": 30,
+      "ok": 30,
+      "non2xx": 0,
+      "minMs": 5.16,
+      "avgMs": 19.38,
+      "p50Ms": 17.29,
+      "p95Ms": 41.21,
+      "maxMs": 49.2
+    },
+    {
+      "endpoint": "GET /api/v1/me/preferences",
+      "samples": 30,
+      "ok": 30,
+      "non2xx": 0,
+      "minMs": 3.77,
+      "avgMs": 4.97,
+      "p50Ms": 4.58,
+      "p95Ms": 6.74,
+      "maxMs": 10.52
+    },
+    {
+      "endpoint": "PUT /api/v1/me/preferences",
+      "samples": 20,
+      "ok": 20,
+      "non2xx": 0,
+      "minMs": 7.29,
+      "avgMs": 8.39,
+      "p50Ms": 8.16,
+      "p95Ms": 9.66,
+      "maxMs": 9.96
+    },
+    {
+      "endpoint": "GET /api/v1/categories",
+      "samples": 20,
+      "ok": 20,
+      "non2xx": 0,
+      "minMs": 3.92,
+      "avgMs": 4.95,
+      "p50Ms": 4.85,
+      "p95Ms": 5.92,
+      "maxMs": 7.27
+    },
+    {
+      "endpoint": "GET /api/v1/admin/dashboard",
+      "samples": 20,
+      "ok": 20,
+      "non2xx": 0,
+      "minMs": 8.82,
+      "avgMs": 12.09,
+      "p50Ms": 11.81,
+      "p95Ms": 16.02,
+      "maxMs": 17.16
+    },
+    {
+      "endpoint": "GET /api/v1/admin/users?q=quynhan&status=ACTIVE",
+      "samples": 20,
+      "ok": 20,
+      "non2xx": 0,
+      "minMs": 4.23,
+      "avgMs": 5.17,
+      "p50Ms": 4.85,
+      "p95Ms": 6.93,
+      "maxMs": 7.26
+    },
+    {
+      "endpoint": "GET /api/v1/offline/practice-packages/{id}",
+      "samples": 20,
+      "ok": 20,
+      "non2xx": 0,
+      "minMs": 6.47,
+      "avgMs": 9.57,
+      "p50Ms": 8.56,
+      "p95Ms": 15.12,
+      "maxMs": 15.51
+    },
+    {
+      "endpoint": "POST /api/v1/offline/sync (practice attempt)",
+      "samples": 15,
+      "ok": 15,
+      "non2xx": 0,
+      "minMs": 9.95,
+      "avgMs": 17.53,
+      "p50Ms": 12.59,
+      "p95Ms": 36.74,
+      "maxMs": 36.74
+    },
+    {
+      "endpoint": "GET /api/v1/courses (known bug: sub_title mismatch)",
+      "samples": 5,
+      "ok": 0,
+      "non2xx": 5,
+      "minMs": 12.69,
+      "avgMs": 16.24,
+      "p50Ms": 13.5,
+      "p95Ms": 24.1,
+      "maxMs": 24.1
+    }
+  ],
+  "rateLimitBurstCheck": {
+    "statuses": [
+      401,
+      429,
+      429,
+      429,
+      429,
+      429
+    ],
+    "triggered429": true
+  }
+}

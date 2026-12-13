@@ -1,0 +1,694 @@
+===== MODULE 3: LEARNING (learner An) =====
+
+### 1. Enrol in a published course
+POST /learning/courses/00000000-0000-000c-0000-000000000001/enrolment  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 201
+{
+    "id":  "f34acc41-0cd0-48b5-9066-bcb09c788fd3",
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "status":  "ACTIVE",
+    "progressPercent":  0,
+    "completedLessons":  0,
+    "totalLessons":  4,
+    "enrolledAt":  "2026-11-29T10:38:54.046166500Z",
+    "completedAt":  null,
+    "lastLessonId":  null,
+    "lastAccessedAt":  null
+}
+
+### 2. Enrol again (expect ALREADY_ENROLLED)
+POST /learning/courses/00000000-0000-000c-0000-000000000001/enrolment  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (409) Conflict."
+HTTP 409
+{
+    "detail":  "You are already enrolled in this course",
+    "instance":  "/api/v1/learning/courses/00000000-0000-000c-0000-000000000001/enrolment",
+    "status":  409,
+    "title":  "Conflict",
+    "type":  "about:blank",
+    "code":  "ALREADY_ENROLLED"
+}
+
+### 3. Enrol in a draft course (expect error)
+POST /learning/courses/00000000-0000-000c-0000-000000000003/enrolment  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (409) Conflict."
+HTTP 409
+{
+    "detail":  "Only a published course can be enrolled in",
+    "instance":  "/api/v1/learning/courses/00000000-0000-000c-0000-000000000003/enrolment",
+    "status":  409,
+    "title":  "Conflict",
+    "type":  "about:blank",
+    "code":  "COURSE_NOT_PUBLISHED"
+}
+
+### 4. My Courses
+GET /learning/my-courses  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 200
+{
+    "content":  [
+                    {
+                        "enrolmentId":  "f34acc41-0cd0-48b5-9066-bcb09c788fd3",
+                        "courseId":  "00000000-0000-000c-0000-000000000001",
+                        "courseTitle":  "Introduction to Databases",
+                        "thumbnailUrl":  null,
+                        "ownerName":  "Dr. Lan",
+                        "status":  "ACTIVE",
+                        "progressPercent":  0,
+                        "lastLessonId":  null,
+                        "lastLessonTitle":  null,
+                        "lastAccessedAt":  null
+                    }
+                ],
+    "page":  {
+                 "size":  20,
+                 "number":  0,
+                 "totalElements":  1,
+                 "totalPages":  1
+             }
+}
+
+### 5. Course outline
+GET /learning/courses/00000000-0000-000c-0000-000000000001/outline  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 200
+{
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "courseTitle":  "Introduction to Databases",
+    "progress":  {
+                     "courseId":  "00000000-0000-000c-0000-000000000001",
+                     "percent":  0,
+                     "completedLessons":  0,
+                     "totalLessons":  4,
+                     "status":  "ACTIVE"
+                 },
+    "chapters":  [
+                     {
+                         "chapterId":  "00000000-0000-0002-0000-00000000000b",
+                         "title":  "Relational model",
+                         "position":  1,
+                         "completedLessons":  0,
+                         "totalLessons":  2,
+                         "lessons":  [
+                                         {
+                                             "lessonId":  "00000000-0000-0001-0000-000000000001",
+                                             "title":  "What is a database",
+                                             "type":  "VIDEO",
+                                             "position":  1,
+                                             "durationSeconds":  600,
+                                             "state":  "NOT_STARTED"
+                                         },
+                                         {
+                                             "lessonId":  "00000000-0000-0001-0000-000000000002",
+                                             "title":  "Reading: relations",
+                                             "type":  "DOCUMENT",
+                                             "position":  2,
+                                             "durationSeconds":  null,
+                                             "state":  "NOT_STARTED"
+                                         }
+                                     ]
+                     },
+                     {
+                         "chapterId":  "00000000-0000-0002-0000-000000000015",
+                         "title":  "SQL",
+                         "position":  2,
+                         "completedLessons":  0,
+                         "totalLessons":  2,
+                         "lessons":  [
+                                         {
+                                             "lessonId":  "00000000-0000-0001-0000-000000000003",
+                                             "title":  "SELECT basics",
+                                             "type":  "VIDEO",
+                                             "position":  1,
+                                             "durationSeconds":  900,
+                                             "state":  "NOT_STARTED"
+                                         },
+                                         {
+                                             "lessonId":  "00000000-0000-0001-0000-000000000004",
+                                             "title":  "Exercises",
+                                             "type":  "TEXT",
+                                             "position":  2,
+                                             "durationSeconds":  null,
+                                             "state":  "NOT_STARTED"
+                                         }
+                                     ]
+                     }
+                 ]
+}
+
+### 6. Open lesson 1
+GET /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 200
+{
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "lessonId":  "00000000-0000-0001-0000-000000000001",
+    "title":  "What is a database",
+    "type":  "VIDEO",
+    "durationSeconds":  600,
+    "state":  "NOT_STARTED",
+    "positionSeconds":  null,
+    "positionPercent":  null,
+    "previousLessonId":  null,
+    "nextLessonId":  "00000000-0000-0001-0000-000000000002"
+}
+
+### 7. Save position in lesson 1
+PUT /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/position  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+Body: {
+    "positionSeconds":  300,
+    "recordedAt":  "2026-11-29T10:38:53.9905995Z"
+}
+HTTP 200
+{
+    "lessonId":  "00000000-0000-0001-0000-000000000001",
+    "state":  "IN_PROGRESS",
+    "positionSeconds":  300,
+    "positionPercent":  null,
+    "completedAt":  null,
+    "applied":  true,
+    "courseProgress":  {
+                           "courseId":  "00000000-0000-000c-0000-000000000001",
+                           "percent":  0,
+                           "completedLessons":  0,
+                           "totalLessons":  4,
+                           "status":  "ACTIVE"
+                       }
+}
+
+### 8. Mark lesson 1 completed too early (expect COMPLETION_THRESHOLD_NOT_MET)
+POST /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/complete  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+Body: {
+    "recordedAt":  "2026-11-29T10:38:53.9905995Z"
+}
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (422)."
+HTTP 422
+{
+    "detail":  "Watch or read at least 90% of the lesson first",
+    "instance":  "/api/v1/learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/complete",
+    "status":  422,
+    "title":  "Unprocessable Content",
+    "type":  "about:blank",
+    "code":  "COMPLETION_THRESHOLD_NOT_MET",
+    "thresholdPercent":  90
+}
+
+### 8b. Save position at 95% of the video (completes the lesson automatically)
+PUT /learning/courses/00000000-0000-000c-0000-000000000001/lessons/00000000-0000-0001-0000-000000000001/position  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+Body: {
+    "positionSeconds":  570,
+    "recordedAt":  "2026-11-29T10:38:54.4646096Z"
+}
+HTTP 200
+{
+    "lessonId":  "00000000-0000-0001-0000-000000000001",
+    "state":  "COMPLETED",
+    "positionSeconds":  570,
+    "positionPercent":  null,
+    "completedAt":  "2026-11-29T10:38:54.464609600Z",
+    "applied":  true,
+    "courseProgress":  {
+                           "courseId":  "00000000-0000-000c-0000-000000000001",
+                           "percent":  25,
+                           "completedLessons":  1,
+                           "totalLessons":  4,
+                           "status":  "ACTIVE"
+                       }
+}
+
+### 9. Progress
+GET /learning/courses/00000000-0000-000c-0000-000000000001/progress  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 200
+{
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "percent":  25,
+    "completedLessons":  1,
+    "totalLessons":  4,
+    "status":  "ACTIVE"
+}
+
+### 10. Resume
+GET /learning/courses/00000000-0000-000c-0000-000000000001/resume  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+HTTP 200
+{
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "lessonId":  "00000000-0000-0001-0000-000000000001",
+    "positionSeconds":  570,
+    "positionPercent":  null,
+    "reason":  "LAST_LESSON"
+}
+===== MODULE 3: OFFLINE SYNC =====
+
+### 11. Sync a queue of 2 offline operations
+POST /learning/sync  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+Body: {
+    "operations":  [
+                       {
+                           "courseId":  "00000000-0000-000c-0000-000000000001",
+                           "lessonId":  "00000000-0000-0001-0000-000000000002",
+                           "type":  "SAVE_POSITION",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
+                           "positionPercent":  40
+                       },
+                       {
+                           "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "lessonId":  "00000000-0000-0001-0000-000000000002",
+                           "type":  "COMPLETE_LESSON",
+                           "courseId":  "00000000-0000-000c-0000-000000000001"
+                       }
+                   ]
+}
+HTTP 200
+{
+    "results":  [
+                    {
+                        "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
+                        "status":  "APPLIED",
+                        "previousStatus":  null,
+                        "code":  null
+                    },
+                    {
+                        "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                        "status":  "APPLIED",
+                        "previousStatus":  null,
+                        "code":  null
+                    }
+                ],
+    "progress":  [
+                     {
+                         "courseId":  "00000000-0000-000c-0000-000000000001",
+                         "percent":  50,
+                         "completedLessons":  2,
+                         "totalLessons":  4,
+                         "status":  "ACTIVE"
+                     }
+                 ]
+}
+
+### 12. Send the same queue again (expect DUPLICATE)
+POST /learning/sync  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+Body: {
+    "operations":  [
+                       {
+                           "courseId":  "00000000-0000-000c-0000-000000000001",
+                           "lessonId":  "00000000-0000-0001-0000-000000000002",
+                           "type":  "SAVE_POSITION",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
+                           "positionPercent":  40
+                       },
+                       {
+                           "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                           "recordedAt":  "2026-11-29T10:38:53.9905995Z",
+                           "lessonId":  "00000000-0000-0001-0000-000000000002",
+                           "type":  "COMPLETE_LESSON",
+                           "courseId":  "00000000-0000-000c-0000-000000000001"
+                       }
+                   ]
+}
+HTTP 200
+{
+    "results":  [
+                    {
+                        "operationId":  "ebaa2388-76f6-4fd7-82a6-464a26ab1631",
+                        "status":  "DUPLICATE",
+                        "previousStatus":  "APPLIED",
+                        "code":  null
+                    },
+                    {
+                        "operationId":  "7c8714b3-46bf-4b26-9e13-92888e35edd6",
+                        "status":  "DUPLICATE",
+                        "previousStatus":  "APPLIED",
+                        "code":  null
+                    }
+                ],
+    "progress":  [
+
+                 ]
+}
+===== MODULE 3: INSTRUCTOR VIEW =====
+
+### 13. Instructor lists learners' progress
+GET /learning/courses/00000000-0000-000c-0000-000000000001/learners  (X-User-Id: 00000000-0000-0000-0000-000000000010)
+HTTP 200
+{
+    "content":  [
+                    {
+                        "userId":  "00000000-0000-0000-0000-000000000001",
+                        "learnerName":  "AN",
+                        "status":  "ACTIVE",
+                        "progressPercent":  50,
+                        "completedLessons":  2,
+                        "totalLessons":  4,
+                        "enrolledAt":  "2026-11-29T10:38:54.046167Z",
+                        "lastAccessedAt":  "2026-11-29T10:38:54.464610Z",
+                        "completedAt":  null
+                    }
+                ],
+    "page":  {
+                 "size":  20,
+                 "number":  0,
+                 "totalElements":  1,
+                 "totalPages":  1
+             }
+}
+===== MODULE 6: ADMINISTRATION (admin) =====
+
+### 14. Non-admin is refused
+GET /admin/users  (X-User-Id: 00000000-0000-0000-0000-000000000001)
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (403) Forbidden."
+HTTP 403
+{
+    "detail":  "Only an administrator can do this",
+    "instance":  "/api/v1/admin/users",
+    "status":  403,
+    "title":  "Forbidden",
+    "type":  "about:blank",
+    "code":  "ADMIN_ONLY"
+}
+
+### 15. List users
+GET /admin/users  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+HTTP 200
+{
+    "content":  [
+                    {
+                        "id":  "00000000-0000-0000-0000-0000000000a1",
+                        "username":  "admin",
+                        "email":  "admin@example.com",
+                        "displayName":  "ADMIN",
+                        "platformRole":  "ADMIN",
+                        "status":  "ACTIVE",
+                        "createdAt":  "2026-10-01T08:00:00Z"
+                    },
+                    {
+                        "id":  "00000000-0000-0000-0000-000000000001",
+                        "username":  "an",
+                        "email":  "an@example.com",
+                        "displayName":  "AN",
+                        "platformRole":  "USER",
+                        "status":  "ACTIVE",
+                        "createdAt":  "2026-10-01T08:00:00Z"
+                    },
+                    {
+                        "id":  "00000000-0000-0000-0000-000000000002",
+                        "username":  "binh",
+                        "email":  "binh@example.com",
+                        "displayName":  "BINH",
+                        "platformRole":  "USER",
+                        "status":  "ACTIVE",
+                        "createdAt":  "2026-10-01T08:00:00Z"
+                    },
+                    {
+                        "id":  "00000000-0000-0000-0000-000000000010",
+                        "username":  "lan",
+                        "email":  "lan@example.com",
+                        "displayName":  "LAN",
+                        "platformRole":  "USER",
+                        "status":  "ACTIVE",
+                        "createdAt":  "2026-10-01T08:00:00Z"
+                    }
+                ],
+    "page":  {
+                 "size":  20,
+                 "number":  0,
+                 "totalElements":  4,
+                 "totalPages":  1
+             }
+}
+
+### 16. Lock learner Binh
+PATCH /admin/users/00000000-0000-0000-0000-000000000002/status  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "status":  "LOCKED",
+    "reason":  "Posted spam"
+}
+HTTP 200
+{
+    "id":  "00000000-0000-0000-0000-000000000002",
+    "username":  "binh",
+    "email":  "binh@example.com",
+    "displayName":  "BINH",
+    "platformRole":  "USER",
+    "status":  "LOCKED",
+    "createdAt":  "2026-10-01T08:00:00Z"
+}
+
+### 17. Lock yourself (expect CANNOT_LOCK_SELF)
+PATCH /admin/users/00000000-0000-0000-0000-0000000000a1/status  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "status":  "LOCKED"
+}
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (409) Conflict."
+HTTP 409
+{
+    "detail":  "You cannot lock your own account",
+    "instance":  "/api/v1/admin/users/00000000-0000-0000-0000-0000000000a1/status",
+    "status":  409,
+    "title":  "Conflict",
+    "type":  "about:blank",
+    "code":  "CANNOT_LOCK_SELF"
+}
+
+### 18. Unlock learner Binh
+PATCH /admin/users/00000000-0000-0000-0000-000000000002/status  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "status":  "ACTIVE"
+}
+HTTP 200
+{
+    "id":  "00000000-0000-0000-0000-000000000002",
+    "username":  "binh",
+    "email":  "binh@example.com",
+    "displayName":  "BINH",
+    "platformRole":  "USER",
+    "status":  "ACTIVE",
+    "createdAt":  "2026-10-01T08:00:00Z"
+}
+
+### 19. Hide a course
+PATCH /admin/courses/00000000-0000-000c-0000-000000000001/visibility  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "reason":  "Copyright complaint",
+    "visibility":  "HIDDEN"
+}
+HTTP 200
+{
+    "id":  "00000000-0000-000c-0000-000000000001",
+    "title":  "Introduction to Databases",
+    "status":  "HIDDEN",
+    "ownerId":  "00000000-0000-0000-0000-000000000010",
+    "ownerName":  "Dr. Lan",
+    "thumbnailUrl":  null
+}
+
+### 20. Enrol in the hidden course (expect error)
+POST /learning/courses/00000000-0000-000c-0000-000000000001/enrolment  (X-User-Id: 00000000-0000-0000-0000-000000000002)
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (409) Conflict."
+HTTP 409
+{
+    "detail":  "Only a published course can be enrolled in",
+    "instance":  "/api/v1/learning/courses/00000000-0000-000c-0000-000000000001/enrolment",
+    "status":  409,
+    "title":  "Conflict",
+    "type":  "about:blank",
+    "code":  "COURSE_NOT_PUBLISHED"
+}
+
+### 21. Restore the course
+PATCH /admin/courses/00000000-0000-000c-0000-000000000001/visibility  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "visibility":  "PUBLISHED"
+}
+HTTP 200
+{
+    "id":  "00000000-0000-000c-0000-000000000001",
+    "title":  "Introduction to Databases",
+    "status":  "PUBLISHED",
+    "ownerId":  "00000000-0000-0000-0000-000000000010",
+    "ownerName":  "Dr. Lan",
+    "thumbnailUrl":  null
+}
+
+### 22. Open reports
+GET /admin/reports  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+HTTP 200
+{
+    "content":  [
+                    {
+                        "id":  "00000000-0000-0005-0000-000000000001",
+                        "commentId":  "00000000-0000-0007-0000-000000000001",
+                        "commentExcerpt":  "Buy cheap followers at example.invalid",
+                        "commentAuthorId":  "00000000-0000-0000-0000-000000000002",
+                        "courseId":  "00000000-0000-000c-0000-000000000001",
+                        "lessonId":  "00000000-0000-0001-0000-000000000001",
+                        "reporterId":  "00000000-0000-0000-0000-000000000001",
+                        "reason":  "Spam",
+                        "status":  "OPEN",
+                        "createdAt":  "2026-10-30T09:00:00Z",
+                        "resolvedAt":  null
+                    },
+                    {
+                        "id":  "00000000-0000-0005-0000-000000000002",
+                        "commentId":  "00000000-0000-0007-0000-000000000002",
+                        "commentExcerpt":  "This lesson is useless, the teacher is stupid",
+                        "commentAuthorId":  "00000000-0000-0000-0000-000000000002",
+                        "courseId":  "00000000-0000-000c-0000-000000000001",
+                        "lessonId":  "00000000-0000-0001-0000-000000000001",
+                        "reporterId":  "00000000-0000-0000-0000-000000000001",
+                        "reason":  "Abusive language",
+                        "status":  "OPEN",
+                        "createdAt":  "2026-10-31T14:30:00Z",
+                        "resolvedAt":  null
+                    }
+                ],
+    "page":  {
+                 "size":  20,
+                 "number":  0,
+                 "totalElements":  2,
+                 "totalPages":  1
+             }
+}
+
+### 23. Resolve a report (remove content)
+POST /admin/reports/00000000-0000-0005-0000-000000000001/resolution  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "decision":  "REMOVE_CONTENT",
+    "note":  "Spam"
+}
+HTTP 200
+{
+    "id":  "00000000-0000-0005-0000-000000000001",
+    "commentId":  "00000000-0000-0007-0000-000000000001",
+    "commentExcerpt":  "Buy cheap followers at example.invalid",
+    "commentAuthorId":  "00000000-0000-0000-0000-000000000002",
+    "courseId":  "00000000-0000-000c-0000-000000000001",
+    "lessonId":  "00000000-0000-0001-0000-000000000001",
+    "reporterId":  "00000000-0000-0000-0000-000000000001",
+    "reason":  "Spam",
+    "status":  "RESOLVED",
+    "createdAt":  "2026-10-30T09:00:00Z",
+    "resolvedAt":  "2026-11-29T10:38:54.761127400Z"
+}
+
+### 24. Resolve it again (expect REPORT_ALREADY_RESOLVED)
+POST /admin/reports/00000000-0000-0005-0000-000000000001/resolution  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+Body: {
+    "decision":  "DISMISS"
+}
+PS>TerminatingError(Invoke-WebRequest): "The remote server returned an error: (409) Conflict."
+HTTP 409
+{
+    "detail":  "This report is already RESOLVED",
+    "instance":  "/api/v1/admin/reports/00000000-0000-0005-0000-000000000001/resolution",
+    "status":  409,
+    "title":  "Conflict",
+    "type":  "about:blank",
+    "code":  "REPORT_ALREADY_RESOLVED"
+}
+
+### 25. Dashboard
+GET /admin/dashboard  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+HTTP 200
+{
+    "generatedAt":  "2026-11-29T10:38:54.782908Z",
+    "figures":  {
+                    "totalEnrolments":  1,
+                    "newEnrolmentsLast30Days":  1,
+                    "completionsLast30Days":  0,
+                    "activeLearnersLast7Days":  1,
+                    "averageCompletionRate":  0.0
+                },
+    "courses":  [
+                    {
+                        "courseId":  "00000000-0000-000c-0000-000000000001",
+                        "title":  "Introduction to Databases",
+                        "status":  "PUBLISHED",
+                        "enrolments":  1,
+                        "active":  1,
+                        "completed":  0,
+                        "dropped":  0,
+                        "completionRate":  0.0,
+                        "averageProgressPercent":  50
+                    }
+                ]
+}
+
+### 26. Audit log
+GET /admin/audit-log  (X-User-Id: 00000000-0000-0000-0000-0000000000a1, X-User-Role: ADMIN)
+HTTP 200
+{
+    "content":  [
+                    {
+                        "id":  "1646b0fa-be64-4478-86f9-93bc1ca1b603",
+                        "occurredAt":  "2026-11-29T10:38:54.761127Z",
+                        "actorId":  "00000000-0000-0000-0000-0000000000a1",
+                        "action":  "REPORT_RESOLVED",
+                        "targetType":  "REPORT",
+                        "targetId":  "00000000-0000-0005-0000-000000000001",
+                        "reason":  "Spam",
+                        "details":  {
+                                        "after":  "RESOLVED",
+                                        "commentId":  "00000000-0000-0007-0000-000000000001"
+                                    }
+                    },
+                    {
+                        "id":  "ebf7f0b0-79c6-4920-bd60-bafaa193b5fc",
+                        "occurredAt":  "2026-11-29T10:38:54.730991Z",
+                        "actorId":  "00000000-0000-0000-0000-0000000000a1",
+                        "action":  "COURSE_RESTORED",
+                        "targetType":  "COURSE",
+                        "targetId":  "00000000-0000-000c-0000-000000000001",
+                        "reason":  null,
+                        "details":  {
+                                        "after":  "PUBLISHED",
+                                        "before":  "HIDDEN"
+                                    }
+                    },
+                    {
+                        "id":  "f35d0036-791c-4714-9c63-b06cfd346a04",
+                        "occurredAt":  "2026-11-29T10:38:54.707017Z",
+                        "actorId":  "00000000-0000-0000-0000-0000000000a1",
+                        "action":  "COURSE_HIDDEN",
+                        "targetType":  "COURSE",
+                        "targetId":  "00000000-0000-000c-0000-000000000001",
+                        "reason":  "Copyright complaint",
+                        "details":  {
+                                        "after":  "HIDDEN",
+                                        "before":  "PUBLISHED"
+                                    }
+                    },
+                    {
+                        "id":  "f3832f5b-4142-45a3-b216-7989cc4834e8",
+                        "occurredAt":  "2026-11-29T10:38:54.689547Z",
+                        "actorId":  "00000000-0000-0000-0000-0000000000a1",
+                        "action":  "ACCOUNT_UNLOCKED",
+                        "targetType":  "ACCOUNT",
+                        "targetId":  "00000000-0000-0000-0000-000000000002",
+                        "reason":  null,
+                        "details":  {
+                                        "after":  "ACTIVE",
+                                        "before":  "LOCKED"
+                                    }
+                    },
+                    {
+                        "id":  "e18dbe11-2d40-49c9-a190-696402513c5c",
+                        "occurredAt":  "2026-11-29T10:38:54.650227Z",
+                        "actorId":  "00000000-0000-0000-0000-0000000000a1",
+                        "action":  "ACCOUNT_LOCKED",
+                        "targetType":  "ACCOUNT",
+                        "targetId":  "00000000-0000-0000-0000-000000000002",
+                        "reason":  "Posted spam",
+                        "details":  {
+                                        "after":  "LOCKED",
+                                        "before":  "ACTIVE"
+                                    }
+                    }
+                ],
+    "page":  {
+                 "size":  20,
+                 "number":  0,
+                 "totalElements":  5,
+                 "totalPages":  1
+             }
+}
