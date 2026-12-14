@@ -7,6 +7,7 @@ import { createClient } from './api.mjs';
 import { ensureCategories, ensureCourses } from './catalog.mjs';
 import { CATEGORIES, COURSES, ENROLMENTS, INSTRUCTORS, LEARNERS, lessonCount } from './data.mjs';
 import { ensureLearning } from './learning.mjs';
+import { OPEN_REPORTS, SPAMMER, THREADS, ensureModeration } from './moderation.mjs';
 
 const ACCOUNTS_FILE = fileURLToPath(new URL('.seed-accounts.local', import.meta.url));
 const log = (line) => console.log(line);
@@ -20,6 +21,9 @@ function printPlan() {
       + `${lessonCount(c)} lessons, ${c.publish ? 'PUBLISHED' : 'stays DRAFT'}`);
   }
   for (const e of ENROLMENTS) log(`  ${e.learner} enrols in ${e.course}, completes ${e.lessons} lessons`);
+  const comments = THREADS.reduce((n, t) => n + 1 + (t.replies?.length ?? 0), 0);
+  log(`  ${comments} discussion comments in ${THREADS.length} threads, ${OPEN_REPORTS.length} open reports`);
+  log(`  with ADMIN_*: ${SPAMMER.username} posts spam and a course; the admin removes the comment, hides the course, locks the account`);
 }
 
 function printSummary(s) {
@@ -32,6 +36,9 @@ function printSummary(s) {
   log(`  ${'courses published'.padEnd(22)}${String(s.courses.published).padStart(4)}`);
   row('enrolments', s.learning.enrolled, s.learning.existing);
   log(`  ${'lessons completed'.padEnd(22)}${String(s.learning.completed).padStart(4)}`);
+  log(`  ${'comments posted'.padEnd(22)}${String(s.moderation.comments).padStart(4)}`);
+  log(`  ${'reports opened'.padEnd(22)}${String(s.moderation.reports).padStart(4)}`);
+  log(`  ${'admin actions'.padEnd(22)}${String(s.moderation.actions).padStart(4)}`);
   log(`\nDemo usernames: ${[...INSTRUCTORS, ...LEARNERS].map((a) => a.username).join(', ')}`);
   log(`Passwords and e-mails are in: ${ACCOUNTS_FILE}`);
 }
@@ -63,7 +70,11 @@ async function main() {
   log('Learning');
   const learning = await ensureLearning(client, ENROLMENTS, courses.ids, sessions, log);
 
-  printSummary({ categories, accounts: created, courses: courses.stats, learning });
+  log('Discussions and moderation');
+  const moderation = await ensureModeration(client,
+    { admin, sessions, courseIds: courses.ids, categoryIds: categories.ids, password, log });
+
+  printSummary({ categories, accounts: created, courses: courses.stats, learning, moderation });
 }
 
 main().catch((err) => {
