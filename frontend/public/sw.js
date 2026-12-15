@@ -1,4 +1,4 @@
-const SHELL = 'learn-anywhere-shell-v2';
+const SHELL = 'learn-anywhere-shell-v3';
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then(async (cache) => {
     const response = await fetch('/');
