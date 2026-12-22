@@ -5,16 +5,29 @@ import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { addQuestion, getAuthoring, listAttempts, publishAssessment, type QuestionType } from "../../services/assessmentService";
+import { addQuestion, getAuthoring, listAttempts, publishAssessment, type AttemptSummary, type QuestionType } from "../../services/assessmentService";
 import { errorMessage } from "../../services/errors";
+import { listLearners } from "../../services/instructorService";
 
 const FIELD = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700";
+
+// A SUBMITTED score covers only the auto-graded questions. Offline practice records never carry an official score.
+const attemptSummary = (item: AttemptSummary, maxPoints: number): string => {
+  if (item.offlineSync) return "Offline practice, not graded · no official score";
+  if (item.status === "IN_PROGRESS") return "In progress · not submitted yet";
+  if (item.status === "SUBMITTED") return `Waiting for essay grading · partial score ${item.score ?? 0} / ${maxPoints} (essays not graded)`;
+  return `Graded · score ${item.score ?? 0} / ${maxPoints}`;
+};
 
 const AssessmentEditor = () => {
   const { assessmentId = "" } = useParams();
   const assessment = useAsync((signal) => getAuthoring(assessmentId, signal), [assessmentId]);
   const [page, setPage] = useState(0);
   const attempts = useAsync((signal) => listAttempts(assessmentId, page, signal), [assessmentId, page]);
+  const courseId = assessment.data?.courseId;
+  // Attempts carry only account ids; names come from the course's learner list (first 50 learners).
+  const learners = useAsync((signal) => (courseId ? listLearners(courseId, { page: 0, size: 50 }, signal) : Promise.resolve(undefined)), [courseId]);
+  const learnerName = (studentId: string) => learners.data?.content.find((learner) => learner.userId === studentId)?.learnerName ?? "Learner (name not available)";
   const [type, setType] = useState<QuestionType>("MULTIPLE_CHOICE");
   const [prompt, setPrompt] = useState("");
   const [options, setOptions] = useState(["", "", ""]);
@@ -39,7 +52,7 @@ const AssessmentEditor = () => {
       setError("Add at least two choices and select the correct answer."); return;
     }
     void run(() => addQuestion(assessmentId, {
-      questionOrder: (assessment.data?.questions.length ?? 0) + 1,
+      questionOrder: Math.max(0, ...(assessment.data?.questions.map((q) => q.questionOrder) ?? [])) + 1,
       questionType: type, content: prompt.trim(),
       optionsJson: type === "MULTIPLE_CHOICE" ? JSON.stringify(choices) : null,
       correctAnswer: type === "MULTIPLE_CHOICE" ? correct : null,
@@ -55,7 +68,7 @@ const AssessmentEditor = () => {
     <div className="page-shell space-y-7">
       <header>
         <Link to={`/instructor/courses/${data.courseId}/assessments`} className="text-sm font-medium text-blue-800 hover:underline">← All assessments</Link>
-        <div className="mt-4 flex flex-wrap items-center gap-3"><h1 className="text-3xl font-bold text-slate-950">{data.title}</h1><span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{data.status}</span></div>
+        <div className="mt-4 flex flex-wrap items-center gap-3"><h1 className="text-3xl font-bold text-slate-950">{data.title}</h1><span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{data.status === "DRAFT" ? "Draft" : "Published"}</span></div>
         <p className="mt-2 text-slate-600">{data.mode === "PRACTICE" ? "Practice" : "Graded"} · {data.questions.length} questions · {data.totalPoints} points</p>
       </header>
       {error && <div role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</div>}
@@ -84,8 +97,8 @@ const AssessmentEditor = () => {
         {attempts.loading && <Spinner label="Loading attempts" />}
         {attempts.error !== undefined && <ErrorMessage error={attempts.error} onRetry={attempts.reload} />}
         {attempts.data?.content.length === 0 && <p className="text-slate-600">No attempts yet.</p>}
-        <ul className="space-y-2">{attempts.data?.content.map((item) => <li key={item.attemptId} className="surface-card flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">Student {item.studentId.slice(0, 8)}…</p><p className="text-sm text-slate-600">{item.status} · {item.score ?? "Not scored"}</p></div>{/* An offline practice attempt carries a client score and no answer rows, so the API refuses to grade it (409 ATTEMPT_NOT_GRADABLE). */}
-{item.offlineSync ? <span className="text-sm text-slate-600">Offline practice, not graded</span> : <Link className="font-medium text-blue-800 hover:underline" to={`/instructor/attempts/${item.attemptId}/grade`}>Review attempt →</Link>}</li>)}</ul>
+        <ul className="space-y-2">{attempts.data?.content.map((item) => <li key={item.attemptId} className="surface-card flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">{learnerName(item.studentId)}</p><p className="text-sm text-slate-500">Started {new Date(item.startedAt).toLocaleString("en-GB")}</p><p className="text-sm text-slate-600">{attemptSummary(item, data.totalPoints)}</p></div>{/* The API refuses to grade offline practice records and attempts that are not submitted. */}
+{!item.offlineSync && item.status !== "IN_PROGRESS" && <Link className="font-medium text-blue-800 hover:underline" to={`/instructor/attempts/${item.attemptId}/grade`}>Review attempt →</Link>}</li>)}</ul>
         {attempts.data && <Pagination page={attempts.data.page} onChange={setPage} />}
       </section>}
     </div>

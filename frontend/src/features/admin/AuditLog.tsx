@@ -13,6 +13,17 @@ import { useDebouncedValue } from "./useDebouncedValue";
 const PAGE_SIZE = 20;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const ACTION_LABELS: Record<string, string> = {
+  ACCOUNT_LOCKED: "Account locked",
+  ACCOUNT_UNLOCKED: "Account unlocked",
+  COURSE_HIDDEN: "Course hidden",
+  COURSE_RESTORED: "Course restored",
+  REPORT_RESOLVED: "Report resolved",
+  REPORT_DISMISSED: "Report dismissed",
+  CATEGORY_CREATED: "Category created",
+  CATEGORY_VISIBILITY_CHANGED: "Category visibility changed",
+};
+
 // Read-only on purpose. The endpoint filters by action and target id only: it has no date range
 // or target-type filter, so none is offered here.
 const AuditLog = () => {
@@ -42,7 +53,7 @@ const AuditLog = () => {
           <select id="audit-action" value={action} onChange={(e) => setAction(e.target.value)} className={FIELD_CLASS}>
             <option value="">All actions</option>
             {AUDIT_ACTIONS.map((value) => (
-              <option key={value} value={value}>{value}</option>
+              <option key={value} value={value}>{ACTION_LABELS[value]}</option>
             ))}
           </select>
         </div>
@@ -53,7 +64,7 @@ const AuditLog = () => {
             type="search"
             value={targetText}
             onChange={(e) => setTargetText(e.target.value)}
-            placeholder="Full UUID of the user, course or report"
+            placeholder="Full UUID of the user, course, report or category"
             aria-invalid={invalidTarget}
             aria-describedby={invalidTarget ? "audit-target-hint" : undefined}
             className={FIELD_CLASS}
@@ -93,7 +104,7 @@ const AuditLog = () => {
                     <th scope="row" className={`${TD_CLASS} whitespace-nowrap text-left font-medium`}>
                       <time dateTime={entry.occurredAt}>{formatDateTime(entry.occurredAt)}</time>
                     </th>
-                    <td className={`${TD_CLASS} whitespace-nowrap`}>{entry.action}</td>
+                    <td className={`${TD_CLASS} whitespace-nowrap`}>{ACTION_LABELS[entry.action] ?? entry.action}</td>
                     <td className={TD_CLASS}>
                       {entry.targetType}
                       <span className="block break-all text-xs text-gray-600">{entry.targetId}</span>

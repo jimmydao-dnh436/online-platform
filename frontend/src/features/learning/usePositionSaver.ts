@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { savePosition, type LessonProgress } from "../../services/learningService";
-import { queuePosition } from "../../services/offlineLearning";
-import { ApiError } from "../../services/errors";
+import { isUnreachable, queuePosition } from "../../services/offlineLearning";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -44,7 +43,7 @@ export const usePositionSaver = (
           onSavedRef.current(result);
         },
         (error) => {
-          if (error instanceof ApiError && error.status === 0 && userId) {
+          if (userId && isUnreachable(error)) {
             void queuePosition(userId, courseId, lessonId, { positionSeconds: seconds }).then(() => { if (!silent) setStatus("saved"); });
             return;
           }

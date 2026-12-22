@@ -9,6 +9,7 @@ import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { listAssessments, startAttempt } from "../../services/assessmentService";
 import { errorMessage } from "../../services/errors";
+import { getEnrolment } from "../../services/learningService";
 import { cachedAssessmentList, cachedPractice } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
 
@@ -21,6 +22,11 @@ const AssessmentList = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const assessments = useAsync((signal) => user ? cachedAssessmentList(user.id, courseId, page, signal) : listAssessments(courseId, page, signal), [courseId, page, user?.id]);
+
+  // Only enrolled learners may take or download assessments; course staff are never enrolled. If the check itself
+  // fails (offline), the actions stay visible and the server decides.
+  const enrolment = useAsync((signal) => getEnrolment(courseId, signal), [courseId, user?.id]);
+  const notEnrolled = enrolment.data === null || enrolment.data?.status === "DROPPED";
 
   const begin = async (id: string) => {
     setStarting(id);
@@ -48,6 +54,7 @@ const AssessmentList = () => {
       </div>
 
       {actionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{actionError}</div>}
+      {notEnrolled && <p className="rounded-xl bg-blue-50 p-4 text-blue-900">Only learners enrolled in this course can take these assessments. Course staff manage them from the <Link to={`/instructor/courses/${courseId}/assessments`} className="font-semibold underline">instructor area</Link>.</p>}
       {assessments.loading && <Spinner label="Loading assessments" />}
       {assessments.error !== undefined && <ErrorMessage error={assessments.error} onRetry={assessments.reload} />}
       {assessments.data && assessments.data.content.length === 0 && (
@@ -71,10 +78,10 @@ const AssessmentList = () => {
                 <span className="inline-flex items-center gap-1"><Clock3 size={16} aria-hidden="true" />{item.timeLimitMinutes ? `${item.timeLimitMinutes} minutes` : "No time limit"}</span>
                 <span>{item.maxAttempts ? `${item.maxAttempts} attempt${item.maxAttempts === 1 ? "" : "s"}` : "Unlimited attempts"}</span>
               </div>
-              <Button loading={starting === item.id} onClick={() => void begin(item.id)} className="w-full sm:w-auto">
+              {!notEnrolled && <Button loading={starting === item.id} disabled={enrolment.loading} onClick={() => void begin(item.id)} className="w-full sm:w-auto">
                 <Play size={16} aria-hidden="true" /> Start or resume
-              </Button>
-              {item.mode === "PRACTICE" && user && <div className="flex flex-wrap items-center gap-3"><button type="button" className="text-sm font-semibold text-blue-800 underline hover:text-blue-950" onClick={() => { void import("./OfflinePracticePage"); /* Preload the lazy route chunk so the service worker caches it while online. */ void cachedPractice(user.id, item.id).then(() => setSaved((old) => [...old, item.id])).catch((error) => setActionError(errorMessage(error))); }}>Save practice offline</button><Link to={`/offline/practice/${item.id}`} className="text-sm font-semibold text-teal-800 underline hover:text-teal-950">Practise offline →</Link>{saved.includes(item.id) && <span role="status" className="text-sm text-teal-800">Saved on this device</span>}</div>}
+              </Button>}
+              {!notEnrolled && item.mode === "PRACTICE" && user && <div className="flex flex-wrap items-center gap-3"><button type="button" className="text-sm font-semibold text-blue-800 underline hover:text-blue-950" onClick={() => { void import("./OfflinePracticePage"); /* Preload the lazy route chunk so the service worker caches it while online. */ void cachedPractice(user.id, item.id).then(() => setSaved((old) => [...old, item.id])).catch((error) => setActionError(errorMessage(error))); }}>Save practice offline</button><Link to={`/offline/practice/${item.id}`} className="text-sm font-semibold text-teal-800 underline hover:text-teal-950">Practise offline →</Link>{saved.includes(item.id) && <span role="status" className="text-sm text-teal-800">Saved on this device</span>}</div>}
             </article>
           ))}
         </div>

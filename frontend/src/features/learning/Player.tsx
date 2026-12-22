@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import EmptyState from "../../components/ui/EmptyState";
 import ErrorMessage from "../../components/ui/ErrorMessage";
@@ -12,7 +12,7 @@ import {
   type Progress,
 } from "../../services/learningService";
 import { ApiError } from "../../services/errors";
-import { cachedOutline, cachedResume, downloadCourse } from "../../services/offlineLearning";
+import { cachedOutline, cachedResume, downloadCourse, onOfflineChange, type SavedOutline } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
 import LessonPane from "./LessonPane";
 import OutlineSidebar from "./OutlineSidebar";
@@ -28,11 +28,19 @@ const Player = () => {
   const [live, setLive] = useState<Progress | null>(null);
   const [downloadState, setDownloadState] = useState("");
 
-  const outline = useAsync((signal) => user ? cachedOutline(user.id, courseId, signal) : getOutline(courseId, signal), [courseId, user?.id]);
+  const outline = useAsync<SavedOutline>((signal) => user ? cachedOutline(user.id, courseId, signal) : getOutline(courseId, signal), [courseId, user?.id]);
   const resume = useAsync(
     (signal) => (lessonParam ? Promise.resolve(null) : user ? cachedResume(user.id, courseId, signal) : getResume(courseId, signal)),
     [courseId, lessonParam, user?.id],
   );
+
+  // The saved progress is stale once something is queued or synced, so show the outline's own again.
+  const { reload: reloadOutline } = outline;
+  const refreshProgress = () => {
+    setLive(null);
+    reloadOutline();
+  };
+  useEffect(() => onOfflineChange(() => { setLive(null); reloadOutline(); }), [reloadOutline]);
 
   if (outline.error) {
     const refused = outline.error instanceof ApiError && outline.error.status === 403;
@@ -63,6 +71,7 @@ const Player = () => {
   const activeId = lessonParam ?? resume.data?.lessonId ?? fallback;
   const progress = live && live.courseId === courseId ? live : data.progress;
 
+  const pending = new Set(data.pendingLessonIds);
   const navigate = (lessonId: string) => setParams({ lesson: lessonId });
 
   return (
@@ -78,6 +87,7 @@ const Player = () => {
         <ProgressBar percent={progress.percent} label={`Progress in ${data.courseTitle}`} />
         <p className="mt-1 text-sm text-gray-700" aria-live="polite">
           {progress.completedLessons} of {progress.totalLessons} lessons · {progress.percent}%
+          {pending.size > 0 && ` · ${pending.size} waiting to sync`}
         </p>
       </div>
 
@@ -96,6 +106,8 @@ const Player = () => {
                 setLive(next);
                 if (reloadOutline) outline.reload();
               }}
+              pendingSync={pending.has(activeId)}
+              onQueued={refreshProgress}
             />
           ) : (
             <Spinner size={28} label="Finding where you left off" />

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import type { CourseOutline, LessonState } from "../../services/learningService";
+import type { LessonState } from "../../services/learningService";
+import type { SavedOutline } from "../../services/offlineLearning";
 import { CONTENT_TYPE_LABELS, formatDuration } from "../catalog/format";
 
 const STATE_LABELS: Record<LessonState, string> = {
@@ -10,7 +11,7 @@ const STATE_LABELS: Record<LessonState, string> = {
 };
 
 interface OutlineSidebarProps {
-  outline: CourseOutline;
+  outline: SavedOutline;
   activeLessonId: string | undefined;
 }
 
@@ -33,6 +34,7 @@ const OutlineSidebar = ({ outline, activeLessonId }: OutlineSidebarProps) => (
                 CONTENT_TYPE_LABELS[lesson.type] ?? lesson.type,
                 formatDuration(lesson.durationSeconds),
                 STATE_LABELS[lesson.state],
+                outline.pendingLessonIds?.includes(lesson.lessonId) ? "waiting to sync" : null,
               ]
                 .filter(Boolean)
                 .join(" · ");

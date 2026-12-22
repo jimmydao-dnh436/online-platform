@@ -6,8 +6,11 @@ import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { listMyCourses, type MyCoursesQuery } from "../../services/learningService";
+import { isUnreachable, listSavedCourses } from "../../services/offlineLearning";
+import { useAuth } from "../../useAuth";
 import Thumbnail from "../catalog/Thumbnail";
 import ProgressBar from "./ProgressBar";
+import SavedCourses from "./SavedCourses";
 
 const PAGE_SIZE = 12; // the server caps size at 50
 
@@ -24,10 +27,17 @@ const MyLearning = () => {
   const parsedPage = Number.parseInt(params.get("page") ?? "", 10);
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 0;
 
+  const { user } = useAuth();
   const courses = useAsync(
     (signal) => listMyCourses({ status, page, size: PAGE_SIZE }, signal),
     [status, page],
     { keepPreviousData: true },
+  );
+
+  const offline = Boolean(user) && isUnreachable(courses.error);
+  const saved = useAsync(
+    () => (user && offline ? listSavedCourses(user.id) : Promise.resolve([])),
+    [user?.id, offline],
   );
 
   const selectTab = (tab: Tab) => {
@@ -70,7 +80,9 @@ const MyLearning = () => {
           </div>
         )}
 
-        {Boolean(courses.error) && <ErrorMessage error={courses.error} onRetry={courses.reload} />}
+        {offline && saved.data && <SavedCourses courses={saved.data} onRetry={courses.reload} />}
+
+        {Boolean(courses.error) && !offline && <ErrorMessage error={courses.error} onRetry={courses.reload} />}
 
         {!courses.error && result && result.content.length === 0 && (
           <EmptyState

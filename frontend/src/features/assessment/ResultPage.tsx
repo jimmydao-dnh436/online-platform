@@ -10,6 +10,19 @@ const ResultPage = () => {
   if (result.loading) return <div className="page-shell"><Spinner label="Loading result" /></div>;
   if (result.error || !result.data) return <div className="page-shell"><ErrorMessage error={result.error} onRetry={result.reload} /></div>;
   const data = result.data;
+  if (data.status === "IN_PROGRESS") return (
+    <div className="page-shell max-w-3xl space-y-4">
+      <Link to="/learn" className="text-sm font-medium text-blue-800 hover:underline">← My learning</Link>
+      <section className="surface-card p-6 sm:p-8">
+        <h1 className="text-2xl font-bold text-slate-950">This attempt is not submitted yet</h1>
+        <p className="mt-3 text-slate-600">A result appears after the attempt is submitted. If the time limit has just ended, the saved answers are submitted automatically a little later.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
+          <Link to={`/attempts/${attemptId}`} className="font-semibold text-blue-800 underline">Return to the attempt</Link>
+          <button type="button" className="font-semibold text-blue-800 underline" onClick={result.reload}>Check again</button>
+        </div>
+      </section>
+    </div>
+  );
   return (
     <div className="page-shell max-w-3xl space-y-6">
       <Link to="/learn" className="text-sm font-medium text-blue-800 hover:underline">← My learning</Link>

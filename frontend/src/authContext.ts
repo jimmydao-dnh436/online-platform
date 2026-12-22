@@ -8,6 +8,8 @@ export interface AuthContextType {
   /** Profile from GET /auth/me, or null for a guest. */
   user: ProfileResponse | null;
   isAuthenticated: boolean;
+  /** True when the app was reopened offline: only content saved on this device is reachable. */
+  isOfflineSession: boolean;
   /** True only when /auth/me reports platformRole ADMIN; never inferred from the UI. */
   isAdmin: boolean;
   /** True while the stored session is being restored on first load. */
@@ -21,7 +23,8 @@ export interface AuthContextType {
    */
   terminateSession: (reason: SessionEndReason) => Promise<void>;
   login: (identifier: string, password: string) => Promise<ProfileResponse>;
-  logout: () => Promise<void>;
+  /** `beforeSignOut` runs once the logout can no longer be cancelled, while the user is still signed in. */
+  logout: (beforeSignOut?: () => void) => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);

@@ -173,7 +173,7 @@ export const resolveReport = (
 
 // ---- Audit log ------------------------------------------------------------------------------
 
-// The six values of AuditLogService.ACTIONS. Anything else is a 400 VALIDATION_ERROR.
+// The values of AuditLogService.ACTIONS. Anything else is a 400 VALIDATION_ERROR.
 export const AUDIT_ACTIONS = [
   "ACCOUNT_LOCKED",
   "ACCOUNT_UNLOCKED",
@@ -181,6 +181,8 @@ export const AUDIT_ACTIONS = [
   "COURSE_RESTORED",
   "REPORT_RESOLVED",
   "REPORT_DISMISSED",
+  "CATEGORY_CREATED",
+  "CATEGORY_VISIBILITY_CHANGED",
 ] as const;
 
 export interface AuditEntry {

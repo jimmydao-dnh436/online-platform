@@ -35,10 +35,9 @@ const NavProfileMenu = () => {
 
   const handleLogout = async () => {
     setOpen(false);
-    // Leave the protected page first: if the user were cleared while still on it, RequireAuth would
-    // redirect to the login page and win the race against a navigation issued after logout().
-    navigate("/");
-    await logout();
+    // Leave the protected page only once the logout is certain (the user may cancel it), and before the user
+    // is cleared: otherwise RequireAuth would redirect to the login page and win the race.
+    await logout(() => navigate("/"));
   };
 
   return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import ErrorMessage from "../../components/ui/ErrorMessage";
@@ -16,8 +16,7 @@ import {
 import { CONTENT_TYPE_LABELS, formatDuration } from "../catalog/format";
 import LessonMaterial from "./LessonMaterial";
 import { usePositionSaver } from "./usePositionSaver";
-import { cachedLesson, queueCompletion, queuePosition } from "../../services/offlineLearning";
-import { ApiError } from "../../services/errors";
+import { cachedLesson, isUnreachable, onOfflineChange, queueCompletion, queuePosition } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
 
 interface LessonPaneProps {
@@ -28,15 +27,24 @@ interface LessonPaneProps {
   onNavigate: (lessonId: string) => void;
   /** Called with the fresh course progress after a save or completion; `reloadOutline` when lesson states changed. */
   onProgress: (progress: Progress, reloadOutline: boolean) => void;
+  /** True while this lesson's completion is stored on the device and not yet on the server. */
+  pendingSync: boolean;
+  /** Called after a completion was stored on the device, so the outline can show it. */
+  onQueued: () => void;
 }
 
 // Mounted with key={lessonId} by Player, so all local state (saving, completion) resets per lesson.
-const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress }: LessonPaneProps) => {
+const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendingSync, onQueued }: LessonPaneProps) => {
   const toast = useToast();
   const { user } = useAuth();
   const lesson = useAsync((signal) => user ? cachedLesson(user.id, courseId, lessonId, signal) : openLesson(courseId, lessonId, signal), [courseId, lessonId, user?.id]);
   const [completing, setCompleting] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [queued, setQueued] = useState(false);
+
+  // A sync may have accepted or refused the queued completion: read the lesson again.
+  const { reload } = lesson;
+  useEffect(() => onOfflineChange(() => { setQueued(false); reload(); }), [reload]);
 
   // Saving the position can itself finish the lesson (the server completes it near the end of the
   // video). The opened `lesson` data is a snapshot from before that, so remember the new state
@@ -63,7 +71,8 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress }: Les
   }
 
   const view = lesson.data;
-  const isCompleted = completed || view.state === "COMPLETED";
+  const waitingToSync = queued || pendingSync;
+  const isCompleted = waitingToSync || completed || view.state === "COMPLETED";
   const nextLocked = view.nextLessonId ? stateOf(view.nextLessonId) === "LOCKED" : false;
 
   const markComplete = async () => {
@@ -74,10 +83,15 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress }: Les
       onProgress(result.courseProgress, true);
       toast.show("Lesson marked as complete.", "success");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0 && user) {
-        await queueCompletion(user.id, courseId, lessonId);
-        setCompleted(true);
-        toast.show("Completion saved on this device. It will sync when you reconnect.", "success");
+      if (user && isUnreachable(err)) {
+        try {
+          await queueCompletion(user.id, courseId, lessonId);
+          setQueued(true);
+          onQueued();
+          toast.show("Completion saved on this device. It will sync when you reconnect.", "success");
+        } catch {
+          toast.show("Could not save the completion on this device. Try again when you are connected.", "error");
+        }
         return;
       }
       toast.show(learningErrorMessage(err), "error");
@@ -96,7 +110,7 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress }: Les
         if (nowCompleted) setCompleted(true);
         onProgress(result.courseProgress, nowCompleted);
       },
-      (error) => { if (error instanceof ApiError && error.status === 0 && user) void queuePosition(user.id, courseId, lessonId, { positionPercent: 100 }); },
+      (error) => { if (user && isUnreachable(error)) void queuePosition(user.id, courseId, lessonId, { positionPercent: 100 }); },
     );
   };
 
@@ -140,7 +154,9 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress }: Les
           Previous
         </Button>
         {isCompleted ? (
-          <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-900">Completed</span>
+          <span className={`rounded-full px-3 py-1 text-sm font-medium ${waitingToSync ? "bg-amber-100 text-amber-950" : "bg-green-100 text-green-900"}`}>
+            {waitingToSync ? "Completed · waiting to sync" : "Completed"}
+          </span>
         ) : (
           <Button loading={completing} onClick={() => void markComplete()}>Mark complete</Button>
         )}

@@ -6,6 +6,8 @@ const AUTH_URL = `${API_BASE_URL}/auth`;
 const ACCESS_TOKEN_KEY = "accessToken";
 const REFRESH_TOKEN_KEY = "refreshToken";
 const PROFILE_KEY = "offlineProfile";
+// localStorage: survives closing the app, so content downloaded on this device stays readable offline.
+const DEVICE_PROFILE_KEY = "deviceProfile";
 
 export interface AuthResponse {
   accessToken: string;
@@ -41,17 +43,47 @@ export const getAccessToken = (): string | null =>
 export const hasStoredSession = (): boolean =>
   getAccessToken() !== null || sessionStorage.getItem(REFRESH_TOKEN_KEY) !== null;
 
+// Assessment drafts are deliberately NOT removed here: an expired session must not lose answers.
 export const clearTokens = () => {
   sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   sessionStorage.removeItem(REFRESH_TOKEN_KEY);
   sessionStorage.removeItem(PROFILE_KEY);
+};
+
+/** Removes unsubmitted assessment answers kept in this tab. Only an explicit logout calls this. */
+export const clearAssessmentDrafts = () => {
   for (const key of Object.keys(sessionStorage)) if (key.startsWith("assessment-draft:")) sessionStorage.removeItem(key);
 };
 
-export const cacheProfile = (profile: ProfileResponse) => sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
-export const offlineProfile = (): ProfileResponse | null => {
-  try { return JSON.parse(sessionStorage.getItem(PROFILE_KEY) ?? "null") as ProfileResponse | null; }
+/** Keeps the profile for this tab, plus a minimal identity (no token, e-mail or role) for the device. */
+export const cacheProfile = (profile: ProfileResponse) => {
+  sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  const { id, username, displayName } = profile;
+  localStorage.setItem(DEVICE_PROFILE_KEY, JSON.stringify({ id, username, displayName }));
+};
+
+const readProfile = (storage: Storage, key: string): ProfileResponse | null => {
+  try { return JSON.parse(storage.getItem(key) ?? "null") as ProfileResponse | null; }
   catch { return null; }
+};
+
+/** Profile of the session held by this tab. */
+export const offlineProfile = (): ProfileResponse | null => readProfile(sessionStorage, PROFILE_KEY);
+
+/**
+ * Who was last signed in on this device, for offline use after the app was closed. The role is
+ * always USER: nothing stored on the device may open administrator screens.
+ */
+export const deviceProfile = (): ProfileResponse | null => {
+  const saved = readProfile(localStorage, DEVICE_PROFILE_KEY);
+  return saved?.id
+    ? { id: saved.id, username: saved.username, displayName: saved.displayName, email: "", platformRole: "USER", status: "ACTIVE", createdAt: "" }
+    : null;
+};
+
+/** Forgets the device identity, but only if it still belongs to `userId` (another tab may have changed it). */
+export const forgetDeviceProfile = (userId: string | undefined) => {
+  if (userId && deviceProfile()?.id === userId) localStorage.removeItem(DEVICE_PROFILE_KEY);
 };
 
 const storeTokens = (tokens: AuthResponse) => {

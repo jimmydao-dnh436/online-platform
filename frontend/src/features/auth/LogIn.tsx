@@ -24,7 +24,7 @@ const LogIn = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { login, isAuthenticated, isAdmin, isLoading, clearSessionEnd } = useAuth();
+  const { login, isAuthenticated, isOfflineSession, isAdmin, isLoading, clearSessionEnd } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -55,8 +55,8 @@ const LogIn = () => {
     }
   };
 
-  // Someone who is already signed in has no use for the form.
-  if (!isLoading && isAuthenticated) {
+  // Someone who is already signed in has no use for the form; an offline session still has to log in.
+  if (!isLoading && isAuthenticated && !isOfflineSession) {
     return <Navigate to={from ?? (isAdmin ? "/admin" : "/learn")} replace />;
   }
 

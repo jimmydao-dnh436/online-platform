@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 const profile = { id: "00000000-0000-0000-0000-000000000001", username: "learner", email: "learner@example.org", displayName: "A learner", platformRole: "USER", status: "ACTIVE", createdAt: "2026-12-01T00:00:00Z" };
 const pageInfo = { number: 0, size: 20, totalElements: 1, totalPages: 1 };
@@ -14,7 +14,7 @@ test("learner can take a published assessment and see the result", async ({ page
     if (path.endsWith("/auth/me")) body = profile;
     else if (path.endsWith("/courses/course-1/assessments")) body = { content: [{ id: "assessment-1", courseId: "course-1", lessonId: null, title: "HTTP essentials", description: "Check the basics", mode: "PRACTICE", status: "PUBLISHED", timeLimitMinutes: null, maxAttempts: null, totalPoints: 1, createdAt: "2026-12-01T00:00:00Z" }], page: pageInfo };
     else if (path.endsWith("/assessments/assessment-1/attempts")) body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS" };
-    else if (path.endsWith("/attempts/attempt-1") && method === "GET") body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt: null, submittedAt: null, questions: [{ id: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", optionsJson: '["HTTP","SMTP"]', points: 1, savedAnswer: null }] };
+    else if (path.endsWith("/attempts/attempt-1") && method === "GET") body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt: null, submittedAt: null, draftRevision: 0, questions: [{ id: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", optionsJson: '["HTTP","SMTP"]', points: 1, savedAnswer: null }] };
     else if (path.endsWith("/attempts/attempt-1/submit")) body = { attemptId: "attempt-1", status: "GRADED" };
     else if (path.endsWith("/attempts/attempt-1/result")) body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "GRADED", totalScore: 1, maxPoints: 1, submittedAt: "2026-12-01T00:01:00Z", details: [{ questionId: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", studentAnswer: "HTTP", correctAnswer: "HTTP", explanation: "HTTP is used by the web.", earnedPoints: 1, maxPoints: 1, instructorFeedback: null }] };
     else return route.fulfill({ status: 404, body: "{}" });
@@ -49,7 +49,7 @@ test("saved practice opens offline and syncs after reconnect", async ({ page, co
 
   await page.goto("/learn/course-1/assessments");
   await page.getByRole("button", { name: "Save practice offline" }).click();
-  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("link", { name: "Practise offline" }).click();
   await expect(page.getByRole("heading", { name: "HTTP essentials" })).toBeVisible();
@@ -82,4 +82,122 @@ test("account display settings apply after save", async ({ page }) => {
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "DARK");
   await expect(page.locator("html")).toHaveAttribute("data-high-contrast", "true");
+});
+
+// --- Autosave and deadline -------------------------------------------------------------------
+
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+const reply = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
+type SaveBody = { revision: number; answers: Array<{ questionId: string; answerText: string }> };
+const textOf = (body: SaveBody, questionId: string) => body.answers.find((a) => a.questionId === questionId)?.answerText;
+
+const attemptDetail = (deadlineAt: string | null, draftRevision: number, saved: Record<string, string> = {}) => ({
+  attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt, submittedAt: null, draftRevision,
+  questions: ["essay-1", "essay-2"].map((id, index) => ({ id, questionOrder: index + 1, questionType: "ESSAY", content: `Essay ${index + 1}`, optionsJson: null, points: 5, savedAnswer: saved[id] ?? null })),
+});
+const result = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "SUBMITTED", totalScore: 0, maxPoints: 10, submittedAt: "2026-12-01T00:01:00Z", details: [] };
+
+const mockAttempt = async (page: Page, handle: (route: Route, path: string, method: string) => Promise<void>) => {
+  await page.addInitScript(() => sessionStorage.setItem("accessToken", "test-token"));
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (path.endsWith("/auth/me")) return reply(route, profile);
+    if (path.endsWith("/attempts/attempt-1/result")) return reply(route, result);
+    return handle(route, path, method);
+  });
+};
+
+test("answers are restored, autosaved and merged after a revision conflict", async ({ page }) => {
+  const saves: SaveBody[] = [];
+  let server = { revision: 3, answers: { "essay-1": "Saved on another device" } as Record<string, string> };
+  let offline = false;
+  await mockAttempt(page, async (route, path, method) => {
+    if (offline) return route.abort("internetdisconnected");
+    if (path.endsWith("/attempts/attempt-1") && method === "GET") return reply(route, attemptDetail(null, server.revision, server.answers));
+    if (path.endsWith("/attempts/attempt-1/answers") && method === "PUT") {
+      const body = route.request().postDataJSON() as SaveBody;
+      saves.push(body);
+      if (body.revision !== server.revision) return reply(route, { code: "DRAFT_REVISION_CONFLICT", detail: "stale" }, 409);
+      server = { revision: body.revision + 1, answers: Object.fromEntries(body.answers.map((a) => [a.questionId, a.answerText])) };
+      return reply(route, { revision: server.revision, savedAt: new Date().toISOString() });
+    }
+    return reply(route, {}, 404);
+  });
+
+  await page.goto("/attempts/attempt-1");
+  const first = page.getByRole("textbox", { name: "Answer to question 1" });
+  const second = page.getByRole("textbox", { name: "Answer to question 2" });
+  await expect(first).toHaveValue("Saved on another device");
+
+  // Another tab saves question 1 while this one types question 2.
+  server = { revision: 4, answers: { "essay-1": "Newer text from the other tab" } };
+  await second.fill("Typed here");
+  await expect(first).toHaveValue("Newer text from the other tab");
+  await expect(second).toHaveValue("Typed here");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const last = saves[saves.length - 1];
+  expect(last.revision).toBe(4);
+  expect(textOf(last, "essay-1")).toBe("Newer text from the other tab");
+  expect(textOf(last, "essay-2")).toBe("Typed here");
+
+  offline = true;
+  await second.fill("Typed while offline");
+  await expect(page.getByText("Offline, not saved yet")).toBeVisible();
+  offline = false;
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  expect(server.answers["essay-2"]).toBe("Typed while offline");
+});
+
+test("answers are submitted automatically when the time runs out, retrying while offline", async ({ page }) => {
+  const deadlineAt = new Date(Date.now() + 4_000).toISOString();
+  let submits = 0;
+  let submitted: SaveBody | undefined;
+  await mockAttempt(page, async (route, path, method) => {
+    if (path.endsWith("/attempts/attempt-1") && method === "GET") return reply(route, attemptDetail(deadlineAt, 0));
+    if (path.endsWith("/attempts/attempt-1/answers")) return reply(route, { revision: (route.request().postDataJSON() as SaveBody).revision + 1, savedAt: new Date().toISOString() });
+    if (path.endsWith("/attempts/attempt-1/submit")) {
+      if (++submits === 1) return route.abort("internetdisconnected");
+      submitted = route.request().postDataJSON() as SaveBody;
+      return reply(route, result);
+    }
+    return reply(route, {}, 404);
+  });
+
+  await page.goto("/attempts/attempt-1");
+  await page.getByRole("textbox", { name: "Answer to question 1" }).fill("My last answer");
+  await expect(page.getByText("Time is up.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("textbox", { name: "Answer to question 1" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Submit assessment" })).toBeEnabled();
+  await expect(page).toHaveURL(/\/attempts\/attempt-1\/result$/, { timeout: 15_000 });
+  expect(textOf(submitted!, "essay-1")).toBe("My last answer");
+});
+
+test("a fast device clock does not submit early, and the form locks only when the server refuses", async ({ page }) => {
+  // For this device the deadline has passed; the server time in the save response says one minute is left.
+  const deadline = Date.now() - 10_000;
+  let expired = false;
+  let submits = 0;
+  await mockAttempt(page, async (route, path, method) => {
+    if (path.endsWith("/attempts/attempt-1") && method === "GET") return reply(route, attemptDetail(new Date(deadline).toISOString(), 0));
+    if (path.endsWith("/attempts/attempt-1/answers")) {
+      if (expired) return reply(route, { code: "ATTEMPT_EXPIRED", detail: "late" }, 409);
+      return reply(route, { revision: (route.request().postDataJSON() as SaveBody).revision + 1, savedAt: new Date(deadline - 60_000).toISOString() });
+    }
+    if (path.endsWith("/attempts/attempt-1/submit")) { submits++; return reply(route, result); }
+    return reply(route, {}, 404);
+  });
+
+  await page.goto("/attempts/attempt-1");
+  await expect(page.getByRole("timer")).toHaveText(/Time left: (1:00|0:5\d)/);
+  await expect(page.getByRole("textbox", { name: "Answer to question 1" })).toBeEnabled();
+  expect(submits).toBe(0);
+
+  expired = true;
+  await page.getByRole("textbox", { name: "Answer to question 1" }).fill("Too late");
+  await expect(page.getByText("the server no longer accepts answers")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Answer to question 1" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
+  expect(submits).toBe(0);
 });

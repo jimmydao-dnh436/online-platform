@@ -53,6 +53,8 @@ export interface AttemptDetail {
   startedAt: string;
   deadlineAt: string | null;
   submittedAt: string | null;
+  /** Revision of the server-side draft; every autosave must send the latest one. */
+  draftRevision: number;
   questions: Array<Pick<Question, "id" | "questionOrder" | "questionType" | "content" | "optionsJson" | "points"> & { savedAnswer: string | null }>;
 }
 
@@ -121,6 +123,15 @@ export const startAttempt = (id: string) =>
 
 export const getAttempt = (id: string, signal?: AbortSignal) =>
   apiJson<AttemptDetail>(`/attempts/${encodeURIComponent(id)}`, { signal });
+
+/**
+ * Replaces the server-side draft with `answers`. A stale `revision` is refused with DRAFT_REVISION_CONFLICT.
+ * `keepalive` lets the request outlive a closing page; browsers cap such bodies at 64 KiB, so it is skipped above that.
+ */
+export const saveDraft = (id: string, body: { revision: number; answers: Array<{ questionId: string; answerText: string }> }, keepalive = false) => {
+  const payload = JSON.stringify(body);
+  return apiJson<{ revision: number; savedAt: string }>(`/attempts/${encodeURIComponent(id)}/answers`, { method: "PUT", body: payload, keepalive: keepalive && new Blob([payload]).size <= 60_000 });
+};
 
 export const submitAttempt = (id: string, answers: Array<{ questionId: string; answerText: string }>) =>
   apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/submit`, { method: "POST", json: { answers } });
