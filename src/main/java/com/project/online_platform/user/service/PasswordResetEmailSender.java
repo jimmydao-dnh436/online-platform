@@ -28,9 +28,9 @@ class PasswordResetEmailSender {
 
     /**
      * Stub delivery until an SMTP adapter is configured (D7). Never logs the raw reset token at any level so
-     * credentials cannot leak into application logs.
+     * credentials cannot leak into application logs, nor the address, which is personal data.
      */
     protected void deliver(String toEmail, String rawResetToken) {
-        log.debug("[MAIL-STUB] Password reset email dispatched for {}", toEmail);
+        log.debug("[MAIL-STUB] Password reset email dispatched");
     }
 }

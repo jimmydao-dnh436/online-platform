@@ -22,6 +22,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import static org.mockito.ArgumentMatchers.any;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.dto.RefreshTokenRequest;
@@ -62,23 +66,30 @@ class RefreshServiceTest {
         token.setExpiresAt(NOW.plusSeconds(3600));
     }
 
+    /** The token is found, and the account row can be locked (every live account). */
+    private void ownedAndLocked() {
+        when(refreshTokens.findOwner(RAW)).thenReturn(Optional.of(user.getId()));
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
+        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+    }
+
     @Test
     void rotatesTheTokenAndIssuesANewPair() {
         AuthResponse pair = AuthResponse.bearer("new-access", "new-refresh", 900);
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+        ownedAndLocked();
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
-        when(refreshTokens.revokeIfActive(token.getId())).thenReturn(true);
+        when(refreshTokens.revokeIfActive(token.getId(), RevocationReason.ROTATED)).thenReturn(true);
         when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 6)).thenReturn(pair);
 
         AuthResponse result = service.refresh(new RefreshTokenRequest(RAW));
 
         assertThat(result).isSameAs(pair);
-        verify(refreshTokens).revokeIfActive(token.getId());
+        verify(refreshTokens).revokeIfActive(token.getId(), RevocationReason.ROTATED);
     }
 
     @Test
     void unknownTokenIsInvalid() {
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.empty());
+        when(refreshTokens.findOwner(RAW)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
@@ -91,31 +102,32 @@ class RefreshServiceTest {
     @Test
     void aRevokedTokenIsReuseAndRevokesEveryTokenOfTheUser() {
         token.setRevokedAt(NOW.minusSeconds(60));
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+        // No reason recorded (revoked before V24): treated like a rotated token.
+        ownedAndLocked();
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_REFRESH_TOKEN"));
 
-        verify(refreshTokens).revokeAllOfUser(user.getId());
+        verify(refreshTokens).revokeAllOfUser(user.getId(), RevocationReason.REUSE_DETECTED);
         verifyNoInteractions(tokenIssuer);
     }
 
     @Test
     void anExpiredTokenIsInvalidAndRevokesNothing() {
         token.setExpiresAt(NOW);
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+        ownedAndLocked();
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_REFRESH_TOKEN"));
 
-        verify(refreshTokens, never()).revokeAllOfUser(user.getId());
-        verify(refreshTokens, never()).revokeIfActive(token.getId());
+        verify(refreshTokens, never()).revokeAllOfUser(any(), any());
+        verify(refreshTokens, never()).revokeIfActive(any(), any());
     }
 
     @Test
     void aDeletedAccountCannotRefresh() {
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
-        when(users.findById(user.getId())).thenReturn(Optional.empty());
+        ownedAndLocked();
+        when(users.lockById(user.getId())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_REFRESH_TOKEN"));
@@ -125,7 +137,7 @@ class RefreshServiceTest {
     @Test
     void aLockedAccountIsForbiddenAndTheTokenIsNotConsumed() {
         user.setStatus(AccountStatus.LOCKED);
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+        ownedAndLocked();
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
@@ -134,21 +146,35 @@ class RefreshServiceTest {
                     assertThat(e.getCode()).isEqualTo("ACCOUNT_LOCKED");
                 });
 
-        verify(refreshTokens, never()).revokeIfActive(token.getId());
+        verify(refreshTokens, never()).revokeIfActive(any(), any());
         verifyNoInteractions(tokenIssuer);
     }
 
     @Test
     void losingTheRaceIsTreatedAsReuse() {
-        when(refreshTokens.findByRawToken(RAW)).thenReturn(Optional.of(token));
+        ownedAndLocked();
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         // Another request revoked the token between our read and our conditional update.
-        when(refreshTokens.revokeIfActive(token.getId())).thenReturn(false);
+        when(refreshTokens.revokeIfActive(token.getId(), RevocationReason.ROTATED)).thenReturn(false);
 
         assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_REFRESH_TOKEN"));
 
-        verify(refreshTokens).revokeAllOfUser(user.getId());
+        verify(refreshTokens).revokeAllOfUser(user.getId(), RevocationReason.REUSE_DETECTED);
+        verifyNoInteractions(tokenIssuer);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RevocationReason.class, names = "ROTATED", mode = EnumSource.Mode.EXCLUDE)
+    void aTokenRevokedForAnyOtherReasonIsRefusedWithoutEndingOtherSessions(RevocationReason reason) {
+        token.setRevokedAt(NOW.minusSeconds(60));
+        token.setRevokedReason(reason);
+        ownedAndLocked();
+
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenRequest(RAW)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_REFRESH_TOKEN"));
+
+        verify(refreshTokens, never()).revokeAllOfUser(any(), any());
         verifyNoInteractions(tokenIssuer);
     }
 

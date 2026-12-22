@@ -49,7 +49,8 @@ public class UserAdministrationService {
     @Transactional
     public UserAccountView changeStatus(UUID adminId, UUID userId, AccountStatus newStatus, String reason) {
         AccountAdministration accountApi = accounts();
-        UserAccountView user = accountApi.findUser(userId).orElseThrow(AdminErrors::userNotFound);
+        // Locked first: a second administrator waits here and then sees the new status, so it writes no second entry.
+        UserAccountView user = accountApi.lockUser(userId).orElseThrow(AdminErrors::userNotFound);
         if (userId.equals(adminId)) {
             throw AdminErrors.cannotLockSelf();
         }

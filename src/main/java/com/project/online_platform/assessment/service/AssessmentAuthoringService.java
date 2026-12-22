@@ -32,6 +32,7 @@ import com.project.online_platform.shared.security.rbac.AccessPolicy;
 import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.Permission;
 import com.project.online_platform.shared.security.rbac.RoleCode;
+import com.project.online_platform.shared.web.Pages;
 
 @Service
 public class AssessmentAuthoringService {
@@ -80,7 +81,7 @@ public class AssessmentAuthoringService {
         }
 
         Pageable pageable = PageRequest.of(
-                Math.max(page, 0),
+                Pages.index(page, Math.min(Math.max(size, 1), MAX_PAGE_SIZE)),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
                 Sort.by(Sort.Direction.DESC, "createdAt"));
 

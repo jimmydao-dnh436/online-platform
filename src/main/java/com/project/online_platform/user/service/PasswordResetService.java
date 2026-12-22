@@ -21,6 +21,7 @@ import com.project.online_platform.user.dto.ForgotPasswordRequest;
 import com.project.online_platform.user.dto.ResetPasswordRequest;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PasswordResetTokenEntity;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.PasswordResetTokenRepository;
 import com.project.online_platform.user.repository.UserRepository;
@@ -64,7 +65,11 @@ public class PasswordResetService {
     public void requestReset(ForgotPasswordRequest request) {
         String normalizedEmail = request.email() == null ? "" : request.email().trim();
         Optional<UserEntity> userOpt = users.findByEmail(normalizedEmail);
-        if (userOpt.isEmpty() || userOpt.get().getStatus() == AccountStatus.LOCKED) {
+        // Status read again under the account lock: a concurrent lock must not be followed by a new reset token.
+        if (userOpt.isEmpty() || users.lockById(userOpt.get().getId())
+                .flatMap(users::findSessionRowById)
+                .filter(row -> row.getStatus() != AccountStatus.LOCKED)
+                .isEmpty()) {
             return;
         }
 
@@ -102,7 +107,9 @@ public class PasswordResetService {
             throw AuthErrors.invalidResetToken();
         }
 
-        UserEntity user = users.findById(token.getUserId())
+        // Locked before the account is read; markAsUsedIfActive below sees what committed before the lock.
+        UserEntity user = users.lockById(token.getUserId())
+                .flatMap(users::findById)
                 .orElseThrow(AuthErrors::invalidResetToken);
         if (user.getStatus() == AccountStatus.LOCKED) {
             throw AuthErrors.accountLocked();
@@ -115,12 +122,14 @@ public class PasswordResetService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         users.save(user);
 
-        refreshTokens.revokeAllOfUser(user.getId());
+        resetTokens.invalidateActiveOfUser(user.getId(), now);
+        refreshTokens.revokeAllOfUser(user.getId(), RevocationReason.PASSWORD_RESET);
         // After the other writes: the bump flushes the new hash first, then increments atomically, so access
         // tokens issued before the reset are rejected at once.
         if (users.bumpAuthVersion(user.getId()) != 1) {
             throw AuthErrors.invalidResetToken();
         }
+        SecurityEvents.record(SecurityEvents.Type.PASSWORD_RESET, user.getId());
     }
 
     private void deliverAfterCommit(String toEmail, String rawToken) {

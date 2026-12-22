@@ -8,6 +8,8 @@ import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -44,6 +46,11 @@ public class RefreshTokenEntity {
     /** Set when the token is rotated or revoked; null while it is still usable. */
     @Column(name = "revoked_at")
     private Instant revokedAt;
+
+    /** Null while the token is usable, and on rows revoked before the reason was recorded. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "revoked_reason")
+    private RevocationReason revokedReason;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

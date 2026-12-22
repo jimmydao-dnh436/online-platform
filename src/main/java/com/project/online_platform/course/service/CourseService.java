@@ -30,6 +30,7 @@ import com.project.online_platform.course.repository.CourseSpecification;
 import com.project.online_platform.course.utils.SlugUtils;
 import com.project.online_platform.shared.security.rbac.Permission;
 import com.project.online_platform.shared.web.HttpUrls;
+import com.project.online_platform.shared.web.Pages;
 
 /** UC-CRS-03 Create and edit course, UC-CRS-06 Change course visibility, UC-CRS-07 My courses. */
 @Service
@@ -144,7 +145,7 @@ public class CourseService {
     @Transactional(readOnly = true)
     public PageResponse<InstructorCourseItem> listCourses(UUID instructorId, String keyword, CourseStatus status,
             int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size),
+        Pageable pageable = PageRequest.of(Pages.index(page, clampSize(size)), clampSize(size),
                 Sort.by(Sort.Direction.DESC, Course::getUpdatedAt).and(Sort.by(Sort.Direction.DESC, Course::getId)));
         Page<InstructorCourseItem> courses = courseRepository
                 .findAll(CourseSpecification.byInstructor(instructorId, keyword, status), pageable)

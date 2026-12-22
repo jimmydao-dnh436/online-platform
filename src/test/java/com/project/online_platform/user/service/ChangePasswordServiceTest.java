@@ -24,6 +24,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.project.online_platform.user.model.AccountStatus;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.ChangePasswordRequest;
 import com.project.online_platform.user.model.UserEntity;
@@ -62,7 +64,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void changesPasswordAndRevokesAllActiveRefreshTokens() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(users.bumpAuthVersion(userId)).thenReturn(1);
         when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
         when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
@@ -71,12 +73,12 @@ class ChangePasswordServiceTest {
 
         assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
         verify(users).save(user);
-        verify(refreshTokens).revokeAllOfUser(userId);
+        verify(refreshTokens).revokeAllOfUser(userId, RevocationReason.PASSWORD_CHANGED);
     }
 
     @Test
     void invalidatesTheUnusedResetTokensSoAnOlderResetLinkCannotOverwriteTheNewPassword() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(users.bumpAuthVersion(userId)).thenReturn(1);
         when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
         when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
@@ -88,7 +90,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void aWrongCurrentPasswordLeavesTheResetTokensAlone() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
 
         assertThatThrownBy(() -> service.changePassword(userId, new ChangePasswordRequest("Wrong1!", "NewPass2@")))
@@ -99,7 +101,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void bumpsTheSessionVersionAfterTheNewHashIsSavedSoOldAccessTokensStopWorking() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
         when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
         when(users.bumpAuthVersion(userId)).thenReturn(1);
@@ -109,13 +111,13 @@ class ChangePasswordServiceTest {
         // The bump flushes pending changes, so it must come after the hash is set and saved.
         InOrder order = inOrder(users, refreshTokens);
         order.verify(users).save(user);
-        order.verify(refreshTokens).revokeAllOfUser(userId);
+        order.verify(refreshTokens).revokeAllOfUser(userId, RevocationReason.PASSWORD_CHANGED);
         order.verify(users).bumpAuthVersion(userId);
     }
 
     @Test
     void failsAndNeverBumpsWhenTheAccountVanishedBeforeTheBump() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("OldPass1!", "old-bcrypt-hash")).thenReturn(true);
         when(passwordEncoder.encode("NewPass2@")).thenReturn("new-bcrypt-hash");
         when(users.bumpAuthVersion(userId)).thenReturn(0);
@@ -125,7 +127,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void throws404WhenUserDoesNotExist() {
-        when(users.findById(userId)).thenReturn(Optional.empty());
+        when(users.lockById(userId)).thenReturn(Optional.empty());
 
         assertError(new ChangePasswordRequest("OldPass1!", "NewPass2@"), HttpStatus.NOT_FOUND, "USER_NOT_FOUND");
         verifyNoInteractions(passwordEncoder, refreshTokens);
@@ -133,7 +135,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void throws401WhenCurrentPasswordIsWrong() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("WrongPass1!", "old-bcrypt-hash")).thenReturn(false);
 
         assertError(new ChangePasswordRequest("WrongPass1!", "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
@@ -145,7 +147,7 @@ class ChangePasswordServiceTest {
     @Test
     void throws401WhenCurrentPasswordExceeds72Bytes() {
         String tooLong = "A1!" + "x".repeat(70);
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
 
         assertError(new ChangePasswordRequest(tooLong, "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
         verify(passwordEncoder, never()).matches(any(), any());
@@ -156,7 +158,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void throws400WhenNewPasswordMatchesCurrentPassword() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("SamePass1!", "old-bcrypt-hash")).thenReturn(true);
 
         assertError(new ChangePasswordRequest("SamePass1!", "SamePass1!"), HttpStatus.BAD_REQUEST, "SAME_PASSWORD");
@@ -167,7 +169,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void refusesTheSixthAttemptInAMinuteBeforeAnyPasswordHashing() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
         ChangePasswordRequest guess = new ChangePasswordRequest("Wrong1!", "NewPass2@");
 
@@ -182,7 +184,7 @@ class ChangePasswordServiceTest {
 
     @Test
     void theAttemptBudgetBelongsToTheUserNotToTheService() {
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        lockedAccount(user);
         when(passwordEncoder.matches("Wrong1!", "old-bcrypt-hash")).thenReturn(false);
         for (int attempt = 1; attempt <= 5; attempt++) {
             assertError(new ChangePasswordRequest("Wrong1!", "NewPass2@"), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
@@ -192,11 +194,26 @@ class ChangePasswordServiceTest {
         UserEntity otherUser = new UserEntity();
         otherUser.setId(other);
         otherUser.setPasswordHash("other-hash");
-        when(users.findById(other)).thenReturn(Optional.of(otherUser));
+        lockedAccount(otherUser);
         when(passwordEncoder.matches("Wrong1!", "other-hash")).thenReturn(false);
 
         assertThatThrownBy(() -> service.changePassword(other, new ChangePasswordRequest("Wrong1!", "NewPass2@")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("INVALID_CREDENTIALS"));
+    }
+
+    @Test
+    void anAccountLockedAfterTheTokenWasAcceptedCannotChangeItsPassword() {
+        user.setStatus(AccountStatus.LOCKED);
+        lockedAccount(user);
+
+        assertError(new ChangePasswordRequest("OldPass1!", "NewPass2@"), HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED");
+        verifyNoInteractions(passwordEncoder, refreshTokens);
+    }
+
+    /** The row lock succeeds and the account read under it is {@code account}. */
+    private void lockedAccount(UserEntity account) {
+        when(users.lockById(account.getId())).thenReturn(Optional.of(account.getId()));
+        when(users.findById(account.getId())).thenReturn(Optional.of(account));
     }
 
     private void assertError(ChangePasswordRequest request, HttpStatus expectedStatus, String expectedCode) {

@@ -168,6 +168,29 @@ class RateLimitFilterTest {
         }
     }
 
+    /** These endpoints read {@code email}, so an extra random {@code identifier} must not open a new bucket. */
+    @Test
+    void anExtraIdentifierDoesNotBypassTheLimitOfAnEmail() throws Exception {
+        for (String path : new String[] { "/api/v1/auth/register", "/api/v1/auth/forgot-password" }) {
+            for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+                sendJson(path, "10.1.0.9", "{\"identifier\":\"random" + attempt + "\",\"email\":\"a@example.com\"}",
+                        new MockFilterChain());
+            }
+
+            assertThat(sendJson(path, "10.1.0.9", "{\"identifier\":\"one-more\",\"email\":\"a@example.com\"}",
+                    new MockFilterChain()).getStatus()).as(path).isEqualTo(429);
+        }
+    }
+
+    @Test
+    void anEncodedPathCountsInTheSameBucketAsThePlainOne() throws Exception {
+        for (int attempt = 0; attempt < RateLimitFilter.CAPACITY; attempt++) {
+            send("POST", LOGIN, "10.0.0.20");
+        }
+
+        assertThat(send("POST", "/api/v1/auth/%6Cogin", "10.0.0.20").getStatus()).isEqualTo(429);
+    }
+
     @Test
     void aBodyWithoutIdentityFallsBackToFiveAttemptsPerAddress() throws Exception {
         for (String body : new String[] { "{not json", "{}", "[1,2]", "{\"identifier\":42}" }) {

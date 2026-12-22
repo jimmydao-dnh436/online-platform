@@ -52,7 +52,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("select u.id as id, u.displayName as displayName from UserEntity u where u.id in :ids")
     List<DisplayNameRow> findDisplayNamesByIdIn(@Param("ids") Collection<UUID> ids);
 
-    /** Only what the per-request session check needs; no entity is loaded or tracked. */
+    /** Only what a session check needs; no entity is loaded or tracked, so the values are never stale. */
     interface SessionRow {
         AccountStatus getStatus();
 
@@ -62,6 +62,17 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     /** Status and session version of a live account, by primary key. Soft-deleted rows are not returned. */
     @Query("select u.status as status, u.authVersion as authVersion from UserEntity u where u.id = :id")
     Optional<SessionRow> findSessionRowById(@Param("id") UUID id);
+
+    /**
+     * Locks the row of a live account until the transaction ends. Every use case that issues or revokes a token, or
+     * changes the account, takes this lock first and reads the account only afterwards, so those use cases run one
+     * after another and none of them acts on a state that another one has already replaced.
+     * <p>
+     * {@code FOR NO KEY UPDATE}: rows that reference the account (new tokens) can still be inserted. Only the id is
+     * selected, so no entity is loaded before the lock is held.
+     */
+    @Query(value = "SELECT id FROM users WHERE id = :id AND deleted_at IS NULL FOR NO KEY UPDATE", nativeQuery = true)
+    Optional<UUID> lockById(@Param("id") UUID id);
 
     /**
      * Increments the session version of the account, which invalidates every access token issued before.

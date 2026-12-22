@@ -3,15 +3,18 @@ package com.project.online_platform.shared.security;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,7 +29,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * flooding and reset spam. Two buckets must both have room:
  * <ul>
  *   <li>per (endpoint, client IP, account identity): {@value #CAPACITY} attempts a minute, where the identity is the
- *       normalised {@code identifier}/{@code email}/{@code username} of the JSON body. One account cannot be hammered
+ *       normalised {@code identifier} (login) or {@code email} (register, forgot-password) of the JSON body. One account cannot be hammered
  *       from one address, yet a whole classroom behind one NAT address can each sign in with their own account;</li>
  *   <li>per (endpoint, client IP): {@value #IP_CEILING} attempts a minute, so rotating identities from one address
  *       does not make scanning free.</li>
@@ -49,17 +52,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** A bucket untouched for longer than one full refill window holds full capacity again and is safe to drop. */
     static final Duration IDLE_TTL = Duration.ofMinutes(2);
 
-    static final Set<String> LIMITED_POST_PATHS = Set.of(
-            "/api/v1/auth/login",
-            "/api/v1/auth/register",
-            "/api/v1/auth/forgot-password",
-            "/api/v1/auth/reset-password");
+    /** A limited endpoint and the body field that names the account the attempt is about, or {@code null}. */
+    private record Limited(String path, RequestMatcher matcher, String identityField) {
+        private static Limited post(String path, String identityField) {
+            return new Limited(path, PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path),
+                    identityField);
+        }
+    }
 
-    /** Endpoints whose body names the account the attempt is about. */
-    private static final Set<String> IDENTITY_PATHS = Set.of(
-            "/api/v1/auth/login",
-            "/api/v1/auth/register",
-            "/api/v1/auth/forgot-password");
+    /**
+     * Matched with the same matcher as the authorization rules, on the decoded path: comparing the raw URI would let
+     * {@code /api/v1/auth/%6Cogin} reach the controller without being counted.
+     */
+    private static final List<Limited> LIMITED = List.of(
+            Limited.post("/api/v1/auth/login", "identifier"),
+            Limited.post("/api/v1/auth/register", "email"),
+            Limited.post("/api/v1/auth/forgot-password", "email"),
+            Limited.post("/api/v1/auth/reset-password", null));
 
     private record IpKey(String path, String clientIp) {
     }
@@ -84,20 +93,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String path = limitedPostPath(request);
-        if (path == null) {
+        Optional<Limited> limited = LIMITED.stream().filter(route -> route.matcher().matches(request)).findFirst();
+        if (limited.isEmpty()) {
             chain.doFilter(request, response);
             return;
         }
 
+        // The canonical path, so that every spelling of an endpoint shares its buckets.
+        String path = limited.get().path();
+        String identityField = limited.get().identityField();
         String clientIp = request.getRemoteAddr();
         HttpServletRequest forwarded = request;
         String identity = "";
-        if (IDENTITY_PATHS.contains(path)) {
+        if (identityField != null) {
             Optional<AuthBody> buffered = AuthBody.buffer(request);
             if (buffered.isPresent()) {
                 forwarded = buffered.get();
-                identity = buffered.get().identity().orElse("");
+                identity = buffered.get().identity(identityField).orElse("");
             }
         }
 
@@ -124,13 +136,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Package-visible for unit tests verifying that the per-IP buckets are cleaned up as well. */
     int trackedIpCount() {
         return perIp.trackedCount();
-    }
-
-    private static String limitedPostPath(HttpServletRequest request) {
-        if (!"POST".equalsIgnoreCase(request.getMethod())) {
-            return null;
-        }
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return LIMITED_POST_PATHS.contains(path) ? path : null;
     }
 }

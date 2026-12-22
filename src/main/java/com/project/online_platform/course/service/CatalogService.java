@@ -23,6 +23,7 @@ import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseSpecification;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
+import com.project.online_platform.shared.web.Pages;
 
 /** UC-CRS-01 Browse and search catalogue, UC-CRS-02 View course detail. */
 @Service
@@ -43,8 +44,8 @@ public class CatalogService {
 
     @Transactional(readOnly = true)
     public PageResponse<CourseSummary> search(CourseFilter filter, CourseSort sort, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(page, 0),
-                size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE),
+        int pageSize = size < 1 ? 20 : Math.min(size, MAX_PAGE_SIZE);
+        Pageable pageable = PageRequest.of(Pages.index(page, pageSize), pageSize,
                 sort.toSort().and(Sort.by(Sort.Direction.ASC, Course::getId)));
         return PageResponse.of(courseRepository
                 .findAll(CourseSpecification.byFilter(filter, CourseStatus.PUBLISHED), pageable)

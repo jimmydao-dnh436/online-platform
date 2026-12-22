@@ -23,7 +23,8 @@ public class ApiException extends RuntimeException {
     }
 
     public ApiException(HttpStatus status, String code, String detail, Map<String, Object> properties) {
-        super(detail);
+        // No stack trace: this is an expected answer to a request, not a fault, and nothing logs it.
+        super(detail, null, true, false);
         this.status = status;
         this.code = code;
         this.properties = Collections.unmodifiableMap(new LinkedHashMap<>(properties));

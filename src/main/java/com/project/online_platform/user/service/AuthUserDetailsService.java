@@ -32,14 +32,14 @@ class AuthUserDetailsService implements UserDetailsService {
      */
     @Override
     public UserDetails loadUserByUsername(String identifier) {
-        UserEntity user = findByIdentifier(identifier)
+        UserEntity user = findByIdentifier(users, identifier)
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown identifier"));
         return new AuthUserDetails(user.getId(), user.getEmail(), user.getPasswordHash(),
                 user.getPlatformRole(), user.getStatus() == AccountStatus.LOCKED, user.getAuthVersion());
     }
 
     /** An {@code @} can only appear in an email, because usernames may not contain it. */
-    private Optional<UserEntity> findByIdentifier(String identifier) {
+    static Optional<UserEntity> findByIdentifier(UserRepository users, String identifier) {
         return identifier.contains("@")
                 ? users.findByEmail(identifier)
                 : users.findByUsernameCaseInsensitive(identifier);

@@ -1,5 +1,8 @@
 package com.project.online_platform.user.service;
 
+import java.util.Optional;
+import java.util.stream.Stream;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,8 +53,17 @@ class AdminSeeder implements ApplicationRunner {
             log.info("Admin seed skipped: app.admin.* is not configured");
             return;
         }
-        if (users.existsByEmail(email) || users.existsByUsernameCaseInsensitive(username)) {
-            log.info("Admin seed skipped: the account already exists");
+        Optional<UserEntity> byEmail = users.findByEmail(email);
+        Optional<UserEntity> byUsername = users.findByUsernameCaseInsensitive(username);
+        if (byEmail.isPresent() || byUsername.isPresent()) {
+            if (Stream.concat(byEmail.stream(), byUsername.stream())
+                    .anyMatch(user -> user.getPlatformRole() != PlatformRole.ADMIN)) {
+                // Somebody registered the configured name: the platform may have no administrator at all.
+                log.warn("Admin seed skipped: the configured e-mail or username belongs to an account that is not "
+                        + "an administrator");
+            } else {
+                log.info("Admin seed skipped: the account already exists");
+            }
             return;
         }
         UserEntity admin = new UserEntity();

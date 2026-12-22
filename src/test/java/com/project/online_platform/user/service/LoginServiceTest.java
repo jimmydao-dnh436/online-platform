@@ -26,6 +26,12 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.lenient;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.dto.LoginRequest;
@@ -58,7 +64,7 @@ class LoginServiceTest {
     void setUp() {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(new AuthUserDetailsService(users));
         provider.setPasswordEncoder(passwordEncoder);
-        service = new LoginService(new ProviderManager(provider), tokenIssuer);
+        service = new LoginService(new ProviderManager(provider), tokenIssuer, users);
 
         user = new UserEntity();
         user.setId(UUID.randomUUID());
@@ -72,6 +78,7 @@ class LoginServiceTest {
     void logsInWithUsernameCaseInsensitiveLookup() {
         AuthResponse tokens = AuthResponse.bearer("access", "refresh", 900);
         when(users.findByUsernameCaseInsensitive("nguyenvana")).thenReturn(Optional.of(user));
+        currentAccountIs(AccountStatus.ACTIVE, 3);
         when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 3)).thenReturn(tokens);
 
         AuthResponse result = service.login(new LoginRequest("nguyenvana", PASSWORD));
@@ -84,6 +91,7 @@ class LoginServiceTest {
     void identifierWithAtSignIsLookedUpAsEmail() {
         AuthResponse tokens = AuthResponse.bearer("access", "refresh", 900);
         when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        currentAccountIs(AccountStatus.ACTIVE, 3);
         when(tokenIssuer.issueFor(user.getId(), user.getEmail(), user.getPlatformRole(), 3)).thenReturn(tokens);
 
         AuthResponse result = service.login(new LoginRequest("learner@example.com", PASSWORD));
@@ -115,6 +123,7 @@ class LoginServiceTest {
     void lockedAccountWithCorrectPasswordIsForbidden() {
         user.setStatus(AccountStatus.LOCKED);
         when(users.findByUsernameCaseInsensitive("NguyenVanA")).thenReturn(Optional.of(user));
+        currentAccountIs(AccountStatus.LOCKED, 3);
 
         assertError(new LoginRequest("NguyenVanA", PASSWORD), HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED");
         verify(tokenIssuer, never()).issueFor(any(), any(), any(), anyInt());
@@ -135,6 +144,43 @@ class LoginServiceTest {
         assertError(new LoginRequest("NguyenVanA", tooLong), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
         verifyNoInteractions(users);
         verify(passwordEncoder, never()).matches(eq(tooLong), anyString());
+    }
+
+    @Test
+    void aPasswordReplacedWhileItWasBeingCheckedGetsNoSession() {
+        when(users.findByUsernameCaseInsensitive("NguyenVanA")).thenReturn(Optional.of(user));
+        currentAccountIs(AccountStatus.ACTIVE, 4);
+
+        assertError(new LoginRequest("NguyenVanA", PASSWORD), HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+        verify(tokenIssuer, never()).issueFor(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void aFailedLoginIsLoggedWithTheUserIdButWithoutWhatWasTyped() {
+        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        Logger logger = (Logger) LoggerFactory.getLogger(SecurityEvents.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertError(new LoginRequest("learner@example.com", "Wrong1!pass"), HttpStatus.UNAUTHORIZED,
+                    "INVALID_CREDENTIALS");
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("security_event=LOGIN_FAILED userId=" + user.getId());
+    }
+
+    /** What is read under the account lock after the password has been checked. */
+    private void currentAccountIs(AccountStatus status, int authVersion) {
+        UserRepository.SessionRow row = mock(UserRepository.SessionRow.class);
+        when(row.getStatus()).thenReturn(status);
+        // Not read when the account is locked.
+        lenient().when(row.getAuthVersion()).thenReturn(authVersion);
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
+        when(users.findSessionRowById(user.getId())).thenReturn(Optional.of(row));
     }
 
     private void assertError(LoginRequest request, HttpStatus status, String code) {

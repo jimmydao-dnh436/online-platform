@@ -22,9 +22,10 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
  * is a one-shot stream, so a filter that looks inside it must hand the next filter a copy (Go: read
  * {@code r.Body} into bytes, then set {@code r.Body = io.NopCloser(bytes.NewReader(b))}).
  * <p>
- * {@link #identity} picks the account the attempt is about: {@code identifier} of the login body, otherwise
- * {@code email}, otherwise {@code username}. It is trimmed and lower-cased so that "Ada@X.com " and "ada@x.com"
- * share one bucket. Only that string is kept; the password field is never read into a variable.
+ * {@link #identity} reads the account the attempt is about from the one field the endpoint itself uses; another
+ * field must not count, or a random value in it would open a fresh bucket for the same account. It is trimmed and
+ * lower-cased so that "Ada@X.com " and "ada@x.com" share one bucket. Only that string is kept; the password field
+ * is never read into a variable.
  */
 final class AuthBody extends HttpServletRequestWrapper {
 
@@ -49,16 +50,14 @@ final class AuthBody extends HttpServletRequestWrapper {
         return Optional.of(new AuthBody(request, request.getInputStream().readNBytes(length)));
     }
 
-    /** The normalised account identity of the body, or empty for a missing, malformed or non-JSON body. */
-    Optional<String> identity() {
+    /** The normalised value of {@code field}, or empty for a missing, malformed or non-JSON body. */
+    Optional<String> identity(String field) {
         try {
             JsonNode root = JSON.readTree(body);
-            for (String field : new String[] { "identifier", "email", "username" }) {
-                JsonNode value = root == null ? null : root.get(field);
-                if (value != null && value.isTextual() && !value.asText().isBlank()) {
-                    String text = value.asText().trim().toLowerCase(Locale.ROOT);
-                    return Optional.of(text.length() > MAX_IDENTITY ? text.substring(0, MAX_IDENTITY) : text);
-                }
+            JsonNode value = root == null ? null : root.get(field);
+            if (value != null && value.isTextual() && !value.asText().isBlank()) {
+                String text = value.asText().trim().toLowerCase(Locale.ROOT);
+                return Optional.of(text.length() > MAX_IDENTITY ? text.substring(0, MAX_IDENTITY) : text);
             }
         } catch (IOException | RuntimeException ex) {
             // Not JSON: the controller will answer 400; the limiter just has no identity for it.

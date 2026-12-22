@@ -17,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.shared.security.jwt.JwtProperties;
 import com.project.online_platform.user.model.RefreshTokenEntity;
 import com.project.online_platform.user.repository.RefreshTokenRepository;
@@ -77,27 +78,27 @@ class RefreshTokenServiceTest {
     @Test
     void revokeIfActiveReportsWhetherThisCallWonTheRace() {
         UUID id = UUID.randomUUID();
-        when(refreshTokens.revokeIfActive(id, NOW)).thenReturn(1);
-        assertThat(newService().revokeIfActive(id)).isTrue();
+        when(refreshTokens.revokeIfActive(id, NOW, RevocationReason.ROTATED)).thenReturn(1);
+        assertThat(newService().revokeIfActive(id, RevocationReason.ROTATED)).isTrue();
 
         // The row was already revoked, so the conditional update changed nothing.
-        when(refreshTokens.revokeIfActive(id, NOW)).thenReturn(0);
-        assertThat(newService().revokeIfActive(id)).isFalse();
+        when(refreshTokens.revokeIfActive(id, NOW, RevocationReason.ROTATED)).thenReturn(0);
+        assertThat(newService().revokeIfActive(id, RevocationReason.ROTATED)).isFalse();
     }
 
     @Test
     void revokeAllOfUserUsesTheCurrentTime() {
         UUID userId = UUID.randomUUID();
 
-        newService().revokeAllOfUser(userId);
+        newService().revokeAllOfUser(userId, RevocationReason.PASSWORD_CHANGED);
 
-        verify(refreshTokens).revokeAllActiveOfUser(userId, NOW);
+        verify(refreshTokens).revokeAllActiveOfUser(userId, NOW, RevocationReason.PASSWORD_CHANGED);
     }
 
     @Test
     void revokeByRawTokenSendsOnlyTheHash() {
-        newService().revokeByRawToken("abc");
+        newService().revokeByRawToken("abc", RevocationReason.LOGOUT);
 
-        verify(refreshTokens).revokeActiveByHash(RefreshTokenService.hash("abc"), NOW);
+        verify(refreshTokens).revokeActiveByHash(RefreshTokenService.hash("abc"), NOW, RevocationReason.LOGOUT);
     }
 }

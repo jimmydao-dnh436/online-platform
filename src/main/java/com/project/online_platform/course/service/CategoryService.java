@@ -23,6 +23,7 @@ import com.project.online_platform.course.exception.CourseErrors;
 import com.project.online_platform.course.repository.CategoryRepository;
 import com.project.online_platform.course.utils.SlugUtils;
 import com.project.online_platform.shared.AuditEvent;
+import com.project.online_platform.shared.web.Pages;
 
 /**
  * UC-CRS-01: categories available to the public catalogue filter, and their administration. Categories are never
@@ -61,7 +62,7 @@ public class CategoryService {
      */
     @Transactional(readOnly = true)
     public PageResponse<CategoryResponse> listAllForAdmin(CategoryStatus visibility, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size),
+        Pageable pageable = PageRequest.of(Pages.index(page, clampSize(size)), clampSize(size),
                 Sort.by(Sort.Order.asc("title"), Sort.Order.asc("id")));
         Page<CategoryEntity> categories = visibility == null
                 ? categoryRepository.findAll(pageable)

@@ -50,6 +50,7 @@ import com.project.online_platform.shared.security.rbac.AccessPolicy;
 import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.Permission;
 import com.project.online_platform.shared.security.rbac.RoleCode;
+import com.project.online_platform.shared.web.Pages;
 
 @Service
 public class AssessmentExecutionService {
@@ -186,7 +187,7 @@ public class AssessmentExecutionService {
         requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
 
         Pageable pageable = PageRequest.of(
-                Math.max(page, 0),
+                Pages.index(page, Math.min(Math.max(size, 1), MAX_PAGE_SIZE)),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
                 // Newest submission first. Attempts still in progress have no submission time: without NULLS LAST,
                 // PostgreSQL would put them (the highest value in a descending sort) above everything gradable.

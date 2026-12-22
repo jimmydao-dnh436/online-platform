@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.shared.security.KeyedRateLimiter;
 import com.project.online_platform.user.dto.ChangePasswordRequest;
+import com.project.online_platform.user.model.AccountStatus;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.PasswordResetTokenRepository;
 import com.project.online_platform.user.repository.UserRepository;
@@ -64,8 +66,15 @@ public class ChangePasswordService {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED",
                     "Too many attempts. Try again in a minute.");
         }
-        UserEntity user = users.findById(userId)
+        // Lock before reading: an administrator's lock cannot run between this read and the write below, so the
+        // write cannot put the old status back.
+        UserEntity user = users.lockById(userId)
+                .flatMap(users::findById)
                 .orElseThrow(AuthErrors::userNotFound);
+        // ERROR 403 ACCOUNT_LOCKED: locked after the bearer token was accepted.
+        if (user.getStatus() == AccountStatus.LOCKED) {
+            throw AuthErrors.accountLocked();
+        }
 
         if (!fitsBcryptLimit(request.currentPassword())
                 || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
@@ -79,7 +88,7 @@ public class ChangePasswordService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         users.save(user);
 
-        refreshToken.revokeAllOfUser(userId);
+        refreshToken.revokeAllOfUser(userId, RevocationReason.PASSWORD_CHANGED);
         // A reset link requested before this change (for example by someone who had read the mailbox earlier) must not
         // be able to overwrite the password the owner has just chosen.
         resetTokens.invalidateActiveOfUser(userId, Instant.now(clock));
@@ -87,5 +96,6 @@ public class ChangePasswordService {
         if (users.bumpAuthVersion(userId) != 1) {
             throw AuthErrors.userNotFound();
         }
+        SecurityEvents.record(SecurityEvents.Type.PASSWORD_CHANGED, userId);
     }
 }

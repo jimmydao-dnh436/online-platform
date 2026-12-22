@@ -13,8 +13,15 @@ public final class Pages {
     }
 
     public static Pageable of(Integer page, Integer size) {
-        int p = page == null || page < 0 ? 0 : page;
         int s = size == null || size < 1 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
-        return PageRequest.of(p, s);
+        return PageRequest.of(index(page == null ? 0 : page, s), s);
+    }
+
+    /**
+     * A page index that is safe for a query of {@code size} rows: not negative, and small enough that the row offset
+     * ({@code page * size}) still fits an {@code int}. A larger page is far past the data, so it is simply empty.
+     */
+    public static int index(int page, int size) {
+        return Math.min(Math.max(page, 0), Integer.MAX_VALUE / size);
     }
 }

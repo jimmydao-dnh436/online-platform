@@ -1,5 +1,7 @@
 package com.project.online_platform.user.service;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.project.online_platform.shared.contract.AccountAdministration;
 import com.project.online_platform.shared.contract.UserAccountView;
 import com.project.online_platform.user.model.AccountStatus;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.user.model.UserEntity;
+import com.project.online_platform.user.repository.PasswordResetTokenRepository;
 import com.project.online_platform.user.repository.UserRepository;
 
 /**
@@ -26,10 +30,15 @@ class AccountAdministrationService implements AccountAdministration {
 
     private final UserRepository users;
     private final RefreshTokenService refreshTokenService;
+    private final PasswordResetTokenRepository resetTokens;
+    private final Clock clock;
 
-    AccountAdministrationService(UserRepository users, RefreshTokenService refreshTokenService) {
+    AccountAdministrationService(UserRepository users, RefreshTokenService refreshTokenService,
+            PasswordResetTokenRepository resetTokens, Clock clock) {
         this.users = users;
         this.refreshTokenService = refreshTokenService;
+        this.resetTokens = resetTokens;
+        this.clock = clock;
     }
 
     /** FR-ADM-01. The matching rules are those of {@link UserRepository#searchForAdministration}. */
@@ -46,9 +55,16 @@ class AccountAdministrationService implements AccountAdministration {
         return users.findById(userId).map(AccountAdministrationService::toView);
     }
 
+    @Override
+    @Transactional
+    public Optional<UserAccountView> lockUser(UUID userId) {
+        return users.lockById(userId).flatMap(users::findById).map(AccountAdministrationService::toView);
+    }
+
     /**
      * FR-ADM-02. Locking also revokes every refresh token of the account (FR-ACC-12) and increments its session
-     * version, so it cannot get a new access token and the access token it already holds is rejected at once.
+     * version, so it cannot get a new access token and the access token it already holds is rejected at once. Unused
+     * password-reset tokens are invalidated, so an old reset link does not work after an unlock.
      * Unlocking changes only the status: it neither bumps the version nor brings the revoked tokens back, so the
      * user logs in again.
      *
@@ -60,10 +76,11 @@ class AccountAdministrationService implements AccountAdministration {
     public UserAccountView changeStatus(UUID userId, String newStatus) {
         AccountStatus status = AccountStatus.valueOf(newStatus);
         // ERROR 404 USER_NOT_FOUND
-        UserEntity user = users.findById(userId).orElseThrow(AuthErrors::userNotFound);
+        UserEntity user = users.lockById(userId).flatMap(users::findById).orElseThrow(AuthErrors::userNotFound);
         user.setStatus(status);
         if (status == AccountStatus.LOCKED) {
-            refreshTokenService.revokeAllOfUser(userId);
+            refreshTokenService.revokeAllOfUser(userId, RevocationReason.ACCOUNT_LOCKED);
+            resetTokens.invalidateActiveOfUser(userId, Instant.now(clock));
             // The bump flushes the new status first. The entity is detached afterwards, but toView only reads it.
             if (users.bumpAuthVersion(userId) != 1) {
                 throw AuthErrors.userNotFound();

@@ -27,6 +27,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import static org.mockito.Mockito.mock;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.ForgotPasswordRequest;
 import com.project.online_platform.user.dto.ResetPasswordRequest;
@@ -68,7 +70,7 @@ class PasswordResetServiceTest {
 
     @Test
     void requestResetInvalidatesOldTokensSavesHashedTokenAndSendsRawTokenViaEmail() {
-        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        accountFoundByEmail();
 
         service.requestReset(new ForgotPasswordRequest("  learner@example.com  "));
 
@@ -91,7 +93,7 @@ class PasswordResetServiceTest {
 
     @Test
     void requestResetDispatchesEmailOnlyAfterTransactionCommitsAndSwallowsMailFailure() {
-        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        accountFoundByEmail();
         org.mockito.Mockito.doThrow(new RuntimeException("SMTP down"))
                 .when(emailSender).sendWithRetry(eq("learner@example.com"), any());
 
@@ -125,7 +127,7 @@ class PasswordResetServiceTest {
     @Test
     void requestResetSilentlyReturnsWhenAccountIsLocked() {
         user.setStatus(AccountStatus.LOCKED);
-        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        accountFoundByEmail();
 
         service.requestReset(new ForgotPasswordRequest("learner@example.com"));
 
@@ -136,7 +138,7 @@ class PasswordResetServiceTest {
     void resetPasswordConsumesTokenUpdatesHashAndRevokesAllRefreshTokens() {
         PasswordResetTokenEntity token = validToken();
         when(resetTokens.findByTokenHash(RefreshTokenService.hash("raw-reset-token"))).thenReturn(Optional.of(token));
-        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        lockedAccount();
         when(resetTokens.markAsUsedIfActive(token.getId(), NOW)).thenReturn(1);
         when(passwordEncoder.encode("NewPass1!")).thenReturn("new-bcrypt-hash");
         when(users.bumpAuthVersion(user.getId())).thenReturn(1);
@@ -145,11 +147,12 @@ class PasswordResetServiceTest {
 
         assertThat(user.getPasswordHash()).isEqualTo("new-bcrypt-hash");
         verify(users).save(user);
-        verify(refreshTokens).revokeAllOfUser(user.getId());
+        verify(resetTokens).invalidateActiveOfUser(user.getId(), NOW);
+        verify(refreshTokens).revokeAllOfUser(user.getId(), RevocationReason.PASSWORD_RESET);
         // The bump flushes pending changes, so it must come after the hash is set and saved.
         InOrder order = inOrder(users, refreshTokens);
         order.verify(users).save(user);
-        order.verify(refreshTokens).revokeAllOfUser(user.getId());
+        order.verify(refreshTokens).revokeAllOfUser(user.getId(), RevocationReason.PASSWORD_RESET);
         order.verify(users).bumpAuthVersion(user.getId());
     }
 
@@ -177,7 +180,7 @@ class PasswordResetServiceTest {
         String limit = "A1!" + "x".repeat(69);
         PasswordResetTokenEntity token = validToken();
         when(resetTokens.findByTokenHash(any())).thenReturn(Optional.of(token));
-        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        lockedAccount();
         when(resetTokens.markAsUsedIfActive(token.getId(), NOW)).thenReturn(1);
         when(passwordEncoder.encode(limit)).thenReturn("hash");
         when(users.bumpAuthVersion(user.getId())).thenReturn(1);
@@ -222,7 +225,7 @@ class PasswordResetServiceTest {
         PasswordResetTokenEntity token = validToken();
         user.setStatus(AccountStatus.LOCKED);
         when(resetTokens.findByTokenHash(any())).thenReturn(Optional.of(token));
-        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        lockedAccount();
 
         assertError(new ResetPasswordRequest("raw-token", "NewPass1!"), HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED");
         verify(resetTokens, never()).markAsUsedIfActive(any(), any());
@@ -232,13 +235,27 @@ class PasswordResetServiceTest {
     void resetPasswordRejectsWhenConcurrentRequestAlreadyConsumedToken() {
         PasswordResetTokenEntity token = validToken();
         when(resetTokens.findByTokenHash(any())).thenReturn(Optional.of(token));
-        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        lockedAccount();
         when(resetTokens.markAsUsedIfActive(token.getId(), NOW)).thenReturn(0);
 
         assertError(new ResetPasswordRequest("race-token", "NewPass1!"), HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN");
         verify(users, never()).save(any());
         verify(users, never()).bumpAuthVersion(any());
         verifyNoInteractions(refreshTokens);
+    }
+
+    private void lockedAccount() {
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
+        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+    }
+
+    /** Found by address, then read again under the row lock. */
+    private void accountFoundByEmail() {
+        UserRepository.SessionRow row = mock(UserRepository.SessionRow.class);
+        when(row.getStatus()).thenReturn(user.getStatus());
+        when(users.findByEmail("learner@example.com")).thenReturn(Optional.of(user));
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
+        when(users.findSessionRowById(user.getId())).thenReturn(Optional.of(row));
     }
 
     private PasswordResetTokenEntity validToken() {

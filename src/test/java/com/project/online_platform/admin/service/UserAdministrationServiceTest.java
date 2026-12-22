@@ -36,7 +36,7 @@ class UserAdministrationServiceTest {
         users.put(admin, view(admin, "ADMIN", "ACTIVE"));
         users.put(otherAdmin, view(otherAdmin, "ADMIN", "ACTIVE"));
         users.put(user, view(user, "USER", "ACTIVE"));
-        when(accounts.findUser(any())).thenAnswer(inv -> Optional.ofNullable(users.get(inv.<UUID>getArgument(0))));
+        when(accounts.lockUser(any())).thenAnswer(inv -> Optional.ofNullable(users.get(inv.<UUID>getArgument(0))));
         when(accounts.changeStatus(any(), anyString())).thenAnswer(inv -> {
             UserAccountView u = users.get(inv.<UUID>getArgument(0));
             UserAccountView changed = view(u.id(), u.platformRole(), inv.getArgument(1));

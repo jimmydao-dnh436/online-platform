@@ -14,6 +14,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.Optional;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PlatformRole;
 import com.project.online_platform.user.model.UserEntity;
@@ -63,7 +69,7 @@ class AdminSeederTest {
 
     @Test
     void doesNotCreateASecondAdministratorWhenTheEmailExists() {
-        when(users.existsByEmail("admin@example.com")).thenReturn(true);
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(account(PlatformRole.ADMIN)));
 
         seeder("admin@example.com", "admin", "S3curePass!").run(null);
 
@@ -73,10 +79,37 @@ class AdminSeederTest {
 
     @Test
     void doesNotCreateAnAdministratorWhenTheUsernameIsTaken() {
-        when(users.existsByUsernameCaseInsensitive("admin")).thenReturn(true);
+        when(users.findByUsernameCaseInsensitive("admin")).thenReturn(Optional.of(account(PlatformRole.ADMIN)));
 
         seeder("admin@example.com", "admin", "S3curePass!").run(null);
 
         verify(users, never()).save(any());
+    }
+
+    /** Somebody registered the configured name first: nothing is promoted, but the operator has to know. */
+    @Test
+    void warnsWhenTheConfiguredAccountExistsButIsNotAnAdministrator() {
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(account(PlatformRole.USER)));
+        Logger logger = (Logger) LoggerFactory.getLogger(AdminSeeder.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            seeder("admin@example.com", "admin", "S3curePass!").run(null);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).doesNotContain("admin@example.com");
+        });
+        verify(users, never()).save(any());
+    }
+
+    private static UserEntity account(PlatformRole role) {
+        UserEntity user = new UserEntity();
+        user.setPlatformRole(role);
+        return user;
     }
 }

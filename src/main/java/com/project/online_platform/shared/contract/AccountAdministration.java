@@ -26,6 +26,12 @@ public interface AccountAdministration {
     Optional<UserAccountView> findUser(UUID userId);
 
     /**
+     * {@link #findUser} that also holds the account's row lock until the caller's transaction ends. A caller that
+     * decides from the current state whether to change it must read it this way, or two callers both act on it.
+     */
+    Optional<UserAccountView> lockUser(UUID userId);
+
+    /**
      * FR-ADM-02: set status ACTIVE or LOCKED. Locking must also revoke the user's refresh tokens
      * (the account can no longer refresh, FR-ACC-12).
      *

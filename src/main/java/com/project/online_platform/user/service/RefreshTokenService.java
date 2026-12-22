@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import com.project.online_platform.shared.security.jwt.JwtProperties;
 import com.project.online_platform.user.model.RefreshTokenEntity;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.user.repository.RefreshTokenRepository;
 
 /**
@@ -64,23 +65,28 @@ class RefreshTokenService {
         return refreshTokens.findByTokenHash(hash(rawToken));
     }
 
+    /** The user a raw token was issued to. Loads no token row, see {@code UserRepository.lockById}. */
+    Optional<UUID> findOwner(String rawToken) {
+        return refreshTokens.findUserIdByTokenHash(hash(rawToken));
+    }
+
     /**
      * Revokes one token if it is still active.
      *
      * @return {@code true} when this call revoked it, {@code false} when it was already revoked
      */
-    boolean revokeIfActive(UUID tokenId) {
-        return refreshTokens.revokeIfActive(tokenId, Instant.now(clock)) == 1;
+    boolean revokeIfActive(UUID tokenId, RevocationReason reason) {
+        return refreshTokens.revokeIfActive(tokenId, Instant.now(clock), reason) == 1;
     }
 
     /** Revokes every active refresh token of the user, so the user must log in again on every device. */
-    void revokeAllOfUser(UUID userId) {
-        refreshTokens.revokeAllActiveOfUser(userId, Instant.now(clock));
+    void revokeAllOfUser(UUID userId, RevocationReason reason) {
+        refreshTokens.revokeAllActiveOfUser(userId, Instant.now(clock), reason);
     }
 
     /** Revokes the token with this raw value if it is active. Unknown or already revoked tokens are ignored. */
-    void revokeByRawToken(String rawToken) {
-        refreshTokens.revokeActiveByHash(hash(rawToken), Instant.now(clock));
+    void revokeByRawToken(String rawToken, RevocationReason reason) {
+        refreshTokens.revokeActiveByHash(hash(rawToken), Instant.now(clock), reason);
     }
 
     /**

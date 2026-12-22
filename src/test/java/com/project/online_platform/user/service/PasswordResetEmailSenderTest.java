@@ -50,7 +50,7 @@ class PasswordResetEmailSenderTest {
     }
 
     @Test
-    void defaultStubNeverLogsTheRawResetToken() {
+    void defaultStubNeverLogsTheRawResetTokenOrTheAddress() {
         Logger logger = (Logger) LoggerFactory.getLogger(PasswordResetEmailSender.class);
         Level previous = logger.getLevel();
         logger.setLevel(Level.TRACE);
@@ -62,7 +62,7 @@ class PasswordResetEmailSenderTest {
             new PasswordResetEmailSender().sendWithRetry("learner@example.com", secretToken);
 
             for (ILoggingEvent event : appender.list) {
-                assertThat(event.getFormattedMessage()).doesNotContain(secretToken);
+                assertThat(event.getFormattedMessage()).doesNotContain(secretToken, "learner@example.com");
             }
         } finally {
             logger.detachAppender(appender);

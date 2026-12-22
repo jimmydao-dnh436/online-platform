@@ -15,7 +15,6 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -24,6 +23,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import com.project.online_platform.user.repository.PasswordResetTokenRepository;
+import com.project.online_platform.user.model.RevocationReason;
 import com.project.online_platform.shared.contract.UserAccountView;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.model.AccountStatus;
@@ -42,8 +46,18 @@ class AccountAdministrationServiceTest {
     private UserRepository users;
     @Mock
     private RefreshTokenService refreshTokenService;
-    @InjectMocks
+    @Mock
+    private PasswordResetTokenRepository resetTokens;
+
+    private static final Instant NOW = Instant.parse("2026-12-03T12:00:00Z");
+
     private AccountAdministrationService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AccountAdministrationService(users, refreshTokenService, resetTokens,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+    }
 
     @Test
     void searchPassesTheTextAndTheStatusToTheRepository() {
@@ -86,6 +100,7 @@ class AccountAdministrationServiceTest {
     @Test
     void lockingRevokesEveryRefreshTokenOfTheAccount() {
         UserEntity user = account(PlatformRole.USER, AccountStatus.ACTIVE);
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         when(users.bumpAuthVersion(user.getId())).thenReturn(1);
 
@@ -93,7 +108,8 @@ class AccountAdministrationServiceTest {
 
         assertThat(user.getStatus()).isEqualTo(AccountStatus.LOCKED);
         assertThat(view.status()).isEqualTo("LOCKED");
-        verify(refreshTokenService).revokeAllOfUser(user.getId());
+        verify(refreshTokenService).revokeAllOfUser(user.getId(), RevocationReason.ACCOUNT_LOCKED);
+        verify(resetTokens).invalidateActiveOfUser(user.getId(), NOW);
         // The access token the account already holds dies with the version bump.
         verify(users).bumpAuthVersion(user.getId());
     }
@@ -101,12 +117,13 @@ class AccountAdministrationServiceTest {
     @Test
     void unlockingLeavesTheTokensAlone() {
         UserEntity user = account(PlatformRole.USER, AccountStatus.LOCKED);
+        when(users.lockById(user.getId())).thenReturn(Optional.of(user.getId()));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
 
         UserAccountView view = service.changeStatus(user.getId(), "ACTIVE");
 
         assertThat(view.status()).isEqualTo("ACTIVE");
-        verifyNoInteractions(refreshTokenService);
+        verifyNoInteractions(refreshTokenService, resetTokens);
         // Unlocking must not bump or restore anything: the lock already invalidated the old tokens.
         verify(users, never()).bumpAuthVersion(any());
     }
@@ -114,7 +131,7 @@ class AccountAdministrationServiceTest {
     @Test
     void anUnknownAccountIsNotFound() {
         UUID id = UUID.randomUUID();
-        when(users.findById(id)).thenReturn(Optional.empty());
+        when(users.lockById(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.changeStatus(id, "LOCKED"))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
