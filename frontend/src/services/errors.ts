@@ -165,6 +165,11 @@ const MESSAGES: Record<string, string> = {
   DISCUSSION_FORBIDDEN: "You cannot take part in this discussion.",
   COMMENT_FORBIDDEN: "You cannot change this comment.",
   COMMENT_NOT_FOUND: "This comment no longer exists.",
+  COURSE_HIDDEN: "This course is hidden, so nothing new can be posted to it.",
+  NOTIFICATION_NOT_FOUND: "This notification no longer exists. Reload the page.",
+  DEADLINE_TOO_SOON: "That due time is too soon for learners to be reminded. Choose a later time.",
+  DEADLINE_REMINDER_NOT_FOUND: "This reminder no longer exists. Reload the page.",
+  DEADLINE_REMINDER_ALREADY_SENT: "Learners were already reminded, so this deadline can no longer be changed or deleted.",
   CANNOT_REPORT_OWN_COMMENT: "You cannot report your own comment.",
   ALREADY_REPORTED: "You have already reported this content.",
   REPORT_ALREADY_RESOLVED: "This report has already been handled.",
@@ -211,6 +216,7 @@ const FIELD_LABELS: Record<string, string> = {
   optionsJson: "Choices",
   reason: "Reason",
   note: "Note",
+  dueAt: "Due time",
 };
 
 /** Joins the per-field validation messages into readable sentences. */

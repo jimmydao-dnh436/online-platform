@@ -164,6 +164,8 @@ test("an expired session keeps assessment drafts and forgets the device identity
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   await page.evaluate((id) => sessionStorage.setItem(`assessment-draft:${id}:attempt-1`, '{"question-1":"HTTP"}'), profile.id);
 
+  // Let the requests of this page finish first, or one of them ends the session before the click.
+  await page.waitForLoadState("networkidle");
   api.refuseSession = true;
   await page.getByRole("link", { name: "My learning" }).click();
   await expect(page).toHaveURL(/\/auth\/login/);

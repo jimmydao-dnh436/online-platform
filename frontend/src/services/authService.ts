@@ -1,3 +1,4 @@
+import { COMMUNITY_DRAFT_PREFIX } from "../hooks/useDraft";
 import { API_BASE_URL } from "./config";
 import { ApiError, networkError, readApiError } from "./errors";
 
@@ -50,9 +51,11 @@ export const clearTokens = () => {
   sessionStorage.removeItem(PROFILE_KEY);
 };
 
-/** Removes unsubmitted assessment answers kept in this tab. Only an explicit logout calls this. */
+/** Removes unsent assessment answers and discussion or announcement text kept in this tab. Only an explicit logout calls this. */
 export const clearAssessmentDrafts = () => {
-  for (const key of Object.keys(sessionStorage)) if (key.startsWith("assessment-draft:")) sessionStorage.removeItem(key);
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith("assessment-draft:") || key.startsWith(COMMUNITY_DRAFT_PREFIX)) sessionStorage.removeItem(key);
+  }
 };
 
 /** Keeps the profile for this tab, plus a minimal identity (no token, e-mail or role) for the device. */

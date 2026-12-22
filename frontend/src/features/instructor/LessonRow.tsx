@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import {
   deleteLesson,
@@ -55,6 +56,7 @@ const LessonRow = ({ courseId, sectionId, lesson, index, count, locked, busy, pe
           {labelFor(CONTENT_TYPE_LABELS, lesson.contentType)}
           {lesson.contentType === "VIDEO" && formatDuration(lesson.durationSeconds) ? ` - ${formatDuration(lesson.durationSeconds)}` : ""}
           {link && (<> - <a href={link} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Open material</a></>)}
+          {" - "}<Link to={`/courses/${courseId}/lessons/${lesson.id}/discussion`} className="text-blue-800 underline" aria-label={`Discussion of lesson ${lesson.title}`}>Discussion</Link>
         </p>
       </div>
       {!locked && (

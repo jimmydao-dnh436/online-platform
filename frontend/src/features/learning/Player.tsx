@@ -15,6 +15,7 @@ import {
 import { ApiError } from "../../services/errors";
 import { cachedOutline, cachedResume, downloadCourse, onOfflineChange, type SavedOutline } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
+import LessonDiscussion from "../community/LessonDiscussion";
 import LessonPane from "./LessonPane";
 import OutlineSidebar from "./OutlineSidebar";
 import ProgressBar from "./ProgressBar";
@@ -81,6 +82,7 @@ const Player = () => {
       </nav>
       <h1 className="mt-2 text-2xl font-bold text-gray-900 break-words">{data.courseTitle}</h1>
       <Link to={`/learn/${courseId}/assessments`} className="mt-3 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">View assessments →</Link>
+      <Link to={`/courses/${courseId}/announcements`} className="ml-3 mt-3 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">Announcements</Link>
       {user && <button type="button" className="ml-3 mt-3 rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" onClick={() => { setDownloadState("Saving reading lessons…"); void downloadCourse(user.id, courseId).then((count) => setDownloadState(`${plural(count, "reading lesson")} available offline on this device. Video and external files need a connection.`)).catch(() => setDownloadState("Could not save every reading lesson. Check your connection and try again.")); }}>Save reading lessons offline</button>}
       {downloadState && <p role="status" className="mt-2 text-sm text-slate-700">{downloadState}</p>}
       <div className="mt-3 max-w-md">
@@ -111,6 +113,11 @@ const Player = () => {
             />
           ) : (
             <Spinner size={28} label="Finding where you left off" />
+          )}
+          {activeId && lessons.length > 0 && (
+            <div className="mt-10 border-t border-gray-200 pt-6">
+              <LessonDiscussion key={activeId} courseId={courseId} lessonId={activeId} />
+            </div>
           )}
         </section>
         <aside className="min-w-0">

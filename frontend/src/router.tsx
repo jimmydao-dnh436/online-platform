@@ -10,6 +10,7 @@ import { accountRoutes, authRoutes } from "./features/auth/routes";
 import { assessmentRoutes } from "./features/assessment/routes";
 import { adminRoutes } from "./features/admin/routes";
 import { catalogRoutes } from "./features/catalog/routes";
+import { communityRoutes } from "./features/community/routes";
 import { instructorRoutes } from "./features/instructor/routes";
 import { learningRoutes } from "./features/learning/routes";
 
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
               ...accountRoutes,
               ...learningRoutes,
               ...assessmentRoutes,
+              ...communityRoutes,
               ...instructorRoutes,
               { element: <RequireAdmin />, children: adminRoutes },
             ],

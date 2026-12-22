@@ -3,6 +3,8 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import CourseAnnouncementsTab from "../community/CourseAnnouncementsTab";
+import CourseRemindersTab from "../community/CourseRemindersTab";
 import { getCourse, listLearners, type Course } from "../../services/instructorService";
 import ContentTab from "./ContentTab";
 import DetailsTab from "./DetailsTab";
@@ -16,6 +18,8 @@ const TABS = [
   { key: "content", label: "Content" },
   { key: "team", label: "Team" },
   { key: "learners", label: "Learners" },
+  { key: "announcements", label: "Announcements" },
+  { key: "reminders", label: "Reminders" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -50,6 +54,7 @@ const NotOwnerView = ({ courseId }: { courseId: string }) => {
           <p role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
             Only the course owner can edit this course. As a teaching assistant you can view the learners below.
           </p>
+          <Link to={`/courses/${courseId}/announcements`} className="mt-3 inline-block text-blue-800 underline">Read course announcements</Link>
           <h2 className="mt-6 text-xl font-semibold">Learners</h2>
           <div className="mt-3">
             <LearnersTab courseId={courseId} />
@@ -165,6 +170,8 @@ const CourseEditor = () => {
         {tab === "content" && <ContentTab courseId={course.id} status={course.status} />}
         {tab === "team" && <TeamTab courseId={course.id} />}
         {tab === "learners" && <LearnersTab courseId={course.id} />}
+        {tab === "announcements" && <CourseAnnouncementsTab courseId={course.id} hidden={course.status === "HIDDEN"} />}
+        {tab === "reminders" && <CourseRemindersTab courseId={course.id} hidden={course.status === "HIDDEN"} />}
       </div>
     </div>
   );

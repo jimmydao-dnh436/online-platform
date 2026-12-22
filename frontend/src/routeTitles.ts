@@ -30,6 +30,10 @@ const ROUTE_TITLES: ReadonlyArray<readonly [pattern: string, title: string]> = [
   ["/auth/forgot-password", "Forgot password"],
   ["/auth/reset-password", "Reset password"],
   ["/account", "Account"],
+  ["/notifications", "Notifications"],
+  ["/notifications/settings", "Notification settings"],
+  ["/courses/:courseId/announcements", "Announcements"],
+  ["/courses/:courseId/lessons/:lessonId/discussion", "Lesson discussion"],
 ];
 
 /** Title for a pathname, or undefined when no route table entry matches (404 and sub-pages). */

@@ -137,6 +137,7 @@ const CourseDetail = () => {
           >
             Continue learning
           </Link>
+          <Link to={`/courses/${data.id}/announcements`} className="text-sm font-semibold text-blue-700 underline">Announcements</Link>
           {/* A completed course cannot be left (ENROLMENT_COMPLETED), so the button is not offered. */}
           {enrolled.status === "ACTIVE" && !confirmingLeave && (
             <Button variant="secondary" onClick={() => setConfirmingLeave(true)}>

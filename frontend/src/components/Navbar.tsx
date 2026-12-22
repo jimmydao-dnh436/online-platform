@@ -5,6 +5,7 @@ import { BookOpen, GraduationCap, Menu, ShieldCheck, X } from "lucide-react";
 import Logo from "./Logo";
 import NavProfileMenu from "./NavProfileMenu";
 import NavSearch from "./NavSearch";
+import NotificationBell from "../features/community/NotificationBell";
 import { useAuth } from "../useAuth";
 
 const MENU_ID = "main-menu";
@@ -12,7 +13,7 @@ const MENU_ID = "main-menu";
 // Below `lg` everything except the logo lives in a collapsible panel under the top row, so a
 // 375px viewport never needs a horizontal scrollbar. From `lg` up the panel is one inline row.
 const Navbar = () => {
-  const { isAuthenticated, isAdmin, isLoading } = useAuth();
+  const { user, isAuthenticated, isAdmin, isLoading } = useAuth();
   const location = useLocation();
 
   // Storing the location key instead of a boolean closes the panel on every navigation
@@ -84,7 +85,10 @@ const Navbar = () => {
             {isLoading ? (
               <span className="text-gray-600 text-sm">Loading...</span>
             ) : isAuthenticated ? (
-              <NavProfileMenu />
+              <>
+                <NotificationBell key={user?.id} />
+                <NavProfileMenu />
+              </>
             ) : (
               <>
                 <NavLink
