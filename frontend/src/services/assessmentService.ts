@@ -17,7 +17,6 @@ export interface AssessmentSummary {
   timeLimitMinutes: number | null;
   maxAttempts: number | null;
   totalPoints: number;
-  gradesPublished: boolean;
   createdAt: string;
 }
 
@@ -74,7 +73,6 @@ export interface AttemptResult {
   attemptId: string;
   assessmentId: string;
   status: AttemptStatus;
-  gradesPublished: boolean;
   totalScore: number | null;
   maxPoints: number;
   submittedAt: string | null;
@@ -138,6 +136,3 @@ export const getGrading = (id: string, signal?: AbortSignal) =>
 
 export const gradeAttempt = (id: string, grades: Array<{ questionId: string; earnedPoints: number; instructorFeedback: string }>) =>
   apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/grade`, { method: "PUT", json: { grades } });
-
-export const publishGrades = (id: string) =>
-  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/publish-grades`, { method: "POST" });

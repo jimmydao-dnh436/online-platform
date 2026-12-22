@@ -112,10 +112,19 @@ class AttemptExpiryServiceTest {
     }
 
     @Test
-    void anAssessmentWithPublishedGradesIsNotChangedAfterThePublication() {
-        assessment.setGradesPublished(true);
+    void anExpiredAttemptOfAGradedAssessmentIsClosedLikeAnyOther() {
+        // There is no "published grades" exception any more: every assessment's expired attempts are closed.
+        assessment.setMode(AssessmentMode.GRADED);
 
-        assertThat(service.scan()).isZero();
-        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.IN_PROGRESS);
+        assertThat(service.scan()).isEqualTo(1);
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.GRADED);
+    }
+
+    @Test
+    void anExpiredAttemptOfAPracticeAssessmentIsClosedToo() {
+        assessment.setMode(AssessmentMode.PRACTICE);
+
+        assertThat(service.scan()).isEqualTo(1);
+        assertThat(attempt.isAutoSubmitted()).isTrue();
     }
 }

@@ -18,11 +18,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import com.project.online_platform.assessment.dto.AssessmentResponse;
 import com.project.online_platform.assessment.dto.UpdateAssessmentRequest;
 import com.project.online_platform.assessment.dto.UpdateQuestionRequest;
 import com.project.online_platform.assessment.model.AssessmentEntity;
+import com.project.online_platform.assessment.model.AssessmentMode;
 import com.project.online_platform.assessment.model.AssessmentQuestionEntity;
 import com.project.online_platform.assessment.model.AssessmentStatus;
 import com.project.online_platform.assessment.model.QuestionType;
@@ -96,7 +98,7 @@ class AssessmentDraftEditingServiceTest {
         assessment.setMaxAttempts(2);
 
         AssessmentResponse response = service.updateAssessment(assessment.getId(), ownerId,
-                new UpdateAssessmentRequest(null, " ", 15, null));
+                new UpdateAssessmentRequest(null, " ", 15, null, null, null));
 
         assertThat(response.title()).isEqualTo("Old");
         assertThat(response.description()).isNull();
@@ -105,11 +107,98 @@ class AssessmentDraftEditingServiceTest {
     }
 
     @Test
+    void clearTimeLimitMinutesRemovesTheLimitAndLeavesTheAttemptLimitAlone() {
+        assessment.setMode(AssessmentMode.GRADED);
+        assessment.setTimeLimitMinutes(30);
+        assessment.setMaxAttempts(2);
+
+        AssessmentResponse response = service.updateAssessment(assessment.getId(), ownerId,
+                new UpdateAssessmentRequest(null, null, null, null, true, null));
+
+        assertThat(response.timeLimitMinutes()).isNull();
+        assertThat(response.maxAttempts()).isEqualTo(2);
+        verify(assessments).save(assessment);
+    }
+
+    @Test
+    void clearMaxAttemptsMakesAPracticeAssessmentUnlimitedAndLeavesTheTimeLimitAlone() {
+        assessment.setMode(AssessmentMode.PRACTICE);
+        assessment.setTimeLimitMinutes(30);
+        assessment.setMaxAttempts(3);
+
+        AssessmentResponse response = service.updateAssessment(assessment.getId(), ownerId,
+                new UpdateAssessmentRequest(null, null, null, null, null, true));
+
+        assertThat(response.maxAttempts()).isNull();
+        assertThat(response.timeLimitMinutes()).isEqualTo(30);
+    }
+
+    @Test
+    void clearMaxAttemptsIsRefusedForAGradedAssessmentAndChangesNothing() {
+        assessment.setMode(AssessmentMode.GRADED);
+        assessment.setMaxAttempts(1);
+        assessment.setTimeLimitMinutes(30);
+
+        ApiException error = catchThrowableOfType(ApiException.class, () -> service.updateAssessment(
+                assessment.getId(), ownerId, new UpdateAssessmentRequest(null, null, null, null, true, true)));
+
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(error.getCode()).isEqualTo("UNLIMITED_ATTEMPTS_NOT_ALLOWED");
+        // The refusal comes before any change, so the valid half of the request (clearTimeLimitMinutes) is not applied.
+        assertThat(assessment.getMaxAttempts()).isEqualTo(1);
+        assertThat(assessment.getTimeLimitMinutes()).isEqualTo(30);
+        verify(assessments, never()).save(any());
+    }
+
+    @Test
+    void aValueTogetherWithItsClearFlagIsContradictoryAndRefused() {
+        assessment.setMode(AssessmentMode.PRACTICE);
+        assessment.setTimeLimitMinutes(30);
+        assessment.setMaxAttempts(3);
+
+        ApiException time = catchThrowableOfType(ApiException.class, () -> service.updateAssessment(
+                assessment.getId(), ownerId, new UpdateAssessmentRequest(null, null, 10, null, true, null)));
+        ApiException attemptsError = catchThrowableOfType(ApiException.class, () -> service.updateAssessment(
+                assessment.getId(), ownerId, new UpdateAssessmentRequest(null, null, null, 5, null, true)));
+
+        assertThat(time.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(time.getCode()).isEqualTo("CONFLICTING_FIELDS");
+        assertThat(attemptsError.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(attemptsError.getCode()).isEqualTo("CONFLICTING_FIELDS");
+        assertThat(assessment.getTimeLimitMinutes()).isEqualTo(30);
+        assertThat(assessment.getMaxAttempts()).isEqualTo(3);
+        verify(assessments, never()).save(any());
+    }
+
+    @Test
+    void clearFlagsSetToFalseBehaveLikeAbsentFlags() {
+        assessment.setMode(AssessmentMode.GRADED);
+        assessment.setTimeLimitMinutes(30);
+        assessment.setMaxAttempts(2);
+
+        AssessmentResponse response = service.updateAssessment(assessment.getId(), ownerId,
+                new UpdateAssessmentRequest(null, null, null, 4, false, false));
+
+        assertThat(response.timeLimitMinutes()).isEqualTo(30);
+        assertThat(response.maxAttempts()).isEqualTo(4);
+    }
+
+    @Test
+    void theAuthoringViewShowsTheKeyOfEveryQuestionInQuestionOrder() {
+        // Coverage moved here from the removed AssessmentAuthoringService.getForAuthoring.
+        when(assessments.findById(assessment.getId())).thenReturn(Optional.of(assessment));
+        AssessmentResponse response = service.authoringView(assessment.getId(), ownerId);
+
+        assertThat(response.questions()).hasSize(2);
+        assertThat(response.questions().getFirst().correctAnswer()).isEqualTo("A");
+    }
+
+    @Test
     void aPublishedAssessmentRefusesEveryEditAndSavesNothing() {
         assessment.setStatus(AssessmentStatus.PUBLISHED);
 
         assertThat(codeOf(() -> service.updateAssessment(assessment.getId(), ownerId,
-                new UpdateAssessmentRequest("x", null, null, null)))).isEqualTo("ASSESSMENT_LOCKED");
+                new UpdateAssessmentRequest("x", null, null, null, null, null)))).isEqualTo("ASSESSMENT_LOCKED");
         assertThat(codeOf(() -> service.updateQuestion(assessment.getId(), mcq.getId(), ownerId, points("1"))))
                 .isEqualTo("ASSESSMENT_LOCKED");
         assertThat(codeOf(() -> service.deleteQuestion(assessment.getId(), mcq.getId(), ownerId)))

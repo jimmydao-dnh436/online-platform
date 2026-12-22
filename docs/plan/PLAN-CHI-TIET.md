@@ -35,9 +35,9 @@
 |---|---|---|
 | **D1** | Nhánh tích hợp | Làm trực tiếp trên nhánh `feat/fix-backend` (gốc từ `af507f1`). Không push thẳng lên `main`. |
 | **D2** | Số thứ tự Flyway | Gán `V7` … `V15` (xem bảng mục 3). Flyway cho phép khoảng trống số phiên bản; cần đối chiếu lịch sử Flyway thực tế trước khi merge sang nhánh khác. |
-| **D3** | Quyền chấm bài | Trợ giảng (`INSTRUCTOR`) chỉ được chấm bài khi có cờ `can_grade`; chỉ chủ khóa (`COURSE_ADMIN`) được soạn đề, publish đề và công bố điểm. |
+| **D3** | Quyền chấm bài | Trợ giảng (`INSTRUCTOR`) chỉ được chấm bài khi có cờ `can_grade`; chỉ chủ khóa (`COURSE_ADMIN`) được soạn đề và publish đề (không còn bước công bố điểm, xem D5). |
 | **D4** | `earned_points` | Đổi cột `attempt_answers.earned_points` sang `NULL`-able (`NULL` = câu chưa chấm). |
-| **D5** | `publish-grades` | Chỉ `COURSE_ADMIN`; từ chối nếu còn attempt ở trạng thái `SUBMITTED` chưa chấm xong; sau khi công bố điểm thì chặn mở attempt mới trên đề `GRADED`. |
+| **D5** | `publish-grades` (đã bỏ) | **Thay đổi theo quyết định của chủ dự án ngày 21/12/2026:** bỏ hẳn tính năng công bố điểm (endpoint `POST /assessments/{id}/publish-grades`, quyền `assessment:grades:publish`, migration V23). Học viên xem điểm ngay khi attempt rời `IN_PROGRESS` ở mọi chế độ; attempt có essay chưa chấm giữ `SUBMITTED` và hiện điểm từng phần; đề `GRADED` luôn ẩn đáp án đúng, đề `PRACTICE` hiện đáp án. Job hết hạn áp dụng cho mọi đề. Cột `assessments.grades_published` giữ lại nhưng không còn dùng. Nội dung gốc của D5 (chỉ `COURSE_ADMIN`, tự nộp attempt đang mở, từ chối khi còn attempt `SUBMITTED`) không còn hiệu lực. |
 | **D6** | Thu hồi JWT tức thì | Thêm `users.auth_version` + claim `ver` trong JWT; `AccountStateFilter` tra 1 dòng PK mỗi request có Bearer token (không cache); role vẫn đọc từ JWT. |
 | **D7** | Mail reset mật khẩu | Giữ stub nhưng **tuyệt đối không log raw reset token** ở bất kỳ mức log nào; chỉ gửi sau khi transaction commit; lỗi gửi mail vẫn trả `202`. |
 | **D8** | Admin ẩn vs Owner ẩn | Thêm cờ `courses.hidden_by_admin`; chủ khóa không được tự khôi phục khóa đã bị Admin ẩn (`409 COURSE_HIDDEN_BY_ADMIN`). |
@@ -57,7 +57,7 @@
 ### 3.1. Bảng ánh xạ Role → Permission mặc định
 - **`ACCOUNT` (`PLATFORM`):** `course:create`, `enrolment:self`
 - **`ADMIN` (`PLATFORM`):** `category:manage`, `course:moderate` *(tài khoản `ADMIN` cũng đồng thời là `ACCOUNT`)*
-- **`COURSE_ADMIN` (`COURSE`):** `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grades:publish`, `assessment:grade`
+- **`COURSE_ADMIN` (`COURSE`):** `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade` (quyền `assessment:grades:publish` đã bị V23 xóa ngày 21/12/2026)
 - **`INSTRUCTOR` (`COURSE`):** Không có dòng cố định trong bảng `role_permissions`; được `AccessPolicy` cấp `assessment:grade` khi `CourseRoles.canGrade() == true`
 - **`STUDENT` (`COURSE`):** `learning:study`, `assessment:take`
 
@@ -84,7 +84,6 @@
 | `POST /assessments/{id}/publish` | `assessment:publish` | `COURSE_ADMIN` |
 | `POST /assessments/{id}/attempts`, `POST /attempts/{id}/submit`, `GET /attempts/{id}/result`, `GET /attempts/{id}` | `assessment:take` + kiểm chủ sở hữu attempt | `STUDENT` |
 | `PUT /attempts/{id}/grade`, `GET /assessments/{id}/attempts`, `GET /attempts/{id}/grading` | `assessment:grade` | `COURSE_ADMIN`, `INSTRUCTOR` (`can_grade=true`) |
-| `POST /assessments/{id}/publish-grades` | `assessment:grades:publish` | `COURSE_ADMIN` |
 | `GET /courses/{id}/assessments` | `assessment:update` hoặc `assessment:grade` thấy cả `DRAFT`; còn lại cần `assessment:take` và chỉ thấy `PUBLISHED` | Lọc theo quyền |
 
 ---
@@ -105,8 +104,8 @@
 - Controller truyền `UUID.fromString(jwt.getSubject())` xuống mọi hàm service của Assessment.
 - Service tra `courseId` của đề thi, kết hợp `CourseApi.courseRolesOf(courseId, userId)` + `(learningApi.isEnrolled(userId, courseId) ? Set.of(RoleCode.STUDENT) : Set.of())` rồi kiểm `AccessPolicy` theo bảng mục 3.2.
 - Ở `POST /courses/{courseId}/assessments`: kiểm khóa học tồn tại, `lessonId` (nếu gửi) phải thuộc đúng khóa học đó (`CourseApi.findLessons`), validate `@Positive` cho `timeLimitMinutes` và `maxAttempts`.
-- Ở `POST .../questions` và `POST .../publish-grades`: không trả đáp án đúng cho caller không có quyền soạn đề.
-- **Test bắt buộc:** tái hiện đúng lỗ hổng cũ — học viên enrolled gọi `PUT /attempts/{id}/grade` và `POST /assessments/{id}/publish-grades` phải bị chặn `403`.
+- Ở `POST .../questions`: không trả đáp án đúng cho caller không có quyền soạn đề.
+- **Test bắt buộc:** tái hiện đúng lỗ hổng cũ — học viên enrolled gọi `PUT /attempts/{id}/grade` phải bị chặn `403` (endpoint `publish-grades` đã bỏ theo D5).
 
 ### P2 — Course Lifecycle, Optimistic Locking & RBAC (`V9`) *(Đã xong Bước 1–4, còn Bước 5, 7 & RBAC)*
 **Hợp đồng đã chốt của Module Course:**
@@ -154,7 +153,7 @@
 - `POST /assessments/{id}/attempts`: khóa hàng `assessments` (`PESSIMISTIC_WRITE` / `SELECT ... FOR UPDATE`) trước khi đếm số lượt đã làm để triệt tiêu race `maxAttempts`; nếu học viên đang có attempt `IN_PROGRESS` thì trả lại attempt đó thay vì mở mới; tính `deadline_at` theo đồng hồ server khi có `timeLimitMinutes`; đề `GRADED` tuyệt đối không trả đáp án đúng.
 - `POST /attempts/{id}/submit`: dùng `@Version` (nộp song song trả `409`); từ chối `questionId` lạ hoặc lặp; quá `deadline_at` trả `409 ATTEMPT_EXPIRED`; nộp lại attempt đã nộp trả kết quả hiện có; câu `ESSAY` chưa chấm giữ `earned_points = NULL` và attempt ở trạng thái `SUBMITTED`.
 - `PUT /attempts/{id}/grade`: chỉ cho phép chấm câu `ESSAY` thuộc attempt đó (`NOT_AN_ESSAY_QUESTION`); điểm nằm trong `[0, points]`; chỉ chuyển attempt sang `GRADED` khi **mọi** câu `ESSAY` của attempt đã có điểm khác `NULL`; `@Version` chống hai người chấm đè nhau.
-- `POST /assessments/{id}/publish-grades` & `GET /attempts/{id}/result`: theo `D5` (chưa công bố điểm chỉ trả trạng thái; đã công bố trả điểm từng câu + feedback nhưng đề `GRADED` vẫn ẩn đáp án đúng).
+- `GET /attempts/{id}/result`: theo `D5` đã sửa ngày 21/12/2026 (điểm và feedback hiện ngay khi attempt đã nộp; đề `GRADED` vẫn ẩn đáp án đúng; `IN_PROGRESS` không lộ gì).
 
 ### P7 — Assessment Endpoints mới *(Chưa làm)*
 - `GET /courses/{courseId}/assessments`: phân trang, hỗ trợ filter `lessonId`; `COURSE_ADMIN`/TA có quyền thấy `DRAFT` + `PUBLISHED`, học viên enrolled chỉ thấy `PUBLISHED`; không lộ đáp án.

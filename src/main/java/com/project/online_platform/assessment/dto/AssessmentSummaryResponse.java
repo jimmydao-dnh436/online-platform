@@ -19,7 +19,6 @@ public record AssessmentSummaryResponse(
         Integer timeLimitMinutes,
         Integer maxAttempts,
         BigDecimal totalPoints,
-        boolean gradesPublished,
         Instant createdAt) {
 
     public static AssessmentSummaryResponse from(AssessmentEntity a) {
@@ -34,7 +33,6 @@ public record AssessmentSummaryResponse(
                 a.getTimeLimitMinutes(),
                 a.getMaxAttempts(),
                 a.getTotalPoints(),
-                a.isGradesPublished(),
                 a.getCreatedAt());
     }
 }

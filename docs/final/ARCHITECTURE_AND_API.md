@@ -1,6 +1,6 @@
 # Current-source architecture and API inventory
 
-**Snapshot:** local `feat/fix-backend` working tree, 12 December 2026. This file describes source routes, not a deployed release. The controllers are the authority for route presence; runtime behavior still needs database-backed checks.
+**Snapshot:** local `feat/fix-backend` working tree, 12 December 2026; migration and known-issue references updated against branch `chore/readme-and-fixes` on 22 December 2026. This file describes source routes, not a deployed release. The controllers are the authority for route presence; runtime behavior still needs database-backed checks.
 
 ## System structure
 
@@ -11,7 +11,7 @@ flowchart LR
   Controllers --> Modules[Spring Modulith business modules]
   Modules --> JPA[Spring Data JPA]
   JPA --> PG[(PostgreSQL 17)]
-  Flyway[Flyway V1-V22] --> PG
+  Flyway[Flyway V1-V23] --> PG
   Learning[learning] -->|CourseApi direct query| Course[course]
   Assessment[assessment] -->|Course/Learning public APIs| Course
   Admin[admin] -->|CourseApi and UserApi| Course
@@ -19,7 +19,7 @@ flowchart LR
   Admin -->|CourseHiddenByAdmin / AccountStatusChanged events| Interaction
 ```
 
-This is a **modular monolith**: one deployable Spring Boot process, with modules separated by Java packages and checked by `ModularityTests`. A direct module API answers synchronous questions; Spring Modulith events announce committed changes to notification listeners. `@ApplicationModuleListener` processes these events asynchronously in a separate transaction. `application.yaml` enables republication of outstanding events on restart; listeners use repeatable keys to avoid duplicate notifications. This is not a queue or independently deployed microservice system.
+This is a **modular monolith**: one deployable Spring Boot process, with modules separated by Java packages and checked by `ModularityTests`. A direct module API answers synchronous questions; Spring Modulith events announce committed changes to notification listeners. `@ApplicationModuleListener` processes these events asynchronously in a separate transaction. `application.yaml` enables republication of outstanding events on restart, so delivery is at-least-once and a listener can run more than once for the same event. The notification listeners in `interaction` are written to tolerate this; the audit listener in `admin` is not yet idempotent and can write a duplicate audit row after a redelivery (see `docs/qa/KNOWN_ISSUES.md`). This is not a queue or independently deployed microservice system.
 
 ## Module ownership
 
@@ -34,11 +34,11 @@ This is a **modular monolith**: one deployable Spring Boot process, with modules
 | `admin` | User/course moderation, report resolution, dashboard and audit log | audit log |
 | `accessibility` | Per-account preference API | user preferences |
 
-`pkg` contains cross-cutting HTTP/security infrastructure; `shared` contains common contracts and RBAC. Flyway scripts `V1` through `V22` define the current schema. The backend runs with `ddl-auto: none`; it must not depend on Hibernate silently creating missing tables.
+`pkg` contains cross-cutting HTTP/security infrastructure; `shared` contains common contracts and RBAC. Flyway scripts `V1` through `V23` define the current schema. The backend runs with `ddl-auto: none`; it must not depend on Hibernate silently creating missing tables.
 
 ## HTTP contract map
 
-The source has **92 endpoints**, all under `/api/v1`. The authoritative per-endpoint request/response, access rule, error codes and techniques are in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md); this table only gives the per-module count and the matching schema document. A valid token is required unless the reference marks the route public. Platform `ADMIN` routes also require administrator authorization. Course ownership, team membership and enrolment are checked in services, not inferred from the frontend route guard. Errors use Problem Details with a machine-readable `code`, including 404, 405 and 415 responses.
+The source has **91 endpoints**, all under `/api/v1`. The authoritative per-endpoint request/response, access rule, error codes and techniques are in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md); this table only gives the per-module count and the matching schema document. A valid token is required unless the reference marks the route public. Platform `ADMIN` routes also require administrator authorization. Course ownership, team membership and enrolment are checked in services, not inferred from the frontend route guard. Errors use Problem Details with a machine-readable `code`, including 404, 405 and 415 responses.
 
 | Module | Endpoints | Route families (base path) | Data model |
 |---|---|---|---|
@@ -48,10 +48,10 @@ The source has **92 endpoints**, all under `/api/v1`. The authoritative per-endp
 | course | 24 | `/courses`, `/categories`, `/admin/categories`, `/instructor/courses` (courses, team, sections, lessons) | [course](../data-model/course-data-model.md) |
 | learning | 12 | `/learning/courses/{id}/...` (enrolment, outline, lessons, position, complete, resume, progress, learners), `/learning/my-courses`, `/learning/sync` | [learning](../data-model/learning-data-model.md) |
 | offline | 2 | `/offline/practice-packages/{id}`, `/offline/sync` | [offline](../data-model/offline-data-model.md) |
-| assessment | 17 | `/courses/{id}/assessments`, `/assessments/{id}/...` (authoring, questions, publish, attempts, publish-grades), `/attempts/{id}/...` (answers, submit, grading, grade, result) | [assessment](../data-model/assessment-data-model.md) |
+| assessment | 16 | `/courses/{id}/assessments`, `/assessments/{id}/...` (authoring, questions, publish, attempts), `/attempts/{id}/...` (answers, submit, grading, grade, result) | [assessment](../data-model/assessment-data-model.md) |
 | interaction | 17 | `/lessons/{id}/discussion`, `/comments/{id}`, announcements, deadline-reminders (create, list, update, delete), `/notifications`, `/notification-preferences` | [interaction](../data-model/interaction-data-model.md) |
 
-Notable current behavior: there is **no category DELETE endpoint** (categories switch PUBLIC/PRIVATE); `COURSE_NOT_AVAILABLE` is returned for unpublished courses; assessment authoring supports edit and delete while the assessment is DRAFT; `POST /assessments/{id}/attempts` returns 201 for a new attempt and 200 when resuming; change-password has a per-user rate limit. Known open limits are listed in [KNOWN_ISSUES.md](../qa/KNOWN_ISSUES.md) (KI-FINAL-01 to KI-FINAL-18).
+Notable current behavior: there is **no category DELETE endpoint** (categories switch PUBLIC/PRIVATE); `COURSE_NOT_AVAILABLE` is returned for unpublished courses; assessment authoring supports edit and delete while the assessment is DRAFT; `POST /assessments/{id}/attempts` returns 201 for a new attempt and 200 when resuming; change-password has a per-user rate limit. Known open limits are listed in [KNOWN_ISSUES.md](../qa/KNOWN_ISSUES.md) (KI-FINAL-01 to KI-FINAL-20).
 
 ## Browser coverage and gap
 
@@ -76,7 +76,7 @@ flowchart TB
   subgraph Host["Production Host (Docker Compose)"]
     Proxy["Reverse Proxy / TLS (External HTTPS)"]
     FE["Frontend Container (Nginx :80)<br/>Static SPA + manifest.webmanifest"]
-    BE["Backend Container (Temurin JRE 25 :8080)<br/>Spring Boot 4.1.2 Modular Monolith<br/>Flyway V1–V22 (ddl-auto: none)"]
+    BE["Backend Container (Temurin JRE 25 :8080)<br/>Spring Boot 4.1.2 Modular Monolith<br/>Flyway V1–V23 (ddl-auto: none)"]
     DB[("PostgreSQL 17 Container<br/>Internal network only")]
 
     Proxy --> FE

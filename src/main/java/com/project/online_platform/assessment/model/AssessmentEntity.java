@@ -61,9 +61,6 @@ public class AssessmentEntity {
     @Column(name = "total_points", nullable = false, precision = 6, scale = 2)
     private BigDecimal totalPoints = BigDecimal.ZERO;
 
-    @Column(name = "grades_published", nullable = false)
-    private boolean gradesPublished = false;
-
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 

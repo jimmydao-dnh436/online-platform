@@ -15,7 +15,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.project.online_platform.assessment.model.AssessmentAttemptEntity;
 import com.project.online_platform.assessment.model.AssessmentEntity;
-import com.project.online_platform.assessment.model.AssessmentMode;
 import com.project.online_platform.assessment.model.AttemptStatus;
 import com.project.online_platform.assessment.repository.AssessmentAttemptRepository;
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
@@ -27,9 +26,9 @@ import com.project.online_platform.assessment.repository.AssessmentRepository;
  * autosaved and the instructor can grade the attempt. Go equivalent: a cron goroutine that processes work in small
  * transactions.
  * <p>
- * Safe to run twice at once (two instances, or the job racing a submit or publish): every attempt is processed in its
- * own transaction that takes the assessment row lock first and the attempt row lock second, like submit and
- * publishGrades, and then re-checks that the attempt is still open and expired. The loser finds it closed and skips it.
+ * Safe to run twice at once (two instances, or the job racing a submit): every attempt is processed in its own
+ * transaction that takes the assessment row lock first and the attempt row lock second, like submit, and then
+ * re-checks that the attempt is still open and expired. The loser finds it closed and skips it.
  */
 @Service
 public class AttemptExpiryService {
@@ -118,9 +117,8 @@ public class AttemptExpiryService {
         if (assessment == null || attempt == null) {
             return false;
         }
-        // Re-check under the locks: a submit, another scan or a publication may have got here first.
-        boolean published = assessment.getMode() == AssessmentMode.GRADED && assessment.isGradesPublished();
-        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS || !deadlines.isExpired(attempt, now) || published) {
+        // Re-check under the locks: a submit or another scan may have got here first.
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS || !deadlines.isExpired(attempt, now)) {
             return false;
         }
         scorer.scoreAndStore(attempt, questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId),

@@ -40,7 +40,7 @@ client phải gọi `POST /api/v1/auth/login` để lấy cặp token.
 
 ### Lưu ý về migration
 
-Flyway chỉ nhận `V<số>__<mô tả>.sql` và không dùng file `.down.sql`. Hiện có V1 đến V22 trong `src/main/resources/db/migration`.
+Flyway chỉ nhận `V<số>__<mô tả>.sql` và không dùng file `.down.sql`. Hiện có V1 đến V23 trong `src/main/resources/db/migration`.
 Không sửa migration đã áp dụng.
 
 ## 2. Sequence diagram

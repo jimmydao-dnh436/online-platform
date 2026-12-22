@@ -59,7 +59,6 @@ class OfflineGuardServiceTest {
                 15,
                 null,
                 BigDecimal.TEN,
-                true,
                 0L,
                 Instant.parse("2026-12-03T09:00:00Z"),
                 Instant.parse("2026-12-03T09:00:00Z"),

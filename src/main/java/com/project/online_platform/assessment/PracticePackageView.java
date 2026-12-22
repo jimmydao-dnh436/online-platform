@@ -16,7 +16,6 @@ public record PracticePackageView(
         Integer timeLimitMinutes,
         Integer maxAttempts,
         BigDecimal totalPoints,
-        boolean gradesPublished,
         long version,
         Instant createdAt,
         Instant updatedAt,

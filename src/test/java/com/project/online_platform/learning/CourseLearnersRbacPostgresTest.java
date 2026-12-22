@@ -103,8 +103,8 @@ class CourseLearnersRbacPostgresTest extends PostgresIntegrationTest {
                 String.class));
         assertEquals(Boolean.TRUE, jdbc.queryForObject(
                 "SELECT success FROM flyway_schema_history WHERE version = '16'", Boolean.class));
-        // 16 grants of V8, one of V16 and the two of V21 (course owner and teaching assistant).
-        assertEquals(19, jdbc.queryForObject("SELECT count(*) FROM role_permissions", Integer.class));
+        // 16 grants of V8, one of V16 and the two of V21, minus the grades:publish grant removed by V23.
+        assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM role_permissions", Integer.class));
 
         // The application context started, so the registry accepted the tables; it exposes the grants.
         assertEquals(EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),

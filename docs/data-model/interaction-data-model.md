@@ -1,8 +1,8 @@
 # Data Model — Interaction Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22. V3 creates `comments`, `content_reports`, `notifications`, `course_announcements` and `deadline_reminders`; V7 creates `event_publication` (shared infrastructure); V14 adds `deadline_reminders.claimed_at`, `notifications.dedup_key` and two partial unique indexes; V15 adds `content_reports.version` and the open-report unique index; V21 creates `notification_preferences` and grants `discussion:moderate`. No other migration touches these tables.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. V3 creates `comments`, `content_reports`, `notifications`, `course_announcements` and `deadline_reminders`; V7 creates `event_publication` (shared infrastructure); V14 adds `deadline_reminders.claimed_at`, `notifications.dedup_key` and two partial unique indexes; V15 adds `content_reports.version` and the open-report unique index; V21 creates `notification_preferences` and grants `discussion:moderate`. No other migration touches these tables.
 
-Module: `interaction` · Tables: `comments`, `content_reports`, `course_announcements`, `notifications`, `deadline_reminders`, `notification_preferences` · Shared infrastructure: `event_publication` · Schema version V22
+Module: `interaction` · Tables: `comments`, `content_reports`, `course_announcements`, `notifications`, `deadline_reminders`, `notification_preferences` · Shared infrastructure: `event_publication` · Schema version V23
 
 Derived from the Flyway migrations in `src/main/resources/db/migration`, the JPA entities in `interaction/entity`, the repositories in `interaction/repository` and the services in `interaction/service`. Anything that could not be confirmed from those files is marked "(Unverified)". No database was run to write this document.
 
@@ -29,7 +29,7 @@ Reports are owned by interaction. The admin module never reads or writes `conten
 - `comments.removed_by` and `content_reports.resolved_by` have no foreign key.
 - Within the module: `content_reports.comment_id -> comments (ON DELETE CASCADE)` and `comments.parent_id -> comments (ON DELETE CASCADE)`.
 - Comments are soft-deleted (`status = 'REMOVED'`); the application never deletes a comment row, so the cascades only matter for manual cleanup.
-- **Comment status.** The CHECK constraint and the `CommentStatus` enum allow only `VISIBLE` and `REMOVED`. There is no `HIDDEN` value in V1–V22. (Unverified: whether any ticket or contract expects a `HIDDEN` comment status; this is a conflict between that expectation and the schema, to be reported rather than assumed.) The "edited" marker is the boolean column `comments.edited`, set to TRUE by `CommentEntity.edit`.
+- **Comment status.** The CHECK constraint and the `CommentStatus` enum allow only `VISIBLE` and `REMOVED`. There is no `HIDDEN` value in V1–V23. (Unverified: whether any ticket or contract expects a `HIDDEN` comment status; this is a conflict between that expectation and the schema, to be reported rather than assumed.) The "edited" marker is the boolean column `comments.edited`, set to TRUE by `CommentEntity.edit`.
 - Timestamps are `TIMESTAMPTZ` (UTC instants); ids are UUIDs assigned by the application, not by the database.
 - Replies have one level only: `parent_id` is NULL for a root comment and the root comment id for a reply. This is enforced in `DiscussionService.post`, not by the schema.
 
@@ -122,7 +122,7 @@ V21 inserts the permission `discussion:moderate` (scope `COURSE`) into `permissi
 ## 6. Database schema
 
 ```sql
--- Interaction module. State after Flyway V1..V22.
+-- Interaction module. State after Flyway V1..V23.
 -- V3 created the first five tables; V14, V15 added columns and indexes; V21 created notification_preferences.
 
 CREATE TABLE comments (

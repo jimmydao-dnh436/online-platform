@@ -1,8 +1,8 @@
 # Data Model — Assessment Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22. `assessments`, `assessment_questions`, `assessment_attempts` and `attempt_answers` are created in V6. V12 adds the version columns, the attempt deadline, the nullable `earned_points` and the unique question order. V13 adds `local_attempt_id`. V22 adds the autosave draft columns. No other migration touches these tables (V8 only seeds the `assessment:*` permissions). This document is derived from the migrations and the JPA code; there is no ERD for this module.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. `assessments`, `assessment_questions`, `assessment_attempts` and `attempt_answers` are created in V6. V12 adds the version columns, the attempt deadline, the nullable `earned_points` and the unique question order. V13 adds `local_attempt_id`. V22 adds the autosave draft columns. V23 only deprecates `assessments.grades_published` (column comment) and removes the `assessment:grades:publish` permission; no other migration touches these tables (V8 only seeds the `assessment:*` permissions). This document is derived from the migrations and the JPA code; there is no ERD for this module.
 
-Module: `assessment` · Tables: `assessments`, `assessment_questions`, `assessment_attempts`, `attempt_answers` · Schema at V22
+Module: `assessment` · Tables: `assessments`, `assessment_questions`, `assessment_attempts`, `attempt_answers` · Schema at V23
 
 The Assessment module stores quizzes of a course (practice or graded), their questions, the attempts of students and the answers of each attempt. Courses, lessons, accounts and enrolments belong to other modules and are reached by id or through their public interfaces (`CourseApi`, `LearningApi`).
 
@@ -48,10 +48,10 @@ All four are stored as `VARCHAR(20)` with `@Enumerated(EnumType.STRING)`. No oth
 | `description` | TEXT | yes | | |
 | `mode` | VARCHAR(20) | no | `'PRACTICE'` | CHECK above |
 | `status` | VARCHAR(20) | no | `'DRAFT'` | CHECK above |
-| `time_limit_minutes` | INTEGER | yes | | NULL = no time limit |
-| `max_attempts` | INTEGER | yes | | NULL = unlimited. `createAssessment` defaults it to 1 for GRADED when the request omits it |
+| `time_limit_minutes` | INTEGER | yes | | NULL = no time limit. `PATCH` can reset it to NULL with `clearTimeLimitMinutes` |
+| `max_attempts` | INTEGER | yes | | NULL = unlimited. `createAssessment` defaults it to 1 for GRADED when the request omits it. `PATCH` can reset it to NULL with `clearMaxAttempts`, for PRACTICE only |
 | `total_points` | NUMERIC(6,2) | no | `0` | Sum of the question points, maintained by the services |
-| `grades_published` | BOOLEAN | no | `FALSE` | Meaningful for GRADED only; set by `publishGrades` |
+| `grades_published` | BOOLEAN | no | `FALSE` | Deprecated by V23 (owner decision 21/12/2026: no publication step). Kept in the table (expand/contract) but no longer mapped by `AssessmentEntity` and never read or written by the code; the column comment says so. A later migration may drop it |
 | `created_by` | UUID | no | | FK to `users (id)` (cross-module FK, no `ON DELETE`) |
 | `created_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | `@CreationTimestamp`, not updatable |
 | `updated_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | `@UpdateTimestamp` |
@@ -85,7 +85,7 @@ Indexes: `idx_assessment_questions_assessment_id (assessment_id)`; `uq_assessmen
 | `status` | VARCHAR(20) | no | `'IN_PROGRESS'` | CHECK above |
 | `is_offline_sync` | BOOLEAN | no | `FALSE` | TRUE for an offline practice record |
 | `score` | NUMERIC(6,2) | yes | | NULL for offline records and open attempts |
-| `started_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | `@CreationTimestamp`; for offline records this is the server insert time, not the client `startedAt` (Unverified: the client value is only validated, not stored) |
+| `started_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | `@CreationTimestamp`; for offline records this is the server insert time, not the client `startedAt` (the client value is only validated, not stored) |
 | `submitted_at` | TIMESTAMPTZ | yes | | Submit time; for an auto-submit it is `deadline_at`; for an offline record the client `completedAt` |
 | `deadline_at` | TIMESTAMPTZ | yes | | V12; `started_at + time_limit_minutes`, NULL when no limit |
 | `version` | BIGINT | no | `0` | V12; JPA `@Version` |
@@ -93,7 +93,7 @@ Indexes: `idx_assessment_questions_assessment_id (assessment_id)`; `uq_assessmen
 | `draft_answers` | JSONB | yes | | V22; `{"<questionId>": "<answer text>"}`, NULL when nothing saved |
 | `draft_revision` | INTEGER | no | `0` | V22; optimistic counter the client echoes back |
 | `draft_saved_at` | TIMESTAMPTZ | yes | | V22 |
-| `auto_submitted` | BOOLEAN | no | `FALSE` | V22; TRUE when the expiry job closed the attempt |
+| `auto_submitted` | BOOLEAN | no | `FALSE` | V22; TRUE when the system, not the student, closed the attempt: the expiry job |
 
 Indexes:
 
@@ -123,7 +123,7 @@ Because `question_id` has no cascade, a question cannot be deleted once an attem
 ## 4. Database schema
 
 ```sql
--- Assessment module. Current state after Flyway V1..V22.
+-- Assessment module. Current state after Flyway V1..V23 (grades_published is deprecated by V23: unused, kept).
 CREATE TABLE assessments (
     id                 UUID          PRIMARY KEY,
     course_id          UUID          NOT NULL,                               -- other module, no FK
@@ -135,7 +135,7 @@ CREATE TABLE assessments (
     time_limit_minutes INTEGER,
     max_attempts       INTEGER,
     total_points       NUMERIC(6, 2) NOT NULL DEFAULT 0,
-    grades_published   BOOLEAN       NOT NULL DEFAULT FALSE,
+    grades_published   BOOLEAN       NOT NULL DEFAULT FALSE,  -- deprecated by V23, unused
     created_by         UUID          NOT NULL REFERENCES users (id),
     created_at         TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -206,7 +206,7 @@ CREATE INDEX idx_attempt_answers_attempt_id ON attempt_answers (attempt_id);
 | `DRAFT` | `PUBLISHED` | `AssessmentAuthoringService.publishAssessment` | Permission `assessment:publish`; at least one question (`EMPTY_ASSESSMENT` otherwise). Publishing an already published assessment is a no-op that returns it |
 | `PUBLISHED` | none | | No code path returns to `DRAFT` or deletes an assessment |
 
-`grades_published` is a separate one-way flag: `FALSE` to `TRUE` by `AssessmentExecutionService.publishGrades` (permission `assessment:grades:publish`), refused with `UNGRADED_ATTEMPTS_REMAIN` while any attempt of the assessment is `SUBMITTED`. Nothing sets it back to `FALSE`. The code checks `grades_published` together with `mode = 'GRADED'`; for a PRACTICE assessment the flag is not consulted (Unverified whether `publishGrades` rejects a PRACTICE assessment; the code read does not).
+There is no publication of grades. The former `grades_published` flag, `publishGrades` endpoint and permission `assessment:grades:publish` were removed by owner decision 21/12/2026 (migration V23, which also deletes the permission and its grants). A student sees the score of an attempt as soon as it is not `IN_PROGRESS`; see the result rules in `API_REFERENCE.md`. The column itself stays in the table, unused (expand/contract), so a later migration can drop it. Only the column is backward compatible: the previous release still declares the permission in its `Permission` enum, and `RolePermissionRegistry` refuses to start when the enum and the tables differ, so rolling back to it needs the two deleted rows re-inserted by hand.
 
 Questions and settings (`updateAssessment`, add, update, delete question) change only while status is `DRAFT`; otherwise `409 ASSESSMENT_LOCKED`. `updateAssessment` does not touch `mode`.
 
@@ -214,14 +214,14 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 
 | From | To | Moved by | Condition |
 |---|---|---|---|
-| (new) | `IN_PROGRESS` | `AssessmentExecutionService.startAttempt` | Assessment PUBLISHED, student may take, grades not published, `maxAttempts` not reached |
-| `IN_PROGRESS` | `GRADED` | `AttemptScorer.scoreAndStore`, called by `submitAttempt` and by `AttemptExpiryService` | No ESSAY question: all points computed |
+| (new) | `IN_PROGRESS` | `AssessmentExecutionService.startAttempt` | Assessment PUBLISHED, student may take, `maxAttempts` not reached |
+| `IN_PROGRESS` | `GRADED` | `AttemptScorer.scoreAndStore`, called by `submitAttempt` and `AttemptExpiryService` | No ESSAY question: all points computed |
 | `IN_PROGRESS` | `SUBMITTED` | `AttemptScorer.scoreAndStore`, same callers | At least one ESSAY question: essays left with `earned_points = NULL` |
 | `SUBMITTED` | `GRADED` | `AssessmentExecutionService.gradeEssayQuestions` | Every answer row has non-NULL `earned_points` |
-| `GRADED` or `SUBMITTED` | `SUBMITTED` or `GRADED` | `gradeEssayQuestions` again | Regrading recomputes `score` and the status from the answer rows. No check stops a regrade after grades are published (Unverified as a product rule) |
+| `GRADED` or `SUBMITTED` | `SUBMITTED` or `GRADED` | `gradeEssayQuestions` again | Regrading recomputes `score` and the status from the answer rows. Allowed after the student has seen the score (owner decision 21/12/2026; not audited, KI-FINAL-19); refused with `409 ATTEMPT_NOT_GRADABLE` for an offline practice record |
 | (new) | `GRADED` | `AssessmentApiAdapter.recordOfflinePractice` | Offline practice record: `is_offline_sync = TRUE`, `score` NULL, never IN_PROGRESS |
 
-`auto_submitted` is set to TRUE only by `AttemptExpiryService.closeIfExpired` in the same transaction as the status change. A student's submit of an attempt that is no longer IN_PROGRESS returns the stored result and writes nothing.
+`auto_submitted` is set to TRUE only by `AttemptExpiryService.closeIfExpired`, in the same transaction as the status change. A student's submit of an attempt that is no longer IN_PROGRESS returns the stored result and writes nothing.
 
 ## 6. Invariants
 
@@ -235,7 +235,8 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 | `maxAttempts` counting | `countByAssessmentIdAndStudentIdAndOfflineSyncFalse`: every online attempt counts whatever its status (IN_PROGRESS, SUBMITTED, GRADED, including auto-submitted ones). Offline practice records (`is_offline_sync = TRUE`) are excluded. `max_attempts` NULL means no limit. Refusal: `403 MAX_ATTEMPTS_EXCEEDED` |
 | Offline records exist only for PRACTICE assessments that are PUBLISHED, for enrolled students | `recordOfflinePractice` (rejects GRADED, not enrolled, not published, bad timestamps or score); the score sent by the client is validated but stored as NULL |
 | An offline item is recorded once | Unique index on `(student_id, local_attempt_id)` and a pre-lookup returning `duplicate`. A null `localAttemptId` is rejected (`LOCAL_ATTEMPT_ID_REQUIRED`) |
-| After `grades_published` on a GRADED assessment no attempt can start, be submitted or be auto-submitted | `startAttempt` (`GRADES_ALREADY_PUBLISHED`), `submitAttempt` (same code), `closeIfExpired` (skips) and `findExpiredOpenIds` (excludes them) |
+| A GRADED assessment always has a finite attempt limit | `createAssessment` defaults `maxAttempts` to 1; `updateAssessment` refuses `clearMaxAttempts` for GRADED (`400 UNLIMITED_ATTEMPTS_NOT_ALLOWED`). `clearTimeLimitMinutes` is allowed for both modes (a GRADED assessment may have no time limit at creation too) |
+| An attempt past its deadline is closed whatever the assessment | `findExpiredOpenIds` has no assessment filter and `closeIfExpired` has no exemption (the old exemption of published grades is gone). An open attempt left by a pre-V23 publication is now closed by the job like any other |
 | A draft is stored only while the attempt is open, not expired and at the expected revision | The single conditional UPDATE `saveDraft`; `draft_revision` increases by 1 per success |
 | Answers (`attempt_answers`) are written only at submit or auto-submit | `AttemptScorer`; autosave touches only the draft columns on the attempt row |
 | Draft keys name real questions of the assessment | `AttemptDraftService.validated` (service check; the JSONB content has no DB constraint) |
@@ -247,7 +248,6 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 |---|---|---|
 | `assessments` | `AssessmentAuthoringService` | insert (`createAssessment`); update `total_points` (`addQuestion`); update `status` (`publishAssessment`) |
 | `assessments` | `AssessmentDraftEditingService` | update title, description, time limit, max attempts; update `total_points` (`updateQuestion`, `deleteQuestion`) |
-| `assessments` | `AssessmentExecutionService.publishGrades` | update `grades_published` |
 | `assessment_questions` | `AssessmentAuthoringService.addQuestion` | insert |
 | `assessment_questions` | `AssessmentDraftEditingService` | update, delete (DRAFT only) |
 | `assessment_attempts` | `AssessmentExecutionService.startAttempt` | insert IN_PROGRESS with `deadline_at` |
@@ -258,7 +258,7 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 | `attempt_answers` | `AttemptScorer` | insert one row per question |
 | `attempt_answers` | `AssessmentExecutionService.gradeEssayQuestions` | update `earned_points`, `instructor_feedback` |
 
-Authoring and grading permissions (`assessment:create`, `update`, `publish`, `grades:publish`, `grade`, `take`) are seeded in V8 with scope COURSE and checked in the services, not in the database.
+Authoring and grading permissions (`assessment:create`, `update`, `publish`, `grade`, `take`) are seeded in V8 with scope COURSE and checked in the services, not in the database. V23 removed the former `assessment:grades:publish`.
 
 ## 8. Locking and versioning
 
@@ -266,14 +266,14 @@ Authoring and grading permissions (`assessment:create`, `update`, `publish`, `gr
 |---|---|---|
 | `@Version` `assessments.version` (V12) | `AssessmentEntity` | Optimistic check on every Hibernate UPDATE of an assessment |
 | `@Version` `assessment_attempts.version` (V12) | `AssessmentAttemptEntity` | Same for attempts. The native `saveDraft` UPDATE does not increment it |
-| `AssessmentRepository.findByIdForUpdate` | `PESSIMISTIC_WRITE` (`SELECT ... FOR UPDATE`; Hibernate on PostgreSQL may emit `FOR NO KEY UPDATE`, Unverified), waits | Taken by `addQuestion`, `publishAssessment`, update/delete question, `updateAssessment`, `startAttempt`, `submitAttempt`, `publishGrades` and `closeIfExpired` |
+| `AssessmentRepository.findByIdForUpdate` | `PESSIMISTIC_WRITE` (`SELECT ... FOR UPDATE`; Hibernate on PostgreSQL may emit `FOR NO KEY UPDATE`, Unverified), waits | Taken by `addQuestion`, `publishAssessment`, update/delete question, `updateAssessment`, `startAttempt`, `submitAttempt` and `closeIfExpired` |
 | `AssessmentAttemptRepository.findByIdForUpdate` | `PESSIMISTIC_WRITE`, waits | Taken by `submitAttempt` and `closeIfExpired`, always after the assessment lock |
 | `AssessmentAttemptRepository.findByIdForGrading` | `PESSIMISTIC_WRITE` with `jakarta.persistence.lock.timeout = 0` (NOWAIT) | `gradeEssayQuestions`; a held lock becomes `409 CONCURRENT_UPDATE`. Per its Javadoc the lock is `FOR NO KEY UPDATE NOWAIT` |
 | `saveDraft` conditional UPDATE | `WHERE id = ? AND status = 'IN_PROGRESS' AND draft_revision = ? AND (deadline_at IS NULL OR deadline_at >= cutoff)` | Atomic autosave with optimistic `draft_revision`; 0 rows updated is explained by `refusal`: `ATTEMPT_NOT_IN_PROGRESS`, `ATTEMPT_EXPIRED`, or `DRAFT_REVISION_CONFLICT` |
 
-**Lock order.** The assessment row is always locked before the attempt row (`submitAttempt`, `closeIfExpired`; `startAttempt` and `publishGrades` lock only the assessment). A submit or the expiry job therefore reads the draft only after any in-flight autosave has finished, and submit, publish and expiry cannot deadlock. Grading is the exception by design: it locks only the attempt (NOWAIT), then reads and updates its answers, so the order within grading is attempt then answers. Grading does not take the assessment lock, so `publishGrades` and a concurrent regrade are not serialised against each other (Unverified whether this matters; `publishGrades` only checks that no attempt is `SUBMITTED`).
+**Lock order.** The assessment row is always locked before the attempt row (`submitAttempt`, `closeIfExpired`; `startAttempt` locks only the assessment). A submit or the expiry job therefore reads the draft only after any in-flight autosave has finished, and submit and expiry cannot deadlock. Grading does not lock the assessment row: it reads the assessment without a lock, checks the permission, then takes the attempt row NOWAIT, so two graders of one attempt never wait (the second gets `409 CONCURRENT_UPDATE`) and graders of different attempts do not interact. Only ids are read before the attempt lock, so the attempt is read fresh under it.
 
-The expiry job runs each attempt in its own transaction (`TransactionTemplate`), selects candidates with `findExpiredOpenIds` (native query, `LIMIT` batch of 100, oldest deadline first) and re-checks status, expiry and `grades_published` after taking both locks. It is controlled by `app.assessment.expiry-enabled` (default true), `expiry-scan-ms` and `expiry-initial-delay-ms`.
+The expiry job runs each attempt in its own transaction (`TransactionTemplate`), selects candidates with `findExpiredOpenIds` (native query, `LIMIT` batch of 100, oldest deadline first) and re-checks status and expiry after taking both locks. It is controlled by `app.assessment.expiry-enabled` (default true), `expiry-scan-ms` and `expiry-initial-delay-ms`.
 
 ## 9. Cross-module rules
 
@@ -288,5 +288,4 @@ The expiry job runs each attempt in its own transaction (`TransactionTemplate`),
 - DTO-level validation limits (positive `timeLimitMinutes`, `maxAttempts`, `points`, `questionOrder`) were not read; the database has no CHECK for them.
 - Whether the stored `started_at` of an offline record should be the client value: the code stores the server insert time.
 - The exact lock clause Hibernate emits for `PESSIMISTIC_WRITE` on PostgreSQL (`FOR UPDATE` or `FOR NO KEY UPDATE`).
-- Whether regrading after `grades_published`, or `publishGrades` on a PRACTICE assessment, is intended.
 - Behaviour on a clean install versus an upgrade of V12 (the `UPDATE` of essay answers) was read only; no database was run for this document.

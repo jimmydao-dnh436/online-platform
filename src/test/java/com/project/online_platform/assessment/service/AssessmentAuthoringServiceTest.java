@@ -68,51 +68,6 @@ class AssessmentAuthoringServiceTest {
     }
 
     @Test
-    void authorCanReopenDraftWithAnswersAfterRefresh() {
-        UUID courseId = UUID.randomUUID();
-        UUID authorId = UUID.randomUUID();
-        UUID assessmentId = UUID.randomUUID();
-        AssessmentEntity assessment = new AssessmentEntity();
-        assessment.setId(assessmentId);
-        assessment.setCourseId(courseId);
-        assessment.setStatus(AssessmentStatus.DRAFT);
-        AssessmentQuestionEntity question = new AssessmentQuestionEntity();
-        question.setQuestionOrder(1);
-        question.setQuestionType(QuestionType.MULTIPLE_CHOICE);
-        question.setContent("Which protocol serves web pages?");
-        question.setOptionsJson("[\"HTTP\",\"SMTP\"]");
-        question.setCorrectAnswer("HTTP");
-        question.setPoints(BigDecimal.ONE);
-        when(assessments.findById(assessmentId)).thenReturn(Optional.of(assessment));
-        when(courseApi.courseRolesOf(courseId, authorId)).thenReturn(CourseRoles.courseAdmin());
-        when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(question));
-
-        AssessmentResponse response = service.getForAuthoring(assessmentId, authorId);
-
-        assertThat(response.questions()).hasSize(1);
-        assertThat(response.questions().getFirst().correctAnswer()).isEqualTo("HTTP");
-    }
-
-    @Test
-    void learnerCannotReadAuthoringAnswers() {
-        UUID courseId = UUID.randomUUID();
-        UUID learnerId = UUID.randomUUID();
-        UUID assessmentId = UUID.randomUUID();
-        AssessmentEntity assessment = new AssessmentEntity();
-        assessment.setId(assessmentId);
-        assessment.setCourseId(courseId);
-        when(assessments.findById(assessmentId)).thenReturn(Optional.of(assessment));
-        when(courseApi.courseRolesOf(courseId, learnerId)).thenReturn(CourseRoles.NONE);
-
-        assertThatThrownBy(() -> service.getForAuthoring(assessmentId, learnerId))
-                .isInstanceOfSatisfying(ApiException.class, error -> {
-                    assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
-                    assertThat(error.getCode()).isEqualTo("ASSESSMENT_FORBIDDEN");
-                });
-        verify(questions, never()).findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
-    }
-
-    @Test
     void createGradedAssessmentDefaultsMaxAttemptsToOne() {
         UUID courseId = UUID.randomUUID();
         UUID creatorId = UUID.randomUUID();

@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.project.online_platform.assessment.dto.AssessmentResponse;
 import com.project.online_platform.assessment.dto.AttemptDetailResponse;
 import com.project.online_platform.assessment.dto.AttemptResponse;
 import com.project.online_platform.assessment.dto.AttemptResultResponse;
@@ -37,7 +36,7 @@ import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1")
-@Tag(name = "Assessment Execution & Grading", description = "Take assessments, resume attempts, grade essays and publish grades")
+@Tag(name = "Assessment Execution & Grading", description = "Take assessments, resume attempts, grade essays")
 @SecurityRequirement(name = "bearerAuth")
 public class AssessmentExecutionController {
 
@@ -108,15 +107,8 @@ public class AssessmentExecutionController {
         return executionService.gradeEssayQuestions(attemptId, UUID.fromString(jwt.getSubject()), request);
     }
 
-    @PostMapping("/assessments/{assessmentId}/publish-grades")
-    @Operation(summary = "Publish grades and correct answers for a GRADED assessment (UC-ASM-06)")
-    public AssessmentResponse publishGrades(@PathVariable UUID assessmentId,
-                                            @AuthenticationPrincipal Jwt jwt) {
-        return executionService.publishGrades(assessmentId, UUID.fromString(jwt.getSubject()));
-    }
-
     @GetMapping("/attempts/{attemptId}/result")
-    @Operation(summary = "View attempt result (hides score & answers until grades are published)")
+    @Operation(summary = "View attempt result (score at once after submit; key only for PRACTICE)")
     public AttemptResultResponse getResult(@PathVariable UUID attemptId,
                                            @AuthenticationPrincipal Jwt jwt) {
         return executionService.getAttemptResult(attemptId, UUID.fromString(jwt.getSubject()));

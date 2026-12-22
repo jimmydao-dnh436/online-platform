@@ -1,8 +1,8 @@
 # Data Model — Course Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22. V3 creates `categories`, `courses`, `sections`, `lessons` and `course_team_members`; V9 adds `courses.version` and `courses.hidden_by_admin`; V17 backfills `hidden_by_admin` and V18 clears unsafe `thumbnail_url` values (both change data only, not the schema). No migration after V3 changes `categories`, `sections`, `lessons` or `course_team_members`. This document was written from the migrations, the entities in `course/entity` and the services that write them; there is no ERD image for this module.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. V3 creates `categories`, `courses`, `sections`, `lessons` and `course_team_members`; V9 adds `courses.version` and `courses.hidden_by_admin`; V17 backfills `hidden_by_admin` and V18 clears unsafe `thumbnail_url` values (both change data only, not the schema). No migration after V3 changes `categories`, `sections`, `lessons` or `course_team_members`. This document was written from the migrations, the entities in `course/entity` and the services that write them; there is no ERD image for this module.
 
-Module: `course` · Tables: `categories`, `courses`, `sections`, `lessons`, `course_team_members` · Schema updated to V22
+Module: `course` · Tables: `categories`, `courses`, `sections`, `lessons`, `course_team_members` · Schema updated to V23
 
 The Course module stores the catalogue (categories), the courses, their outline (sections called *chapters* in the API, and lessons with their material) and the non-owner members of a course team. Accounts, enrolments, progress, assessments and comments are stored by other modules; they reference course rows by id (several with real foreign keys, see section 2) and are not described here.
 
@@ -83,7 +83,7 @@ One row per non-owner member of a course team. `can_grade` (`NOT NULL DEFAULT FA
 ## 4. Database schema
 
 ```sql
--- Course module. Current state after Flyway V1..V22.
+-- Course module. Current state after Flyway V1..V23.
 -- V3 created every table; V9 added courses.version and courses.hidden_by_admin.
 
 CREATE TABLE categories (

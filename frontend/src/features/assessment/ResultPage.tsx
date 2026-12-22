@@ -16,7 +16,13 @@ const ResultPage = () => {
       <header className="surface-card p-6 sm:p-8">
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment result</p>
         <h1 className="mt-2 text-3xl font-bold text-slate-950">{data.status === "SUBMITTED" ? "Waiting for your instructor" : "Attempt complete"}</h1>
-        <p className="mt-3 text-slate-600">{data.totalScore === null ? "Your score will appear after grades are released." : `${data.totalScore} / ${data.maxPoints} points`}</p>
+        {/* The score is shown as soon as the attempt is submitted. SUBMITTED means some essay answers are not graded
+            yet, so the number is partial; GRADED means it is final. The status alone tells the two apart. */}
+        <p className="mt-3 text-slate-600">{data.totalScore === null
+          ? "No score yet."
+          : data.status === "SUBMITTED"
+            ? `${data.totalScore} / ${data.maxPoints} points so far. Essay questions are still being graded.`
+            : `${data.totalScore} / ${data.maxPoints} points`}</p>
       </header>
       <div className="space-y-4">
         {data.details.map((q, index) => (

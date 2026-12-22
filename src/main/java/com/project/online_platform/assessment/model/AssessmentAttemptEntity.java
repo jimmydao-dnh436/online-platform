@@ -71,7 +71,7 @@ public class AssessmentAttemptEntity {
     @Column(name = "draft_saved_at", insertable = false, updatable = false)
     private Instant draftSavedAt;
 
-    /** True when the expiry job submitted this attempt after its deadline. */
+    /** True when the expiry job, not the student, submitted this attempt after its deadline. */
     @Column(name = "auto_submitted", nullable = false)
     private boolean autoSubmitted = false;
 

@@ -13,6 +13,7 @@ import com.project.online_platform.assessment.dto.AssessmentResponse;
 import com.project.online_platform.assessment.dto.UpdateAssessmentRequest;
 import com.project.online_platform.assessment.dto.UpdateQuestionRequest;
 import com.project.online_platform.assessment.model.AssessmentEntity;
+import com.project.online_platform.assessment.model.AssessmentMode;
 import com.project.online_platform.assessment.model.AssessmentQuestionEntity;
 import com.project.online_platform.assessment.model.AssessmentStatus;
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
@@ -51,16 +52,36 @@ public class AssessmentDraftEditingService {
     @Transactional
     public AssessmentResponse updateAssessment(UUID assessmentId, UUID callerId, UpdateAssessmentRequest req) {
         AssessmentEntity assessment = lockDraft(assessmentId, callerId);
+        boolean clearTimeLimit = Boolean.TRUE.equals(req.clearTimeLimitMinutes());
+        boolean clearMaxAttempts = Boolean.TRUE.equals(req.clearMaxAttempts());
+        // Validated before anything is changed, so a refused request leaves the draft untouched.
+        if (clearTimeLimit && req.timeLimitMinutes() != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONFLICTING_FIELDS",
+                    "timeLimitMinutes cannot be combined with clearTimeLimitMinutes");
+        }
+        if (clearMaxAttempts && req.maxAttempts() != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CONFLICTING_FIELDS",
+                    "maxAttempts cannot be combined with clearMaxAttempts");
+        }
+        // A GRADED assessment always has a finite attempt limit (creation defaults it to 1); only PRACTICE may be unlimited.
+        if (clearMaxAttempts && assessment.getMode() == AssessmentMode.GRADED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNLIMITED_ATTEMPTS_NOT_ALLOWED",
+                    "A GRADED assessment needs a finite number of attempts");
+        }
         if (req.title() != null) {
             assessment.setTitle(req.title());
         }
         if (req.description() != null) {
             assessment.setDescription(req.description().isBlank() ? null : req.description());
         }
-        if (req.timeLimitMinutes() != null) {
+        if (clearTimeLimit) {
+            assessment.setTimeLimitMinutes(null);
+        } else if (req.timeLimitMinutes() != null) {
             assessment.setTimeLimitMinutes(req.timeLimitMinutes());
         }
-        if (req.maxAttempts() != null) {
+        if (clearMaxAttempts) {
+            assessment.setMaxAttempts(null);
+        } else if (req.maxAttempts() != null) {
             assessment.setMaxAttempts(req.maxAttempts());
         }
         assessments.save(assessment);

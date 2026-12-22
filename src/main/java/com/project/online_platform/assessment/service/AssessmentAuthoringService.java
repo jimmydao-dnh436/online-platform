@@ -98,16 +98,6 @@ public class AssessmentAuthoringService {
         return PageResponse.from(resultPage.map(AssessmentSummaryResponse::from));
     }
 
-    @Transactional(readOnly = true)
-    public AssessmentResponse getForAuthoring(UUID assessmentId, UUID callerId) {
-        AssessmentEntity assessment = assessments.findById(assessmentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_UPDATE);
-        return AssessmentResponse.from(assessment,
-                questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId).stream()
-                        .map(AssessmentResponse.QuestionDto::withAnswer).toList());
-    }
-
     @Transactional
     public AssessmentResponse createAssessment(UUID courseId, UUID creatorId, CreateAssessmentRequest req) {
         courseApi.findCourse(courseId)

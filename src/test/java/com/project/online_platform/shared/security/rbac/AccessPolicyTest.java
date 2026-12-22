@@ -40,7 +40,7 @@ class AccessPolicyTest {
 
     @Test
     void theMatrixCoversEveryRoleAndPermissionOnce() {
-        // Guards the parameterised test above: 5 roles x 16 permissions.
+        // Guards the parameterised test above: every role against every permission.
         assertEquals(RoleCode.values().length * Permission.values().length, everyRoleAndPermission().count());
         assertEquals(EnumSet.allOf(RoleCode.class), RbacTestPolicies.EXPECTED_SEED.keySet());
     }
@@ -83,7 +83,7 @@ class AccessPolicyTest {
         for (Permission permission : EnumSet.of(Permission.COURSE_UPDATE, Permission.COURSE_CONTENT_UPDATE,
                 Permission.COURSE_VISIBILITY, Permission.COURSE_TEAM_MANAGE, Permission.COURSE_LEARNERS_READ,
                 Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_UPDATE, Permission.ASSESSMENT_PUBLISH,
-                Permission.ASSESSMENT_GRADES_PUBLISH, Permission.ASSESSMENT_GRADE)) {
+                Permission.ASSESSMENT_GRADE)) {
             assertTrue(policy.allows(creator, permission), permission.code());
         }
         // Taking a test and studying belong to the STUDENT role, not to the creator.

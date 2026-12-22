@@ -44,7 +44,7 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
 
     /**
      * The attempt locked {@code FOR NO KEY UPDATE}, waiting if needed. Callers take it AFTER the assessment row lock
-     * (the order used by start, submit and publish) so that a submit or the expiry job reads the draft only once no
+     * (the order used by start, submit and the expiry job) so that a submit or the expiry job reads the draft only once no
      * autosave can change it any more.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -69,14 +69,12 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
     Optional<String> findDraftAnswersById(@Param("id") UUID id);
 
     /**
-     * Ids of open attempts whose deadline plus grace has passed, oldest first. GRADED assessments whose grades are
-     * already published are left out: published grades are final, so the job must not add a score to them (and
-     * listing them would let unprocessable rows fill every batch).
+     * Ids of open attempts whose deadline plus grace has passed, oldest first, of every assessment. Served by
+     * {@code idx_assessment_attempts_open_deadline}.
      */
-    @Query(value = "SELECT a.id FROM assessment_attempts a JOIN assessments s ON s.id = a.assessment_id "
+    @Query(value = "SELECT a.id FROM assessment_attempts a "
             + "WHERE a.status = 'IN_PROGRESS' AND a.deadline_at IS NOT NULL AND a.deadline_at < :cutoff "
-            + "AND NOT (s.mode = 'GRADED' AND s.grades_published) ORDER BY a.deadline_at LIMIT :batch",
-            nativeQuery = true)
+            + "ORDER BY a.deadline_at LIMIT :batch", nativeQuery = true)
     List<UUID> findExpiredOpenIds(@Param("cutoff") Instant cutoff, @Param("batch") int batch);
 
     long countByAssessmentIdAndStudentId(UUID assessmentId, UUID studentId);
@@ -86,7 +84,6 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
     List<AssessmentAttemptEntity> findByAssessmentIdAndStudentIdOrderByStartedAtDesc(UUID assessmentId, UUID studentId);
     Optional<AssessmentAttemptEntity> findFirstByAssessmentIdAndStudentIdAndStatusOrderByStartedAtDesc(
             UUID assessmentId, UUID studentId, AttemptStatus status);
-    boolean existsByAssessmentIdAndStatus(UUID assessmentId, AttemptStatus status);
     Optional<AssessmentAttemptEntity> findByStudentIdAndLocalAttemptId(UUID studentId, UUID localAttemptId);
 
     Page<AssessmentAttemptEntity> findByAssessmentId(UUID assessmentId, Pageable pageable);

@@ -1,14 +1,14 @@
 # Data Model — Learning Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22 (V4 creates the tables, V11 re-keys `sync_operations` and adds `payload_digest`, V20 adds an index on `processed_at`). The ERD image is an earlier snapshot: it predates V11 and the foreign keys of V4 described below.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23 (V4 creates the tables, V11 re-keys `sync_operations` and adds `payload_digest`, V20 adds an index on `processed_at`). The ERD image is an earlier snapshot: it predates V11 and the foreign keys of V4 described below.
 
-Module: `learning` · Tables: `enrolments`, `lesson_progress`, `sync_operations` · Version 2026-10-31 (schema updated to V22)
+Module: `learning` · Tables: `enrolments`, `lesson_progress`, `sync_operations` · Version 2026-10-31 (schema updated to V23)
 
-Used by [learning-use-cases.md](../use-cases/learning-use-cases.md) and [API_REFERENCE.md](../api/API_REFERENCE.md). Tested on PostgreSQL 16.
+Used by [learning-use-cases.md](../use-cases/learning-use-cases.md) and [API_REFERENCE.md](../api/API_REFERENCE.md). The project runs on PostgreSQL 17 (`docker-compose.yml`, CI).
 
 ## 1. ERD (Chen notation)
 
-[DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v22)
+[DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v23)
 
 The ERD is shared by the Learning module and the Administration module (AUDIT_ENTRY, PERFORMS; see the Administration data model). Its legend and constraints are printed under the diagram and repeated below.
 
@@ -51,7 +51,7 @@ Notes:
 - Users, courses and lessons belong to other modules. The JPA entities hold them as plain UUID columns (no associations), but migration V4 declares real cross-module FOREIGN KEYs with `ON DELETE CASCADE`: `enrolments.user_id` -> `users (id)`, `enrolments.course_id` -> `courses (id)`, `lesson_progress.lesson_id` -> `lessons (id)` and `sync_operations.user_id` -> `users (id)`. This differs from the project rule (CON-10) and from the earlier version of this document. `enrolments.last_lesson_id` has no foreign key.
 - Every id is a UUID, like in the other modules: `course_id`, `lesson_id` and `last_lesson_id` hold the UUIDs issued by the Course module.
 - SECTION in the ERD is called *chapter* in the use cases and the API.
-- TEAM_MEMBER (USER – COURSE, with `Role` = owner, instructor or teaching assistant) is the course team. The owner of a course is its TEAM_MEMBER with Role = owner. This module only asks the Course module whether a user is in the team (`isCourseTeamMember`). The Course module currently implements only the owner (course-api.md: "Bearer + owner") and plans to add teaching assistants with their own endpoints for managing materials; the other roles are drawn so that the ERD stays correct when the Course module adds them.
+- TEAM_MEMBER (USER – COURSE, with `Role` = owner, instructor or teaching assistant) is the course team. The owner of a course is its TEAM_MEMBER with Role = owner. This module only asks the Course module whether a user is in the team (`isCourseTeamMember`). In the schema the owner is `courses.instructor_id` (course role `COURSE_ADMIN`); teaching assistants are rows of `course_team_members` (course role `INSTRUCTOR`, flag `can_grade`), managed through `/api/v1/instructor/courses/{courseId}/team`. Managing materials stays with the owner.
 - The ERD shows only the attributes of USER, COURSE, SECTION and LESSON that this module uses (for example `DisplayName`, `Title`, `ThumbnailUrl`); the other attributes belong to the Account and Course modules.
 - Constraint "each (USER, COURSE) pair has at most one ENROLMENT" becomes `UNIQUE (user_id, course_id)`. Constraint "a LESSON linked through STUDIES or LAST_STUDIED belongs to the COURSE of the ENROLMENT" cannot be a FOREIGN KEY because lessons are stored by the Course module; the service checks it on every request (404 `LESSON_NOT_FOUND`).
 - `last_lesson_id` and `last_accessed_at` could be derived from `lesson_progress`; they are stored so that My Courses can be sorted without reading every `lesson_progress` row.
@@ -76,7 +76,7 @@ One row per offline operation processed, keyed by (`user_id`, `operationId`) whe
 ```sql
 -- Learning module (UC-LRN-01..06, UC-OFF-04, UC-OFF-06).
 -- Mapped from the agreed ERD (Elmasri & Navathe, 9.1). Each column says which ERD element it comes from.
--- Current state after Flyway V1..V22 (V4 created the tables, V11 and V20 changed sync_operations).
+-- Current state after Flyway V1..V23 (V4 created the tables, V11 and V20 changed sync_operations).
 -- V4 declares cross-module FOREIGN KEYs to users, courses and lessons (ON DELETE CASCADE); see section 2.
 -- Every id is a UUID; course_id, lesson_id and last_lesson_id hold the ids issued by the Course module.
 

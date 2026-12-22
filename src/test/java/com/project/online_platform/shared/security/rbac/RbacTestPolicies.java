@@ -57,7 +57,7 @@ public final class RbacTestPolicies {
                 Permission.COURSE_UPDATE, Permission.COURSE_CONTENT_UPDATE, Permission.COURSE_VISIBILITY,
                 Permission.COURSE_TEAM_MANAGE, Permission.COURSE_LEARNERS_READ,
                 Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_UPDATE, Permission.ASSESSMENT_PUBLISH,
-                Permission.ASSESSMENT_GRADES_PUBLISH, Permission.ASSESSMENT_GRADE, Permission.DISCUSSION_MODERATE));
+                Permission.ASSESSMENT_GRADE, Permission.DISCUSSION_MODERATE));
         seed.put(RoleCode.INSTRUCTOR, EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE));
         seed.put(RoleCode.STUDENT, EnumSet.of(Permission.LEARNING_STUDY, Permission.ASSESSMENT_TAKE));
         return seed;

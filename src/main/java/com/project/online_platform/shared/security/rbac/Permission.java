@@ -40,7 +40,6 @@ public enum Permission {
     ASSESSMENT_CREATE("assessment:create", RbacScope.COURSE),
     ASSESSMENT_UPDATE("assessment:update", RbacScope.COURSE),
     ASSESSMENT_PUBLISH("assessment:publish", RbacScope.COURSE),
-    ASSESSMENT_GRADES_PUBLISH("assessment:grades:publish", RbacScope.COURSE),
     /**
      * Grade submissions. In addition to roles holding this permission in {@code role_permissions},
      * {@link AccessPolicy} grants it per assistant when {@link CourseRoles#canGrade()} is {@code true}.

@@ -1,10 +1,10 @@
 # Data Model — RBAC (Roles and Permissions)
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22. V8 creates `roles`, `permissions` and `role_permissions` and seeds them; V16 adds one grant; V21 adds one permission and two grants. No migration alters the table structure after V8. There is no ERD image; section 1 is a text sketch.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. V8 creates `roles`, `permissions` and `role_permissions` and seeds them; V16 adds one grant; V21 adds one permission and two grants; V23 deletes the permission `assessment:grades:publish` and its grant. No migration alters the table structure after V8. There is no ERD image; section 1 is a text sketch.
 
-Module: `shared` (package `shared.security.rbac`) · Tables: `roles`, `permissions`, `role_permissions` · Version 2026-12-12 (schema updated to V22)
+Module: `shared` (package `shared.security.rbac`) · Tables: `roles`, `permissions`, `role_permissions` · Version 2026-12-12 (schema updated to V23)
 
-The tables answer one question: which role holds which permission. They are read once at startup by `RbacTablesReader`, validated against the Java enums `RoleCode` and `Permission` by `RolePermissionRegistry`, and never written by the application at run time. Changing the matrix is a new Flyway migration (INSERT or DELETE on `role_permissions`), not an endpoint change. Tested on PostgreSQL 16 (Unverified for this document: written from the migrations and the code, no database was run).
+The tables answer one question: which role holds which permission. They are read once at startup by `RbacTablesReader`, validated against the Java enums `RoleCode` and `Permission` by `RolePermissionRegistry`, and never written by the application at run time. Changing the matrix is a new Flyway migration (INSERT or DELETE on `role_permissions`), not an endpoint change. The project runs on PostgreSQL 17 (`docker-compose.yml`, CI); this document was not checked against a running database (written from the migrations and the code, no database was run).
 
 ## 1. Relationships (text sketch)
 
@@ -29,7 +29,7 @@ There is **no table that assigns a role to a user**. Each role is derived from d
 - Codes are the primary keys (natural keys): `roles.code VARCHAR(40)`, `permissions.code VARCHAR(60)`. There are no surrogate ids, timestamps or `version` columns.
 - `scope` is `PLATFORM` (applies everywhere) or `COURSE` (asked about one course), enforced by CHECK constraints.
 - `role_permissions` has real foreign keys to both parent tables (no `ON DELETE` action, so `NO ACTION`). They sit inside the same module, as the project rule requires.
-- Migrations are additive: V16 and V21 insert rows and leave V8 untouched. V16 uses `ON CONFLICT (role_code, permission_code) DO NOTHING`; V21 inserts without `ON CONFLICT`.
+- Migrations are additive except V23: V16 and V21 insert rows and leave V8 untouched; V23 deletes the grant first and then the permission row (the foreign key `fk_role_permissions_permission` forbids the reverse order). V16 uses `ON CONFLICT (role_code, permission_code) DO NOTHING`; V21 inserts without `ON CONFLICT`.
 - The application has no repository or entity for these tables; `RbacTablesReader` runs three plain `SELECT`s through `JdbcTemplate`. Nothing writes the tables except Flyway.
 
 ## 3. Tables
@@ -40,7 +40,7 @@ Five rows (seed V8): `ACCOUNT`, `ADMIN` (PLATFORM) and `COURSE_ADMIN`, `INSTRUCT
 
 ### permissions
 
-Seventeen rows: sixteen from V8 and `discussion:moderate` from V21. The set must equal the enum `Permission`. For PLATFORM permissions the code is also the authority name given to Spring Security, so `@PreAuthorize("hasAuthority('category:manage')")` works.
+Sixteen rows: fifteen from V8 (the sixteenth V8 permission, `assessment:grades:publish`, was deleted by V23) and `discussion:moderate` from V21. The set must equal the enum `Permission`. For PLATFORM permissions the code is also the authority name given to Spring Security, so `@PreAuthorize("hasAuthority('category:manage')")` works.
 
 | Code | Scope | Added in |
 |---|---|---|
@@ -57,14 +57,13 @@ Seventeen rows: sixteen from V8 and `discussion:moderate` from V21. The set must
 | `assessment:create` | COURSE | V8 |
 | `assessment:update` | COURSE | V8 |
 | `assessment:publish` | COURSE | V8 |
-| `assessment:grades:publish` | COURSE | V8 |
 | `assessment:grade` | COURSE | V8 |
 | `assessment:take` | COURSE | V8 |
 | `discussion:moderate` | COURSE | V21 |
 
 ### role_permissions
 
-Seed matrix after V8, V16 and V21: 19 rows (16 from V8, 1 from V16, 2 from V21).
+Seed matrix after V8, V16, V21 and V23: 18 rows (15 from V8, 1 from V16, 2 from V21).
 
 | Role | Permission | Source |
 |---|---|---|
@@ -80,7 +79,6 @@ Seed matrix after V8, V16 and V21: 19 rows (16 from V8, 1 from V16, 2 from V21).
 | `COURSE_ADMIN` | `assessment:create` | V8 |
 | `COURSE_ADMIN` | `assessment:update` | V8 |
 | `COURSE_ADMIN` | `assessment:publish` | V8 |
-| `COURSE_ADMIN` | `assessment:grades:publish` | V8 |
 | `COURSE_ADMIN` | `assessment:grade` | V8 |
 | `COURSE_ADMIN` | `discussion:moderate` | V21 |
 | `INSTRUCTOR` | `course:learners:read` | V16 |
@@ -88,7 +86,7 @@ Seed matrix after V8, V16 and V21: 19 rows (16 from V8, 1 from V16, 2 from V21).
 | `STUDENT` | `learning:study` | V8 |
 | `STUDENT` | `assessment:take` | V8 |
 
-The V8 rows are 2 (ACCOUNT) + 2 (ADMIN) + 10 (COURSE_ADMIN) + 2 (STUDENT) = 16.
+The V8 rows that remain are 2 (ACCOUNT) + 2 (ADMIN) + 9 (COURSE_ADMIN) + 2 (STUDENT) = 15 (V8 seeded 10 for COURSE_ADMIN; V23 removed `assessment:grades:publish`).
 
 Per role, the effective grants in the table:
 
@@ -96,7 +94,7 @@ Per role, the effective grants in the table:
 |---|---|
 | `ACCOUNT` | `course:create`, `enrolment:self` |
 | `ADMIN` | `category:manage`, `course:moderate` |
-| `COURSE_ADMIN` | `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grades:publish`, `assessment:grade`, `discussion:moderate` |
+| `COURSE_ADMIN` | `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade`, `discussion:moderate` |
 | `INSTRUCTOR` | `course:learners:read`, `discussion:moderate` (plus `assessment:grade` per assistant through `can_grade`, not a row) |
 | `STUDENT` | `learning:study`, `assessment:take` |
 
@@ -105,7 +103,7 @@ Design decisions recorded in the migrations: `INSTRUCTOR` has no `course:update`
 ## 4. Database schema
 
 ```sql
--- RBAC core. Current state after Flyway V1..V22 (V8 structure and seed, V16 and V21 add grants).
+-- RBAC core. Current state after Flyway V1..V23 (V8 structure and seed, V16 and V21 add grants, V23 removes one permission).
 
 CREATE TABLE roles (
     code  VARCHAR(40) PRIMARY KEY,
@@ -127,7 +125,7 @@ CREATE TABLE role_permissions (
     CONSTRAINT fk_role_permissions_permission FOREIGN KEY (permission_code) REFERENCES permissions (code)
 );
 -- No secondary indexes: the tables hold a few dozen rows and are read whole at startup.
--- Seed rows: see section 3 (V8, V16, V21).
+-- Seed rows: see section 3 (V8, V16, V21, V23).
 ```
 
 ## 5. Startup consistency check

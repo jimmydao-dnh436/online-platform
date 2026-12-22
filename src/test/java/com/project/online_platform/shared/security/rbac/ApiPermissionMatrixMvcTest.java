@@ -758,9 +758,6 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("PUT", "/api/v1/attempts/{attemptId}/grade", GRADE_BODY, Layer.SERVICE_REAL,
                 assessmentRoles + "permission assessment:grade (owner, or an assistant with can_grade); the "
                         + "attempt's own student is refused", only(Caller.OWNER, Caller.TA_CAN_GRADE)));
-        rows.add(row("POST", "/api/v1/assessments/{assessmentId}/publish-grades", null, Layer.SERVICE_REAL,
-                assessmentRoles + "permission assessment:grades:publish (course owner only, not even a grading "
-                        + "assistant)", only(Caller.OWNER)));
         rows.add(row("GET", "/api/v1/attempts/{attemptId}/result", null, Layer.SERVICE_REAL,
                 "the attempt must belong to the caller (FORBIDDEN_ATTEMPT) and the caller must hold assessment:take",
                 only(Caller.STUDENT)));
@@ -1069,12 +1066,19 @@ class ApiPermissionMatrixMvcTest {
     private static final String PUBLISH_GRADES_URL = "/api/v1/assessments/" + GRADED_QUIZ + "/publish-grades";
 
     @Test
-    void aStudentWhoseAttemptIsAlreadyGradedCannotGradeItAgainOrPublishGrades() throws Exception {
+    void thePublishGradesRouteWasRemovedAndNoCallerReachesIt() throws Exception {
+        // Owner decision 21/12/2026: grades are shown at submit, so the route and its permission no longer exist. An
+        // authenticated owner gets the framework's 404 (or 405 from the resource handler), never a service answer.
+        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.OWNER)).isIn(404, 405);
+        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.STUDENT)).isIn(404, 405);
+        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.GUEST)).isEqualTo(401);
+    }
+
+    @Test
+    void aStudentWhoseAttemptIsAlreadyGradedCannotGradeItAgain() throws Exception {
         // The attempt is the student's own and is GRADED: being its author gives no grading power.
         assertThat(statusOf("PUT", GRADE_URL, GRADE_BODY, Caller.STUDENT)).isEqualTo(403);
         assertThat(codeOfCall("PUT", GRADE_URL, GRADE_BODY, Caller.STUDENT)).isEqualTo("ASSESSMENT_FORBIDDEN");
-        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.STUDENT)).isEqualTo(403);
-        assertThat(codeOfCall("POST", PUBLISH_GRADES_URL, null, Caller.STUDENT)).isEqualTo("ASSESSMENT_FORBIDDEN");
     }
 
     @Test
@@ -1103,8 +1107,6 @@ class ApiPermissionMatrixMvcTest {
         // With the flag on, the request passes authorization and meets the body's unknown question (400 from the
         // service), not a 403.
         assertThat(statusOf("PUT", GRADE_URL, GRADE_BODY, Caller.TA_CAN_GRADE)).isEqualTo(400);
-        // Even with the flag, publishing grades stays with the owner.
-        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.TA_CAN_GRADE)).isEqualTo(403);
     }
 
     @Test
@@ -1123,7 +1125,6 @@ class ApiPermissionMatrixMvcTest {
     @Test
     void anUnauthenticatedRequestGets401() throws Exception {
         assertThat(statusOf("PUT", GRADE_URL, GRADE_BODY, Caller.GUEST)).isEqualTo(401);
-        assertThat(statusOf("POST", PUBLISH_GRADES_URL, null, Caller.GUEST)).isEqualTo(401);
         assertThat(statusOf("POST", "/api/v1/courses/" + COURSE + "/assessments", ASSESSMENT_BODY, Caller.GUEST))
                 .isEqualTo(401);
     }

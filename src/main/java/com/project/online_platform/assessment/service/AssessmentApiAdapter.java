@@ -86,7 +86,6 @@ public class AssessmentApiAdapter implements AssessmentApi {
                 assessment.getTimeLimitMinutes(),
                 assessment.getMaxAttempts(),
                 assessment.getTotalPoints(),
-                assessment.isGradesPublished(),
                 assessment.getVersion(),
                 assessment.getCreatedAt(),
                 assessment.getUpdatedAt(),

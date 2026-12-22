@@ -1,10 +1,10 @@
 # Data Model — User (Account) Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V22. `users` and `refresh_tokens` are created in V1, `password_reset_tokens` in V2, and V10 adds `users.auth_version`. No later migration changes these three tables. There is no ERD image for this module; section 1 is a text sketch derived from the SQL.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. `users` and `refresh_tokens` are created in V1, `password_reset_tokens` in V2, and V10 adds `users.auth_version`. No later migration changes these three tables. There is no ERD image for this module; section 1 is a text sketch derived from the SQL.
 
-Module: `user` (the Account module in the use cases) · Tables: `users`, `refresh_tokens`, `password_reset_tokens` · Version 2026-12-12 (schema updated to V22)
+Module: `user` (the Account module in the use cases) · Tables: `users`, `refresh_tokens`, `password_reset_tokens` · Version 2026-12-12 (schema updated to V23)
 
-The module stores the identity of an account, the hashes of its refresh tokens and the hashes of its password-reset tokens. Roles inside a course are not stored here (Course module); the permission matrix is described in [rbac-data-model.md](rbac-data-model.md). Tested on PostgreSQL 16 (Unverified for this document: it was written from the migrations and the code without running a database).
+The module stores the identity of an account, the hashes of its refresh tokens and the hashes of its password-reset tokens. Roles inside a course are not stored here (Course module); the permission matrix is described in [rbac-data-model.md](rbac-data-model.md). The project runs on PostgreSQL 17 (`docker-compose.yml`, CI); this document was not checked against a running database (it was written from the migrations and the code without running a database).
 
 ## 1. Relationships (text sketch)
 
@@ -60,7 +60,7 @@ One row per reset link requested through `POST /forgot-password`. `used_at` is N
 
 ```sql
 -- User (Account) module (UC-ACC-01..05, UC-ADM-01 account side).
--- Current state after Flyway V1..V22 (V1 users and refresh_tokens, V2 password_reset_tokens, V10 auth_version).
+-- Current state after Flyway V1..V23 (V1 users and refresh_tokens, V2 password_reset_tokens, V10 auth_version).
 
 CREATE TABLE users (
     id            UUID         PRIMARY KEY DEFAULT gen_random_uuid(),

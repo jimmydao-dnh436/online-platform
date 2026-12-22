@@ -22,7 +22,6 @@ public record AssessmentResponse(
         Integer timeLimitMinutes,
         Integer maxAttempts,
         BigDecimal totalPoints,
-        boolean gradesPublished,
         Instant createdAt,
         List<QuestionDto> questions) {
 
@@ -53,6 +52,6 @@ public record AssessmentResponse(
         return new AssessmentResponse(
                 a.getId(), a.getCourseId(), a.getLessonId(), a.getTitle(), a.getDescription(),
                 a.getMode(), a.getStatus(), a.getTimeLimitMinutes(), a.getMaxAttempts(),
-                a.getTotalPoints(), a.isGradesPublished(), a.getCreatedAt(), questions);
+                a.getTotalPoints(), a.getCreatedAt(), questions);
     }
 }

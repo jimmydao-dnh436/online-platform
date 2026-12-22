@@ -2,7 +2,7 @@
 
 **Course:** CO3103 – Software Engineering (Semester 261)  
 **Product:** LearnAnywhere — Online Learning Platform with Offline PWA & Accessibility Support (Direction 7)  
-**Baseline:** Aligned with source implementation (Spring Boot 4.1.2 / Java 25, React 19 / Vite 8, PostgreSQL 17, Flyway V1–V22)  
+**Baseline:** Aligned with source implementation (Spring Boot 4.1.2 / Java 25, React 19 / Vite 8, PostgreSQL 17, Flyway V1–V23)  
 **Related Documents:** [API Reference](api/API_REFERENCE.md) · [Architecture & API Map](final/ARCHITECTURE_AND_API.md) · [Data Model Summary](final/DATA_MODEL.md) · [Use Cases](use-cases/)
 
 ---
@@ -26,7 +26,7 @@ Authorization is permission-based and split into **Platform** and **Course** sco
 | :--- | :--- | :--- | :--- |
 | **Guest** | Unauthenticated | None | Browse/search published courses, view public course details and categories, register, log in, request password reset. |
 | **Account / Learner** | Platform `ACCOUNT`, Course `STUDENT` | Every active account; `STUDENT` granted upon `ACTIVE` or `COMPLETED` enrolment | Self-enrol/leave courses, study lessons, track/resume progress, take assessments, sync offline progress/practice, manage profile & accessibility preferences, participate in course discussions. |
-| **Course Owner** | Course `COURSE_ADMIN` | Automatically assigned to the creator of a course (`courses.instructor_id`) | Create/edit/publish/hide own courses, manage sections/lessons (while `DRAFT`), manage teaching assistants, create/publish/grade assessments, publish grades, post announcements & deadline reminders, moderate discussions. |
+| **Course Owner** | Course `COURSE_ADMIN` | Automatically assigned to the creator of a course (`courses.instructor_id`) | Create/edit/publish/hide own courses, manage sections/lessons (while `DRAFT`), manage teaching assistants, create/publish/grade assessments, post announcements & deadline reminders, moderate discussions. |
 | **Teaching Assistant** | Course `INSTRUCTOR` | Added to `course_team_members` by the Course Owner | View enrolled learners' progress, moderate lesson discussions, and grade essay attempts (only when `can_grade = true`). |
 | **Administrator** | Platform `ADMIN` | Seeded via environment config (`users.platform_role = 'ADMIN'`) | Manage categories (`PUBLIC`/`PRIVATE`), lock/unlock user accounts, hide/restore published courses, resolve content reports, view platform dashboard and immutable audit log. |
 
@@ -55,11 +55,11 @@ Authorization is permission-based and split into **Platform** and **Course** sco
 * **FR-LRN-04 (Learner Progress Overview):** Course owners and teaching assistants (`course:learners:read`) can view paginated learner progress per course.
 * **FR-LRN-05 (Offline Progress Sync):** `POST /api/v1/learning/sync` processes up to 100 queued `SAVE_POSITION` / `COMPLETE_LESSON` operations ordered by `recordedAt`. Idempotency is guaranteed per `(user_id, operation_id)` with SHA-256 payload digest validation (`APPLIED`, `DUPLICATE`, `IGNORED`, `REJECTED`). Offline position sync follows "furthest position wins"; completions are never reverted.
 
-### 3.4 Assessments & Grading (`assessment` — 17 endpoints)
+### 3.4 Assessments & Grading (`assessment` — 16 endpoints)
 * **FR-ASM-01 (Authoring):** Course owners create `PRACTICE` or `GRADED` assessments (optionally linked to a lesson) with `MULTIPLE_CHOICE` and `ESSAY` questions, edit/delete while `DRAFT`, and publish once at least 1 question exists.
 * **FR-ASM-02 (Attempt Execution & Autosave):** Enrolled students start (`201`) or resume (`200`) attempts within `maxAttempts` and server-enforced `deadlineAt` (plus configurable 30s grace period). Draft answers autosave with optimistic `draftRevision` checks.
-* **FR-ASM-03 (Submission & Auto-Expiry):** Submitting auto-grades `MULTIPLE_CHOICE` questions. Attempts with essays enter `SUBMITTED`; otherwise `GRADED`. A scheduled job auto-submits expired open attempts using their latest saved draft (`auto_submitted = true`).
-* **FR-ASM-04 (Grading & Result Policy):** Course owners and permitted assistants (`can_grade = true`) grade essays with feedback under pessimistic `NOWAIT` locking. `PRACTICE` results reveal scores/keys immediately upon submit; `GRADED` results remain hidden until the owner publishes grades (allowed only when no `SUBMITTED` attempts remain).
+* **FR-ASM-03 (Submission & Auto-Expiry):** Submitting auto-grades `MULTIPLE_CHOICE` questions. Attempts with essays enter `SUBMITTED`; otherwise `GRADED`. A scheduled job auto-submits expired open attempts using their latest saved draft (`auto_submitted = true`). The expiry job applies to every assessment. (Changed by owner decision 21/12/2026: the former `publish-grades` step, which auto-submitted open attempts and answered `409 UNGRADED_ATTEMPTS_REMAIN`, was removed.)
+* **FR-ASM-04 (Grading & Result Policy):** Course owners and permitted assistants (`can_grade = true`) grade essays with feedback under pessimistic `NOWAIT` locking. Once an attempt is no longer `IN_PROGRESS` its student sees the score and per-question points at once, in every mode; an attempt with an ungraded essay stays `SUBMITTED` and shows the points scored so far. `PRACTICE` results also reveal the keys and explanations; `GRADED` results never do. Regrading remains possible after the student has seen the score. (Changed by owner decision 21/12/2026: the former "publish grades" step was removed; this departs from the original SRS and API contract, which hid `GRADED` results until publication.)
 
 ### 3.5 Offline Practice Guard (`offline` — 2 endpoints)
 * **FR-OFF-01 (Practice Package Download):** Active, enrolled learners can download `PUBLISHED` `PRACTICE` assessments (with keys and explanations) for offline self-grading. `GRADED` assessments are strictly blocked (`403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN`).
@@ -90,9 +90,9 @@ Authorization is permission-based and split into **Platform** and **Course** sco
 | :--- | :--- | :--- |
 | **Architecture** | Modular Monolith with enforced boundaries | 8 Spring Modulith modules verified by `ModularityTests`; cross-module access strictly via public APIs and transactional events (`event_publication`). |
 | **Security** | Stateless auth, password safety, RBAC, XSS/URL hygiene | BCrypt password hashing; HS256 JWT + SHA-256 refresh/reset token hashes; RFC 9457 Problem Details errors; strict `http`/`https` URL validation; `ApiPermissionMatrixMvcTest` covering all endpoints. |
-| **Reliability & Data Integrity** | Safe concurrent edits & idempotent retries | Optimistic locking (`@Version` / `expectedVersion` / `draftRevision`), pessimistic locks (`FOR UPDATE`, `NOWAIT`, `SKIP LOCKED`), Flyway V1–V22 (`ddl-auto: none`), transactional outbox event replay. |
+| **Reliability & Data Integrity** | Safe concurrent edits & idempotent retries | Optimistic locking (`@Version` / `expectedVersion` / `draftRevision`), pessimistic locks (`FOR UPDATE`, `NOWAIT`, `SKIP LOCKED`), Flyway V1–V23 (`ddl-auto: none`), transactional outbox event replay. |
 | **Usability & Accessibility** | WCAG-aligned display & keyboard support | Per-account theme/contrast/font-scale persistence; keyboard-navigable core flows; responsive mobile/desktop UI. |
-| **Maintainability** | Automated verification & reproducible setup | JUnit/PostgreSQL test suite (1,244 tests), Playwright E2E/UI/PWA specs, Docker Compose configuration, manual API seed script. |
+| **Maintainability** | Automated verification & reproducible setup | JUnit/PostgreSQL test suite (1,255 tests on 21/12/2026), Playwright E2E/UI/PWA specs, Docker Compose configuration, manual API seed script. |
 
 ---
 
@@ -105,7 +105,7 @@ To maintain transparency between specification and delivered software:
 | User, Auth & Account Settings | Implemented (8) | Implemented | Email delivery uses a debug logging stub (no live SMTP adapter). |
 | Course Catalogue & Authoring | Implemented (24) | Implemented | Lesson media uses external `http`/`https` URLs (no object storage upload). |
 | Learning & Progress Sync | Implemented (12) | Implemented | Real-backend offline lesson sync UI run pending full measurement. |
-| Assessments & Grading | Implemented (17) | Implemented | Verified via real backend (`01-happy-path`) and mocked UI (`04-assessment-ui`). |
+| Assessments & Grading | Implemented (16) | Implemented | Verified via real backend (`01-happy-path`) and mocked UI (`04-assessment-ui`). |
 | Offline Practice & PWA Shell | Implemented (2) | Implemented | Production app-shell offline reload verified (`05-pwa-shell`); install-prompt evidence pending. |
 | Accessibility Preferences | Implemented (3) | Implemented | Keyboard & viewport checks passed (`04-a11y-responsive`); screen-reader audit pending. |
 | Administration & Audit | Implemented (9) | Implemented | Covers users, courses, categories, reports, and audit log. |

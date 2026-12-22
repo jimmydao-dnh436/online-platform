@@ -1,7 +1,7 @@
 # Test Case Specification — LearnAnywhere
 
 **Baseline Date:** 12 December 2026  
-**Target Release:** Modular Monolith Backend (Spring Boot 4.1.2 / PostgreSQL 17 / Flyway V1–V22) + React 19 / Vite 8 PWA Frontend  
+**Target Release:** Modular Monolith Backend (Spring Boot 4.1.2 / PostgreSQL 17 / Flyway V1–V23) + React 19 / Vite 8 PWA Frontend  
 **Related Documents:** [PRD](../PRD.md) · [Test Report](TEST_REPORT.md) · [Known Issues](KNOWN_ISSUES.md) · [Advanced Evaluation](../final/ADVANCED_EVALUATION.md)
 
 ---
@@ -16,6 +16,8 @@
 | **Frontend PWA Shell** | Playwright (`05-pwa-shell.spec.ts`) | 1 | **1 Passed** | Production build (`vite preview`, port 5176) |
 | **Static Quality Checks** | `eslint`, `tsc -b`, `vite build` | — | **Clean** | Node / Vite 8 |
 
+Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted branch `chore/readme-and-fixes`): **1,255 tests, 0 failures, 0 errors, 0 skipped**. The table above keeps the 12 December results; the Playwright layers were not rerun. See the [Test Report](TEST_REPORT.md).
+
 ---
 
 ## 2. Detailed Test Cases
@@ -29,7 +31,7 @@
 | **TC-ACC-03** | FR-ACC-02 | Login, token refresh rotation & reuse detection | Registered active user | 1. `POST /auth/login` -> get pair 1.<br>2. `POST /auth/refresh` -> get pair 2.<br>3. Replay refresh token 1. | Step 1–2: `200 OK`. Step 3: `401 INVALID_REFRESH_TOKEN` and all active refresh tokens of the user are revoked. | BE (`AuthFlowIntegrationTest`) — **PASS** |
 | **TC-ACC-04** | FR-ACC-03 | Immediate JWT revocation on password change / reset / lock | Logged-in user holding valid access token | 1. Change password (`PUT /auth/me/password`) or Admin locks account.<br>2. Call `GET /auth/me` with old access token. | `users.auth_version` increments; step 2 fails immediately with `401 TOKEN_REVOKED` (or `ACCOUNT_LOCKED`). | BE (`AccountStateFilter`) — **PASS** |
 | **TC-ACC-05** | FR-ACC-05 | Rate limiting on public auth endpoints | Fresh rate-limit window | Send 6 consecutive `POST /auth/login` requests for the same IP + identifier within 1 minute. | First 5 processed normally; 6th rejected with `429 RATE_LIMIT_EXCEEDED`. | BE (`RateLimitFilter`) — **PASS** |
-| **TC-ACC-06** | NFR-SEC | Endpoint RBAC matrix & UI route guards | Guest, `USER`, `ADMIN` accounts | 1. Run `ApiPermissionMatrixMvcTest` across all 92 endpoints.<br>2. Guest visits `/learn` & `/admin`; `USER` visits `/admin`. | All endpoints enforce exact RBAC permissions; UI redirects Guest to `/auth/login` and shows `403` to `USER` on `/admin`. | BE + E2E (`02-authz-negative`) — **PASS** |
+| **TC-ACC-06** | NFR-SEC | Endpoint RBAC matrix & UI route guards | Guest, `USER`, `ADMIN` accounts | 1. Run `ApiPermissionMatrixMvcTest` across all 91 endpoints.<br>2. Guest visits `/learn` & `/admin`; `USER` visits `/admin`. | All endpoints enforce exact RBAC permissions; UI redirects Guest to `/auth/login` and shows `403` to `USER` on `/admin`. | BE + E2E (`02-authz-negative`) — **PASS** |
 
 ---
 
@@ -63,7 +65,7 @@
 | **TC-ASM-01** | FR-ASM-01 | Author & publish assessment (MC + Essay) | Course owner | Create `DRAFT` `GRADED` assessment -> add MC & Essay questions -> `POST .../publish`. | `totalPoints` recomputed; publish succeeds (`200`); subsequent edits fail with `409 ASSESSMENT_LOCKED`. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-ASM-02** | FR-ASM-02 | Concurrent `startAttempt` respects `maxAttempts` | Published assessment with `maxAttempts = 1` | Fire concurrent `POST /assessments/{id}/attempts` requests for the same student. | Serialized via `FOR UPDATE` on assessment row; only 1 attempt created (`201`), concurrent/subsequent call resumes (`200`) or returns `403 MAX_ATTEMPTS_EXCEEDED`. | BE (`AssessmentPostgresTest`) — **PASS** |
 | **TC-ASM-03** | FR-ASM-02, 03 | Autosave draft concurrency & deadline auto-expiry | Open timed attempt | 1. `PUT /attempts/{id}/answers` with `revision: 0` then stale `revision: 0`.<br>2. Advance clock past `deadlineAt + grace` and run `AttemptExpiryService`. | Stale autosave returns `409 DRAFT_REVISION_CONFLICT`; expiry job submits saved draft with `auto_submitted = true`. | BE (`AssessmentPostgresTest`) — **PASS** |
-| **TC-ASM-04** | FR-ASM-04 | Partial essay grading, `NOWAIT` lock & grade publication | `SUBMITTED` `GRADED` attempt with 1 MC + 1 Essay | 1. Student calls `GET /attempts/{id}/result` before publish.<br>2. Owner attempts `POST .../publish-grades` while `SUBMITTED`.<br>3. Owner/TA (`can_grade=true`) grades essay (`PUT .../grade`), then Owner publishes grades.<br>4. Student calls `GET .../result`. | Step 1: keys & score hidden (`gradesPublished: false`).<br>Step 2: `409 UNGRADED_ATTEMPTS_REMAIN`.<br>Step 3: status becomes `GRADED`; publish succeeds.<br>Step 4: score, keys & feedback revealed. | BE + E2E (`01-happy-path`) + UI (`04-assessment-ui`) — **PASS** |
+| **TC-ASM-04** | FR-ASM-04 | Partial essay grading, `NOWAIT` lock & result visibility | `SUBMITTED` `GRADED` attempt with 1 MC + 1 Essay | 1. Student calls `GET /attempts/{id}/result` while the essay is ungraded.<br>2. Owner/TA (`can_grade=true`) grades the essay (`PUT .../grade`).<br>3. Student calls `GET .../result` again. | Step 1: status `SUBMITTED`, partial `totalScore` (MC points), essay `earnedPoints` null, keys hidden.<br>Step 2: status becomes `GRADED`.<br>Step 3: full score and feedback shown; keys stay hidden for `GRADED`. (Updated for owner decision 21/12/2026: no publish step; the earlier PASS refers to the old flow, so the E2E and UI specs must be rerun.) | BE + E2E (`01-happy-path`) + UI (`04-assessment-ui`) — **Needs rerun** |
 
 ---
 

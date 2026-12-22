@@ -2,7 +2,15 @@
 
 **Date:** 12 December 2026 (ICT). **Source:** local `feat/fix-backend`, HEAD `ec34b89` plus uncommitted code and UI changes. The previous report's 303-test, 10/11-Playwright and 2026-12-05 performance figures belong to an earlier source state and are **not current results**. No source code was changed for this documentation review.
 
-## Latest verified run (12 December 2026, after the assessment and offline batches)
+## Latest verified run (21 December 2026, after the publish-grades removal)
+
+Run on the working tree of branch `chore/readme-and-fixes` with uncommitted changes (Flyway V1–V23), not on a commit, so the exact sources cannot be restored from Git. This entry records the result reported by the team; it was not rerun while the documents were audited, and files may have changed since.
+
+| Check | Observed result | What it proves / does not prove |
+|---|---|---|
+| `./mvnw verify` with PostgreSQL | **1,255 tests, 0 failures, 0 errors, 0 skipped** | The backend suite passed on that tree. It says nothing about the frontend, Playwright, Docker or deployment. |
+
+## Earlier verified run (12 December 2026, after the assessment and offline batches)
 
 Run on the local machine against a throwaway PostgreSQL 17 database, on the working tree that contains Flyway V1–V22. This section supersedes the 1,043/203-skipped and 1,047 figures below, which are kept as the history of earlier states.
 

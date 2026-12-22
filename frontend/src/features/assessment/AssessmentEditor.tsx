@@ -5,7 +5,7 @@ import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { addQuestion, getAuthoring, listAttempts, publishAssessment, publishGrades, type QuestionType } from "../../services/assessmentService";
+import { addQuestion, getAuthoring, listAttempts, publishAssessment, type QuestionType } from "../../services/assessmentService";
 import { errorMessage } from "../../services/errors";
 
 const FIELD = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700";
@@ -66,7 +66,6 @@ const AssessmentEditor = () => {
           {data.questions.length === 0 && <p className="rounded-xl bg-amber-50 p-4 text-amber-900">Add at least one question to publish.</p>}
           {data.questions.map((q) => <article key={q.id} className="surface-card p-5"><h3 className="font-bold">{q.questionOrder}. {q.content}</h3><p className="mt-2 text-sm text-slate-600">{q.questionType === "ESSAY" ? "Essay" : "Multiple choice"} · {q.points} points</p>{q.correctAnswer && <p className="mt-1 text-sm text-teal-800">Answer: {q.correctAnswer}</p>}</article>)}
           {data.status === "DRAFT" && <Button loading={busy} disabled={data.questions.length === 0} onClick={() => void run(() => publishAssessment(data.id), "Assessment published. Students can now start it.")}>Publish assessment</Button>}
-          {data.status === "PUBLISHED" && data.mode === "GRADED" && <Button variant="secondary" loading={busy} disabled={data.gradesPublished} onClick={() => void run(() => publishGrades(data.id), "Grades published.")}>{data.gradesPublished ? "Grades published" : "Publish grades"}</Button>}
         </section>
         {data.status === "DRAFT" && <section aria-labelledby="add-question" className="surface-card h-fit p-6">
           <h2 id="add-question" className="text-xl font-bold">Add a question</h2>
@@ -85,7 +84,8 @@ const AssessmentEditor = () => {
         {attempts.loading && <Spinner label="Loading attempts" />}
         {attempts.error !== undefined && <ErrorMessage error={attempts.error} onRetry={attempts.reload} />}
         {attempts.data?.content.length === 0 && <p className="text-slate-600">No attempts yet.</p>}
-        <ul className="space-y-2">{attempts.data?.content.map((item) => <li key={item.attemptId} className="surface-card flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">Student {item.studentId.slice(0, 8)}…</p><p className="text-sm text-slate-600">{item.status} · {item.score ?? "Not scored"}</p></div><Link className="font-medium text-blue-800 hover:underline" to={`/instructor/attempts/${item.attemptId}/grade`}>Review attempt →</Link></li>)}</ul>
+        <ul className="space-y-2">{attempts.data?.content.map((item) => <li key={item.attemptId} className="surface-card flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">Student {item.studentId.slice(0, 8)}…</p><p className="text-sm text-slate-600">{item.status} · {item.score ?? "Not scored"}</p></div>{/* An offline practice attempt carries a client score and no answer rows, so the API refuses to grade it (409 ATTEMPT_NOT_GRADABLE). */}
+{item.offlineSync ? <span className="text-sm text-slate-600">Offline practice, not graded</span> : <Link className="font-medium text-blue-800 hover:underline" to={`/instructor/attempts/${item.attemptId}/grade`}>Review attempt →</Link>}</li>)}</ul>
         {attempts.data && <Pagination page={attempts.data.page} onChange={setPage} />}
       </section>}
     </div>

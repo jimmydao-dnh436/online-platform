@@ -198,6 +198,13 @@ class RolePermissionRegistryTest {
         grants.addAll(parseGrants(v21));
         Map<String, String> permissions = new LinkedHashMap<>(v8.permissions());
         permissions.putAll(parseTwoColumnInsert(v21, "permissions"));
+        // V23 removes assessment:grades:publish (publish grades was dropped): the grants first, then the permission.
+        String v23 = readMigration("V23__remove_publish_grades.sql").replaceAll("(?m)--.*$", "");
+        String removed = "assessment:grades:publish";
+        assertTrue(v23.contains("DELETE FROM role_permissions WHERE permission_code = '" + removed + "'"));
+        assertTrue(v23.contains("DELETE FROM permissions WHERE code = '" + removed + "'"));
+        grants.removeIf(g -> g.permissionCode().equals(removed));
+        permissions.remove(removed);
         RbacTables fromSql = new RbacTables(v8.roles(), permissions, grants);
 
         assertEquals(seed.roles(), fromSql.roles());

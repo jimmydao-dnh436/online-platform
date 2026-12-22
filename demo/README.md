@@ -16,5 +16,5 @@ Needs: JDK 25, PostgreSQL running locally, Windows PowerShell 5.1 or newer (not 
    The result is written to `demo\demo-output.txt`.
 
 Sample data (fixed ids, package `demo`): 4 users, 3 courses (2 published, 1 draft), 6 lessons, 2 open reports.
-The Course, Account and Interaction modules are in-memory stand-ins, because those modules do not implement their public interfaces yet.
+The `demo` profile replaces the Course, Account and Interaction interfaces with in-memory stand-ins (`@Primary` beans), although the real modules now implement them.
 In the `demo` profile the Learning and Administration endpoints identify the caller by the `X-User-Id` and `X-User-Role` headers instead of an access token (`DemoSecurityConfig`). Outside that profile they always need an access token.

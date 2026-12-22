@@ -1,7 +1,7 @@
 # LearnAnywhere API Reference
 
 Base URL: `/api/v1`. Format: JSON (`application/json`), UUID identifiers, ISO-8601 UTC timestamps.
-This document is derived from the backend source (Spring Boot, Spring Security, Spring Modulith, PostgreSQL, Flyway V1 to V22).
+This document is derived from the backend source (Spring Boot, Spring Security, Spring Modulith, PostgreSQL, Flyway V1 to V23).
 Every endpoint section lists access rule, request, response, errors, the logic in execution order, and the backend technique involved.
 
 ## Endpoint index
@@ -103,7 +103,6 @@ Every endpoint section lists access rule, request, response, errors, the logic i
 - `GET /api/v1/attempts/{attemptId}/grading`
 - `POST /api/v1/attempts/{attemptId}/submit`
 - `PUT /api/v1/attempts/{attemptId}/grade`
-- `POST /api/v1/assessments/{assessmentId}/publish-grades`
 - `GET /api/v1/attempts/{attemptId}/result`
 
 **Module: interaction**
@@ -177,7 +176,7 @@ When the body gives no usable identity (reset-password, malformed or oversized b
 
 ### 0.4 Authorization model (RBAC)
 
-Authorization is permission based. Roles map to permissions in three tables (`roles`, `permissions`, `role_permissions`, seeded by Flyway V8, V16, V21) and are loaded into an immutable registry (`RolePermissionRegistry`) at startup. Startup fails if the `Permission` enum and the table differ, so a permission cannot be used without being seeded.
+Authorization is permission based. Roles map to permissions in three tables (`roles`, `permissions`, `role_permissions`, seeded by Flyway V8, V16, V21; V23 removes `assessment:grades:publish`) and are loaded into an immutable registry (`RolePermissionRegistry`) at startup. Startup fails if the `Permission` enum and the table differ, so a permission cannot be used without being seeded.
 
 | Scope | Role | Who has it | Source |
 |---|---|---|---|
@@ -191,7 +190,7 @@ Authorization is permission based. Roles map to permissions in three tables (`ro
 |---|---|
 | `course:create`, `enrolment:self` | ACCOUNT |
 | `category:manage`, `course:moderate` | ADMIN |
-| `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grades:publish`, `assessment:grade` | COURSE_ADMIN |
+| `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade` | COURSE_ADMIN |
 | `course:learners:read`, `discussion:moderate` | COURSE_ADMIN, INSTRUCTOR |
 | `learning:study`, `assessment:take` | STUDENT |
 
@@ -212,7 +211,7 @@ Validation errors add `errors`, a map of field to message. Clients must branch o
 
 | HTTP | `code` | Source |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | `@Valid` failed (with `errors`), body missing or not valid JSON, path/query value cannot be converted |
+| 400 | `VALIDATION_ERROR` | `@Valid` failed (with `errors`), a constraint on a single controller parameter failed (`HandlerMethodValidationException`, also with `errors`), body missing or not valid JSON, path/query value cannot be converted |
 | 400 | `MISSING_PARAMETER` | required query parameter absent |
 | 404 | `NOT_FOUND` | no route for the path |
 | 405 | `METHOD_NOT_ALLOWED` | route exists, method does not |
@@ -221,7 +220,7 @@ Validation errors add `errors`, a map of field to message. Clients must branch o
 | 401 | `TOKEN_REVOKED`, `ACCOUNT_LOCKED` | section 0.2 |
 | 429 | `RATE_LIMIT_EXCEEDED` | section 0.3 |
 
-Handlers: `pkg.exception.GlobalExceptionHandler` (user module), `shared.error.ApiExceptionHandler` (course, learning, assessment, offline, interaction, admin, accessibility; highest precedence inside those packages), `pkg.exception.FrameworkExceptionHandler` (404, 405, 415, missing parameter). Module business errors are thrown as `ApiException(status, code, message)` and carry their own codes, listed per endpoint.
+Handlers: `pkg.exception.GlobalExceptionHandler` (user module), `shared.error.ApiExceptionHandler` (course, learning, assessment, offline, interaction, admin, accessibility; highest precedence inside those packages), `pkg.exception.FrameworkExceptionHandler` (404, 405, 415, missing parameter, and `400 VALIDATION_ERROR` with an `errors` map when a constraint on a single controller parameter fails). Module business errors are thrown as `ApiException(status, code, message)` and carry their own codes, listed per endpoint.
 
 ### 0.6 Pagination
 
@@ -237,7 +236,7 @@ Modules call each other only through public APIs (`UserApi`, `CourseApi`, `Learn
 
 ## Module: user (auth) - `AuthController`, `@RequestMapping("/api/v1/auth")`, 8 endpoints
 
-Password rule: 8–72 ASCII characters (BCrypt byte limit), containing at least one uppercase letter, one lowercase letter, one digit, and one special character.
+Password rule: 8–72 ASCII characters (BCrypt byte limit), containing at least one uppercase letter, one digit, and one special character (ASCII punctuation).
 
 ### `POST /api/v1/auth/register`
 **Purpose:** Create a USER/ACTIVE account without logging the user in.
@@ -1941,12 +1940,11 @@ Any other `ApiException` code from the study path is stored the same way as the 
 | status | string | always `PUBLISHED` here |
 | timeLimitMinutes, maxAttempts | int or null | |
 | totalPoints | decimal | |
-| gradesPublished | boolean | |
 | version | long | |
 | createdAt, updatedAt | Instant | |
 | questions[] | object | `id, questionOrder, questionType, content, optionsJson (string), correctAnswer, explanation, points`, ordered by `questionOrder` |
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"","mode":"PRACTICE","status":"PUBLISHED","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":10,"gradesPublished":false,"version":1,"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"Q?","optionsJson":"[\"A\",\"B\"]","correctAnswer":"A","explanation":"Why","points":10}]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"","mode":"PRACTICE","status":"PUBLISHED","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":10,"version":1,"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"Q?","optionsJson":"[\"A\",\"B\"]","correctAnswer":"A","explanation":"Why","points":10}]}
 ```
 
 
@@ -2030,7 +2028,7 @@ Any other `ApiException` code from the study path is stored the same way as the 
 
 ## Module: assessment
 
-Base path `/api/v1` (both controllers: `@RequestMapping("/api/v1")`). All 17 routes need a valid bearer JWT: they are not in the public lists of `SecurityConfig`, so `anyRequest().authenticated()` applies (missing/invalid token: 401, empty body, from Spring Security). The caller id is `jwt.getSubject()`. Course-level permission is decided in services, not by `@PreAuthorize`.
+Base path `/api/v1` (both controllers: `@RequestMapping("/api/v1")`). All 16 routes need a valid bearer JWT: they are not in the public lists of `SecurityConfig`, so `anyRequest().authenticated()` applies (missing/invalid token: 401, empty body, from Spring Security). The caller id is `jwt.getSubject()`. Course-level permission is decided in services, not by `@PreAuthorize`.
 
 Errors use Problem Details (`ApiExceptionHandler`, scoped to the `assessment` package): `type=about:blank`, `title`, `status`, `detail`, `instance`, `code`. Common errors for every endpoint with a body or typed params:
 
@@ -2039,7 +2037,7 @@ Errors use Problem Details (`ApiExceptionHandler`, scoped to the `assessment` pa
 | 400 | `VALIDATION_ERROR` | Bean Validation failure (adds an `errors` map field -> message), malformed JSON, bad UUID/enum in path or query |
 | 409 | `CONCURRENT_UPDATE` | `OptimisticLockingFailureException` (`@Version` on `assessments` and `assessment_attempts`) or `DataIntegrityViolationException` (e.g. unique index `uq_assessment_questions_order`) |
 
-Permission model (`AccessPolicy` + `V8` role matrix). Roles in a course come from `CourseApi.courseRolesOf`: course creator = `COURSE_ADMIN`; team member = `INSTRUCTOR` (with per-assistant `can_grade` flag); `STUDENT` is added only when `LearningApi.isEnrolled` is true (taking actions only). Grants in `role_permissions`: `COURSE_ADMIN` has `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grades:publish`, `assessment:grade`; `STUDENT` has `assessment:take`; `INSTRUCTOR` has no assessment row, but `AccessPolicy.allows(CourseRoles, ..)` returns true for `assessment:grade` when `canGrade` is true (flag is dropped unless the role is INSTRUCTOR). So an INSTRUCTOR with `can_grade` can list/grade attempts but cannot create, edit, publish, publish grades or take assessments; the course creator cannot take assessments (no `assessment:take`) unless also enrolled as STUDENT. Every permission failure is `403 ASSESSMENT_FORBIDDEN`.
+Permission model (`AccessPolicy` + `V8` role matrix). Roles in a course come from `CourseApi.courseRolesOf`: course creator = `COURSE_ADMIN`; team member = `INSTRUCTOR` (with per-assistant `can_grade` flag); `STUDENT` is added only when `LearningApi.isEnrolled` is true (taking actions only). Grants in `role_permissions`: `COURSE_ADMIN` has `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade`; `STUDENT` has `assessment:take`; `INSTRUCTOR` has no assessment row, but `AccessPolicy.allows(CourseRoles, ..)` returns true for `assessment:grade` when `canGrade` is true (flag is dropped unless the role is INSTRUCTOR). So an INSTRUCTOR with `can_grade` can list/grade attempts but cannot create, edit, publish or take assessments; the course creator cannot take assessments (no `assessment:take`) unless also enrolled as STUDENT. Every permission failure is `403 ASSESSMENT_FORBIDDEN`.
 
 ### Authoring
 
@@ -2055,11 +2053,11 @@ Permission model (`AccessPolicy` + `V8` role matrix). Roles in a course come fro
 
 | field | type | note |
 |---|---|---|
-| `content[]` | array | each: `id`, `courseId`, `lessonId` (nullable), `title`, `description`, `mode` (PRACTICE/GRADED), `status` (DRAFT/PUBLISHED), `timeLimitMinutes`, `maxAttempts` (nullable ints), `totalPoints` (decimal), `gradesPublished` (bool), `createdAt` (ISO-8601) |
+| `content[]` | array | each: `id`, `courseId`, `lessonId` (nullable), `title`, `description`, `mode` (PRACTICE/GRADED), `status` (DRAFT/PUBLISHED), `timeLimitMinutes`, `maxAttempts` (nullable ints), `totalPoints` (decimal), `createdAt` (ISO-8601) |
 | `page` | object | `size`, `number`, `totalElements`, `totalPages` |
 
 ```json
-{"content":[{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"PUBLISHED","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":10.00,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z"}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
+{"content":[{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"PUBLISHED","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":10.00,"createdAt":"2026-01-01T00:00:00Z"}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
 ```
 **Errors**
 
@@ -2106,12 +2104,11 @@ Permission model (`AccessPolicy` + `V8` role matrix). Roles in a course come fro
 | `mode`, `status` | enum; new status is `DRAFT` (entity default) |
 | `timeLimitMinutes`, `maxAttempts` | int or null |
 | `totalPoints` | decimal, 0 |
-| `gradesPublished` | bool, false |
 | `createdAt` | ISO-8601 |
 | `questions` | array of `QuestionDto` (`id`, `questionOrder`, `questionType`, `content`, `optionsJson`, `correctAnswer`, `explanation`, `points`); empty here |
 
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"Chapter 1","mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":0,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":"Chapter 1","mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":0,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
 ```
 Answers hidden: none (no questions yet).
 **Errors**
@@ -2154,7 +2151,7 @@ Answers hidden: none (no questions yet).
 ```
 **Success response:** 201, `AssessmentResponse` (same fields as create) with all questions ordered by `questionOrder` ASC and updated `totalPoints`. Questions are returned with `correctAnswer` and `explanation` (author view, `QuestionDto.withAnswer`).
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":1.00,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","optionsJson":"[\"3\",\"4\"]","correctAnswer":"4","explanation":"Basic","points":1.00}]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":1.00,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","optionsJson":"[\"3\",\"4\"]","correctAnswer":"4","explanation":"Basic","points":1.00}]}
 ```
 **Errors**
 
@@ -2189,7 +2186,7 @@ Answers hidden: none (no questions yet).
 
 **Success response:** 200, `AssessmentResponse` with questions including `correctAnswer`/`explanation` (author view). If already PUBLISHED, returns the same view with 200 and no change.
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"PUBLISHED","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":1.00,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","optionsJson":null,"correctAnswer":null,"explanation":null,"points":1.00}]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"PUBLISHED","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":1.00,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","optionsJson":null,"correctAnswer":null,"explanation":null,"points":1.00}]}
 ```
 **Errors**
 
@@ -2217,7 +2214,7 @@ Answers hidden: none (no questions yet).
 
 **Success response:** 200, `AssessmentResponse` (same shape as above), questions sorted by `questionOrder`, always with `correctAnswer` and `explanation`.
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"PRACTICE","status":"DRAFT","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":0,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"PRACTICE","status":"DRAFT","timeLimitMinutes":null,"maxAttempts":null,"totalPoints":0,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
 ```
 **Errors**
 
@@ -2244,21 +2241,28 @@ Answers hidden: none (no questions yet).
 |---|---|---|---|
 | `title` | string | no | max 200, `@Pattern .*\S.*` (not blank) |
 | `description` | string | no | blank string clears it to null |
-| `timeLimitMinutes` | int | no | `@Positive` (cannot be cleared to null) |
-| `maxAttempts` | int | no | `@Positive` (cannot be cleared to null) |
+| `timeLimitMinutes` | int | no | `@Positive` |
+| `maxAttempts` | int | no | `@Positive` |
+| `clearTimeLimitMinutes` | boolean | no | `true` removes the time limit (null = no limit). Contradicts a `timeLimitMinutes` value in the same body |
+| `clearMaxAttempts` | boolean | no | `true` removes the attempt limit (null = unlimited). PRACTICE only. Contradicts a `maxAttempts` value in the same body |
+
+A flag that is `false` or absent changes nothing, so existing clients behave as before. JSON cannot tell an absent field from `null` after binding, which is why the reset is an explicit flag and not a `null` value.
 
 ```json
 {"title":"Quiz 1 (v2)","timeLimitMinutes":45}
+{"clearTimeLimitMinutes":true,"clearMaxAttempts":true}
 ```
 **Success response:** 200, `AssessmentResponse` with all questions and keys (author view).
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1 (v2)","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":45,"maxAttempts":1,"totalPoints":1.00,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1 (v2)","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":45,"maxAttempts":1,"totalPoints":1.00,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
 ```
 **Errors**
 
 | HTTP | `code` | when |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | body constraints |
+| 400 | `CONFLICTING_FIELDS` | a value and its clear flag in the same body (`timeLimitMinutes` with `clearTimeLimitMinutes`, `maxAttempts` with `clearMaxAttempts`) |
+| 400 | `UNLIMITED_ATTEMPTS_NOT_ALLOWED` | `clearMaxAttempts` on a GRADED assessment (it always has a finite attempt limit; creation defaults it to 1) |
 | 404 | `ASSESSMENT_NOT_FOUND` | unknown id |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:update` |
 | 409 | `ASSESSMENT_LOCKED` | status PUBLISHED |
@@ -2266,7 +2270,8 @@ Answers hidden: none (no questions yet).
 **Logic:**
 1. Validate body.
 2. `lockDraft`: `findByIdForUpdate` -> 404; permission -> 403; status DRAFT else 409.
-3. Apply non-null fields; save; return author view.
+3. Contradictory value plus flag -> 400; `clearMaxAttempts` on GRADED -> 400 (checked before any field changes).
+4. Apply: a clear flag sets the field to null, otherwise a non-null value replaces it, otherwise the field is kept; save; return author view.
 
 **Backend techniques:** assessment row `FOR UPDATE` so an edit cannot interleave with publish or start.
 
@@ -2292,7 +2297,7 @@ Answers hidden: none (no questions yet).
 ```
 **Success response:** 200, `AssessmentResponse` (author view with keys), questions sorted by `questionOrder`, `totalPoints` recomputed.
 ```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":2.00,"gradesPublished":false,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"2+2?","optionsJson":null,"correctAnswer":null,"explanation":"Basic","points":2.00}]}
+{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"DRAFT","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":2.00,"createdAt":"2026-01-01T00:00:00Z","questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"2+2?","optionsJson":null,"correctAnswer":null,"explanation":"Basic","points":2.00}]}
 ```
 **Errors**
 
@@ -2341,7 +2346,7 @@ Answers hidden: none (no questions yet).
 
 ## Execution and grading
 
-Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ESSAY question, not all graded) or `GRADED` (no essay, or all answers graded). `SUBMITTED` -> `GRADED` when the last essay is graded; grading can be repeated. Assessment: `DRAFT` -> `PUBLISHED`; `gradesPublished` false -> true (never reset in this module). Lock order used everywhere: assessment row first, attempt row second.
+Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ESSAY question, not all graded) or `GRADED` (no essay, or all answers graded). `SUBMITTED` -> `GRADED` when the last essay is graded; grading can be repeated. Assessment: `DRAFT` -> `PUBLISHED`. There is no separate publication of grades (removed by owner decision 21/12/2026, migration V23): once an attempt is `SUBMITTED` or `GRADED` its student sees the score at once. Lock order used everywhere: assessment row first, attempt row second.
 
 ### `POST /api/v1/assessments/{assessmentId}/attempts`
 **Purpose:** Start an attempt, or resume the learner's open one.
@@ -2369,17 +2374,15 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 404 | `ASSESSMENT_NOT_FOUND` | unknown id |
 | 400 | `ASSESSMENT_NOT_PUBLISHED` | status DRAFT |
 | 403 | `ASSESSMENT_FORBIDDEN` | not enrolled / lacks `assessment:take` |
-| 409 | `GRADES_ALREADY_PUBLISHED` | GRADED with published grades |
 | 403 | `MAX_ATTEMPTS_EXCEEDED` | non-offline attempts >= `maxAttempts` |
 
 **Logic:**
 1. `findByIdForUpdate` on the assessment -> 404.
 2. Status must be PUBLISHED -> 400.
 3. Permission `assessment:take` -> 403.
-4. GRADED and `gradesPublished` -> 409.
-5. `now` from injected `Clock`. Find latest IN_PROGRESS attempt of this student; if it has no deadline or `now` is not after the deadline: return it with 200.
-6. If `maxAttempts` set: count attempts with `is_offline_sync = false` (includes the expired open one); >= max -> 403.
-7. Create IN_PROGRESS attempt, `deadlineAt = now + timeLimitMinutes` if limited; return 201.
+4. `now` from injected `Clock`. Find latest IN_PROGRESS attempt of this student; if it has no deadline or `now` is not after the deadline: return it with 200.
+5. If `maxAttempts` set: count attempts with `is_offline_sync = false` (includes the expired open one); >= max -> 403.
+6. Create IN_PROGRESS attempt, `deadlineAt = now + timeLimitMinutes` if limited; return 201.
 
 **Backend techniques:** assessment row `FOR UPDATE` prevents two parallel starts exceeding `maxAttempts` or creating two open attempts; deadline from server clock. An expired open attempt is not resumed and still counts toward the limit until the expiry job or a submit closes it.
 
@@ -2496,9 +2499,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 **Request**
 - Path: `attemptId` UUID. No body.
 
-**Success response:** 200, `AttemptResultResponse` with reveal forced on (any attempt status, including IN_PROGRESS, and regardless of `gradesPublished`): `attemptId`, `assessmentId`, `status`, `gradesPublished` (reports true here = "revealed", not the assessment flag), `totalScore` (= attempt score), `maxPoints` (= assessment total), `submittedAt`, `details[]` (`questionId`, `questionOrder`, `questionType`, `content`, `studentAnswer`, `correctAnswer`, `explanation`, `earnedPoints`, `maxPoints`, `instructorFeedback`). Keys are included.
+**Success response:** 200, `AttemptResultResponse` with scores and keys forced on (any attempt status, including IN_PROGRESS): `attemptId`, `assessmentId`, `status`, `totalScore` (= attempt score), `maxPoints` (= assessment total), `submittedAt`, `details[]` (`questionId`, `questionOrder`, `questionType`, `content`, `studentAnswer`, `correctAnswer`, `explanation`, `earnedPoints`, `maxPoints`, `instructorFeedback`). Keys are included.
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","gradesPublished":true,"totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
 ```
 **Errors**
 
@@ -2510,7 +2513,7 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 **Logic:**
 1. Load attempt -> 404, assessment -> 404.
 2. Permission `assessment:grade` -> 403.
-3. Build result with `revealGrades = true`.
+3. Build result with scores and keys forced on.
 
 **Backend techniques:** read-only, no locks.
 
@@ -2524,9 +2527,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 ```json
 {"answers":[{"questionId":"<uuid>","answerText":"4"}]}
 ```
-**Success response:** 200, `AttemptResultResponse` (fields as in grading view). `correctAnswer`, `explanation`, `earnedPoints`, `instructorFeedback`, `totalScore` are null and `gradesPublished` false unless the attempt is not IN_PROGRESS and (assessment mode PRACTICE or `gradesPublished`). So for PRACTICE the submit result reveals keys and score; for GRADED it hides them until grades are published. Repeating submit on an already SUBMITTED/GRADED attempt returns the current result with 200 (idempotent).
+**Success response:** 200, `AttemptResultResponse` (fields as in grading view). `totalScore`, `earnedPoints` and `instructorFeedback` are shown as soon as the attempt is not IN_PROGRESS, in every mode (owner decision 21/12/2026). `correctAnswer` and `explanation` are shown only for PRACTICE; for GRADED they stay null. An attempt with an essay that is not graded yet has status `SUBMITTED`, shows the points scored so far in `totalScore`, and has `earnedPoints` null for the ungraded essay; the client tells it from a final result by `status`. Repeating submit on an already SUBMITTED/GRADED attempt returns the current result with 200 (idempotent).
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","gradesPublished":true,"totalScore":1.00,"maxPoints":1.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","studentAnswer":"4","correctAnswer":"4","explanation":"Basic","earnedPoints":1.00,"maxPoints":1.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","totalScore":1.00,"maxPoints":1.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","studentAnswer":"4","correctAnswer":null,"explanation":null,"earnedPoints":1.00,"maxPoints":1.00,"instructorFeedback":null}]}
 ```
 **Errors**
 
@@ -2537,7 +2540,6 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 403 | `FORBIDDEN_ATTEMPT` | not the owner |
 | 400 | `ASSESSMENT_NOT_PUBLISHED` | assessment not PUBLISHED |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:take` |
-| 409 | `GRADES_ALREADY_PUBLISHED` | GRADED, grades published, attempt still open |
 | 409 | `ATTEMPT_EXPIRED` | deadline before `now - grace` |
 | 400 | `INVALID_QUESTION` | questionId not in the assessment |
 | 400 | `DUPLICATE_QUESTION_ANSWER` | duplicate questionId |
@@ -2548,13 +2550,12 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 3. Lock attempt row `FOR UPDATE` (waits) and load it -> 404.
 4. Owner check -> 403; assessment PUBLISHED -> 400; `assessment:take` -> 403.
 5. If attempt not IN_PROGRESS: return existing result (step ends here).
-6. GRADED with published grades -> 409.
-7. `deadlines.isExpired(attempt, now)` -> 409.
-8. Validate request answers (unknown/duplicate question -> 400).
-9. Final answers = saved draft overlaid by request answers; `AttemptScorer.scoreAndStore` writes one `attempt_answers` row per question (missing = ""), MC scored by trimmed case-insensitive match to key, ESSAY earned = null; `submittedAt = now`; score = MC sum; status SUBMITTED if any ESSAY else GRADED.
-10. Return result (reveal rule above).
+6. `deadlines.isExpired(attempt, now)` -> 409.
+7. Validate request answers (unknown/duplicate question -> 400).
+8. Final answers = saved draft overlaid by request answers; `AttemptScorer.scoreAndStore` writes one `attempt_answers` row per question (missing = ""), MC scored by trimmed case-insensitive match to key, ESSAY earned = null; `submittedAt = now`; score = MC sum; status SUBMITTED if any ESSAY else GRADED.
+9. Return result (visibility rule above).
 
-**Backend techniques:** lock order assessment then attempt (shared with start, publish-grades, expiry job) avoiding deadlock and serialising against `publishGrades` and in-flight autosaves; server clock + grace (`AttemptDeadlinePolicy`, default 30 s); `AttemptScorer` shared with `AttemptExpiryService`.
+**Backend techniques:** lock order assessment then attempt (shared with start and the expiry job) avoiding deadlock and serialising against in-flight autosaves; server clock + grace (`AttemptDeadlinePolicy`, default 30 s); `AttemptScorer` shared with `AttemptExpiryService`.
 
 ### `PUT /api/v1/attempts/{attemptId}/grade`
 **Purpose:** Grade ESSAY answers of a submitted attempt and add feedback.
@@ -2573,9 +2574,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 ```json
 {"grades":[{"questionId":"<uuid>","earnedPoints":4.5,"instructorFeedback":"Good"}]}
 ```
-**Success response:** 200, `AttemptResultResponse` with reveal forced on (keys included, `gradesPublished` field = true meaning revealed; `status` GRADED or SUBMITTED; `totalScore` = recomputed sum).
+**Success response:** 200, `AttemptResultResponse` with scores and keys forced on (`status` GRADED or SUBMITTED; `totalScore` = recomputed sum).
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","gradesPublished":true,"totalScore":5.50,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":4.50,"maxPoints":5.00,"instructorFeedback":"Good"}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","totalScore":5.50,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":4.50,"maxPoints":5.00,"instructorFeedback":"Good"}]}
 ```
 **Errors**
 
@@ -2585,56 +2586,31 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 404 | `ATTEMPT_NOT_FOUND` / `ASSESSMENT_NOT_FOUND` | unknown |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:grade` |
 | 409 | `CONCURRENT_UPDATE` | another grading transaction holds the attempt lock (NOWAIT), or stale `@Version` |
+| 409 | `ATTEMPT_NOT_GRADABLE` | offline practice record (`offlineSync` true): it has no answer rows and is not a submission |
 | 400 | `ATTEMPT_NOT_SUBMITTED` | attempt IN_PROGRESS |
 | 400 | `INVALID_QUESTION` | questionId not in the assessment |
 | 400 | `NOT_AN_ESSAY_QUESTION` | question is MULTIPLE_CHOICE |
 | 400 | `SCORE_EXCEEDS_MAX` | earnedPoints > question points |
 
 **Logic:**
-1. Attempt's assessment id (no lock) -> 404; assessment `findById` -> 404; permission `assessment:grade` -> 403.
+1. Attempt's assessment id (read without a lock) -> 404; load the assessment (no lock) -> 404; permission `assessment:grade` -> 403.
 2. `findByIdForGrading` (`FOR NO KEY UPDATE NOWAIT`): lock failure -> 409 `CONCURRENT_UPDATE`; missing -> 404.
-3. Status IN_PROGRESS -> 400.
-4. For each grade in order: validate question/type/points; update the answer row if it exists (a question with no answer row is silently skipped). A failure rolls back the whole transaction.
+3. `offlineSync` attempt -> 409 `ATTEMPT_NOT_GRADABLE`. Status IN_PROGRESS -> 400.
+4. For each grade in order: validate question/type/points; update the answer row if it exists (an online attempt has a row for every question, so a missing row only occurs for an offline record, which step 3 already refused). A failure rolls back the whole transaction.
 5. Recompute score = sum of non-null `earned_points`; status GRADED if every answer row has points, else SUBMITTED.
-6. Save attempt; return result (reveal true).
+6. Save attempt; return result (scores and keys forced on).
 
-**Backend techniques:** permission before lock so non-graders cannot hold the lock; pessimistic NOWAIT lock (`lock.timeout=0` hint) on `AssessmentAttemptRepository.findByIdForGrading`; optimistic `@Version`. Not blocked after grades are published (Unverified: no check in code).
-
-### `POST /api/v1/assessments/{assessmentId}/publish-grades`
-**Purpose:** Make scores and correct answers of a GRADED assessment visible to learners.
-**Access:** `assessment:grades:publish` (course creator); `requireCoursePermission`.
-**Request**
-- Path: `assessmentId` UUID. No body.
-
-**Success response:** 200, `AssessmentResponse` with `gradesPublished: true`. Questions include `correctAnswer`/`explanation` only if the caller also holds `assessment:update` (otherwise hidden; in practice the creator holds both).
-```json
-{"id":"<uuid>","courseId":"<uuid>","lessonId":null,"title":"Quiz 1","description":null,"mode":"GRADED","status":"PUBLISHED","timeLimitMinutes":30,"maxAttempts":1,"totalPoints":6.00,"gradesPublished":true,"createdAt":"2026-01-01T00:00:00Z","questions":[]}
-```
-**Errors**
-
-| HTTP | `code` | when |
-|---|---|---|
-| 404 | `ASSESSMENT_NOT_FOUND` | unknown id |
-| 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:grades:publish` |
-| 409 | `UNGRADED_ATTEMPTS_REMAIN` | any attempt with status SUBMITTED |
-
-**Logic:**
-1. Lock assessment `FOR UPDATE` -> 404.
-2. Permission -> 403.
-3. Any SUBMITTED attempt exists -> 409.
-4. Set `gradesPublished = true`, save, return questions (answers per caller rights).
-
-**Backend techniques:** assessment row lock serialises against submit/start/expiry job. Mode and status are not checked: PRACTICE or DRAFT assessments are also flagged (Unverified intent). IN_PROGRESS attempts are not blocked; later submit returns 409, and the job skips published GRADED assessments.
+**Backend techniques:** permission before lock so non-graders cannot hold the lock. Only the attempt row is locked, `FOR NO KEY UPDATE NOWAIT` (`lock.timeout=0` hint on `AssessmentAttemptRepository.findByIdForGrading`): two graders of one attempt never queue, the second gets 409 `CONCURRENT_UPDATE`; graders of different attempts do not interact. The assessment row is not locked because grading no longer depends on any assessment flag. Optimistic `@Version`. Regrading is allowed after the student has seen the score (owner decision 21/12/2026); it is not audited and the student is not notified (KNOWN_ISSUES KI-FINAL-19).
 
 ### `GET /api/v1/attempts/{attemptId}/result`
-**Purpose:** Show the learner their attempt result, hiding grades until allowed.
+**Purpose:** Show the learner their attempt result.
 **Access:** attempt owner and `assessment:take`.
 **Request**
 - Path: `attemptId` UUID. No body.
 
-**Success response:** 200, `AttemptResultResponse`. Reveal rule: `status != IN_PROGRESS` AND (mode PRACTICE OR `gradesPublished`). Revealed: `correctAnswer`, `explanation`, `earnedPoints`, `instructorFeedback`, `totalScore`, and field `gradesPublished` = true. Otherwise those are null, `gradesPublished` false; `studentAnswer`, `maxPoints`, `status`, `submittedAt` are always present (`studentAnswer` null until submitted).
+**Success response:** 200, `AttemptResultResponse`. Visibility rules: while `status` is `IN_PROGRESS` nothing is revealed (`totalScore`, `earnedPoints`, `instructorFeedback`, `correctAnswer`, `explanation` are all null). Once `status` is `SUBMITTED` or `GRADED`, `totalScore` (the points scored so far), per-question `earnedPoints` and `instructorFeedback` are shown in every mode, so a GRADED attempt shows its score at once after submit (owner decision 21/12/2026; the former "publish grades" step no longer exists). `correctAnswer` and `explanation` are shown only for PRACTICE and stay null for GRADED. An attempt with an ungraded essay is `SUBMITTED`: its `totalScore` is partial and the essay's `earnedPoints` is null until graded, so `status` tells the client whether the result is final. `studentAnswer`, `maxPoints`, `status`, `submittedAt` are always present (`studentAnswer` null until submitted).
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","gradesPublished":false,"totalScore":null,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
 ```
 **Errors**
 
@@ -2647,12 +2623,12 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 **Logic:**
 1. Load attempt -> 404; owner -> 403.
 2. Load assessment -> 404; `assessment:take` -> 403.
-3. Build result with the reveal rule.
+3. Build the result with the visibility rules above.
 
 **Backend techniques:** read-only, no locks.
 
 ### Background job (no endpoint): `AttemptExpiryService`
-`@Scheduled` (`app.assessment.expiry-scan-ms` default 60000, `expiry-initial-delay-ms` default 60000, `app.assessment.expiry-enabled` default true; `AssessmentSchedulingConfig` enables scheduling). Finds up to 100 IN_PROGRESS attempts with `deadline_at < now - grace`, excluding GRADED assessments with published grades, oldest first. Per attempt, in its own `TransactionTemplate` transaction: lock assessment, lock attempt, re-check open/expired/not-published, `AttemptScorer.scoreAndStore` with the saved draft and `submittedAt = deadlineAt`, set `auto_submitted = true`. Failures are logged and retried next scan; a batch that closes nothing ends the scan.
+`@Scheduled` (`app.assessment.expiry-scan-ms` default 60000, `expiry-initial-delay-ms` default 60000, `app.assessment.expiry-enabled` default true; `AssessmentSchedulingConfig` enables scheduling). Finds up to 100 IN_PROGRESS attempts with `deadline_at < now - grace`, oldest first, for every assessment (the former exemption of published grades is gone). Per attempt, in its own `TransactionTemplate` transaction: lock assessment, lock attempt, re-check open/expired, `AttemptScorer.scoreAndStore` with the saved draft and `submittedAt = deadlineAt`, set `auto_submitted = true`. Failures are logged and retried next scan; a batch that closes nothing ends the scan.
 
 ## Module: interaction
 

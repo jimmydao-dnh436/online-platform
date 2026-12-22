@@ -1,7 +1,6 @@
 package com.project.online_platform.assessment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -68,22 +67,30 @@ class AttemptExpiryPostgresTest extends AssessmentHttpTestBase {
     }
 
     @Test
-    void attemptsWithinGraceWithoutDeadlineOrOfPublishedGradesAreLeftAlone() throws Exception {
+    void attemptsWithinGraceOrWithoutDeadlineAreLeftAlone() throws Exception {
         Quiz quiz = seedGradedQuiz();
         seedQuestion(quiz.assessment(), 1, "MULTIPLE_CHOICE", "A", "2.00");
         UUID withinGrace = seedOpenAttempt(quiz.assessment(), quiz.student(), 5);
         UUID noDeadline = seedOpenAttempt(quiz.assessment(), seedEnrolled(quiz), -1);
-        Quiz published = seedGradedQuiz();
-        seedQuestion(published.assessment(), 1, "MULTIPLE_CHOICE", "A", "2.00");
-        UUID afterPublish = seedOpenAttempt(published.assessment(), published.student(), 600);
-        assertThat(call(post("/api/v1/assessments/{id}/publish-grades", published.assessment()), published.owner())
-                .status()).isEqualTo(200);
 
         int closed = expiry.scan();
 
         assertThat(closed).isZero();
-        assertThat(List.of(statusOf(withinGrace), statusOf(noDeadline), statusOf(afterPublish)))
-                .containsOnly("IN_PROGRESS");
+        assertThat(List.of(statusOf(withinGrace), statusOf(noDeadline))).containsOnly("IN_PROGRESS");
+    }
+
+    @Test
+    void anExpiredAttemptIsClosedEvenWhenTheDeprecatedGradesPublishedColumnStillHoldsTrue() {
+        Quiz quiz = seedGradedQuiz();
+        seedQuestion(quiz.assessment(), 1, "MULTIPLE_CHOICE", "A", "2.00");
+        UUID attempt = seedOpenAttempt(quiz.assessment(), quiz.student(), 600);
+        // Rows written before V23 may still carry TRUE in the unused column; it must no longer exempt the assessment.
+        jdbc.update("UPDATE assessments SET grades_published = TRUE WHERE id = ?", quiz.assessment());
+
+        int closed = expiry.scan();
+
+        assertThat(closed).isEqualTo(1);
+        assertThat(statusOf(attempt)).isEqualTo("GRADED");
     }
 
     private UUID seedEnrolled(Quiz quiz) {
@@ -106,26 +113,5 @@ class AttemptExpiryPostgresTest extends AssessmentHttpTestBase {
         assertThat(count("SELECT count(*) FROM attempt_answers WHERE attempt_id = ? AND question_id = ?", attempt,
                 choice)).isEqualTo(1);
         assertThat(statusOf(attempt)).isEqualTo("GRADED");
-    }
-
-    @Test
-    void aScanRacingWithPublishGradesNeverScoresAnAttemptAfterThePublication() {
-        Quiz quiz = seedGradedQuiz();
-        seedQuestion(quiz.assessment(), 1, "MULTIPLE_CHOICE", "A", "2.00");
-        UUID attempt = seedOpenAttempt(quiz.assessment(), quiz.student(), 600);
-
-        List<Outcome<Object>> outcomes = ConcurrentRunner.run(List.of(
-                () -> expiry.scan(),
-                () -> publish(quiz)), TIMEOUT);
-
-        outcomes.forEach(o -> assertThat(o.succeeded()).as("call: %s", o.error()).isTrue());
-        // Both orders are legal: the scan closed the attempt first (then publication saw it GRADED), or publication
-        // won and the scan left the attempt open. Never a deadlock and never a score added after publication.
-        assertThat(outcomes.get(1).value()).isEqualTo(200);
-        assertThat(statusOf(attempt)).isIn("GRADED", "IN_PROGRESS");
-    }
-
-    private Object publish(Quiz quiz) throws Exception {
-        return call(post("/api/v1/assessments/{id}/publish-grades", quiz.assessment()), quiz.owner()).status();
     }
 }

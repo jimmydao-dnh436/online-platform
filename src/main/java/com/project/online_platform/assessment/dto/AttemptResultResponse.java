@@ -12,7 +12,6 @@ public record AttemptResultResponse(
         UUID attemptId,
         UUID assessmentId,
         AttemptStatus status,
-        boolean gradesPublished,
         BigDecimal totalScore,
         BigDecimal maxPoints,
         Instant submittedAt,

@@ -288,26 +288,25 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
                 f.attempt())).isEqualTo("SUBMITTED");
     }
 
-    // ------------------------------------------------------------------ (d) publish grades
-
     @Test
-    void gradesCannotBePublishedWhileASubmittedAttemptIsUngradedAndCanOnceItIsGraded() throws Exception {
-        GradingFixture f = seedSubmittedAttempt(1);
-        UUID assessment = jdbc.queryForObject("SELECT assessment_id FROM assessment_attempts WHERE id = ?",
-                UUID.class, f.attempt());
+    void anOfflinePracticeRecordCannotBeGradedAndKeepsItsNullScore() throws Exception {
+        UUID owner = seedUser();
+        UUID student = seedUser();
+        UUID course = seedCourse(owner);
+        enrol(student, course);
+        UUID assessment = seedAssessment(course, owner, "PRACTICE", 1, null);
+        UUID question = seedQuestion(assessment, 1, "ESSAY", null, "10.00");
+        UUID attempt = UUID.randomUUID();
+        // Same shape as AssessmentApiAdapter.recordOfflinePractice: GRADED, offline, no score and no answer rows.
+        jdbc.update("INSERT INTO assessment_attempts (id, assessment_id, student_id, status, score, submitted_at, "
+                + "is_offline_sync) VALUES (?, ?, ?, 'GRADED', NULL, now(), TRUE)", attempt, assessment, student);
 
-        Reply refused = call(post("/api/v1/assessments/{id}/publish-grades", assessment), f.owner());
-        assertThat(refused.status()).isEqualTo(409);
-        assertThat(refused.code()).isEqualTo("UNGRADED_ATTEMPTS_REMAIN");
-        assertThat(jdbc.queryForObject("SELECT grades_published FROM assessments WHERE id = ?", Boolean.class,
-                assessment)).isFalse();
+        Reply reply = grade(attempt, owner, question, "5");
 
-        assertThat(grade(f.attempt(), f.owner(), f.essays().get(0), "4").status()).isEqualTo(200);
-
-        Reply published = call(post("/api/v1/assessments/{id}/publish-grades", assessment), f.owner());
-        assertThat(published.status()).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT grades_published FROM assessments WHERE id = ?", Boolean.class,
-                assessment)).isTrue();
+        assertThat(reply.status()).isEqualTo(409);
+        assertThat(reply.code()).isEqualTo("ATTEMPT_NOT_GRADABLE");
+        assertThat(jdbc.queryForObject("SELECT score FROM assessment_attempts WHERE id = ?", BigDecimal.class,
+                attempt)).isNull();
     }
 
     // ------------------------------------------------------------------ (e) expiry
@@ -336,19 +335,15 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
                 .isEqualTo("IN_PROGRESS");
     }
 
-    // ------------------------------------------------------------------ (f) publish-grades versus an open attempt
+    // ------------------------------------------------------------------ (f) what the student sees of a result
 
     private Reply result(UUID attempt, UUID student) throws Exception {
         return call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .get("/api/v1/attempts/{id}/result", attempt), student);
     }
 
-    private Reply publishGrades(UUID assessment, UUID caller) throws Exception {
-        return call(post("/api/v1/assessments/{id}/publish-grades", assessment), caller);
-    }
-
     @Test
-    void anInProgressAttemptNeverSeesAnswersEvenAfterGradesArePublished() throws Exception {
+    void aGradedMultipleChoiceAttemptShowsItsScoreAtOnceWhenSubmittedButNeverTheKey() throws Exception {
         UUID owner = seedUser();
         UUID student = seedUser();
         UUID course = seedCourse(owner);
@@ -358,64 +353,115 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
         jdbc.update("UPDATE assessment_questions SET explanation = 'because A' WHERE id = ?", question);
         UUID attempt = UUID.fromString(start(assessment, student).text("$.attemptId"));
 
-        // The instructor publishes while the student still holds an unsubmitted attempt.
-        assertThat(publishGrades(assessment, owner).status()).isEqualTo(200);
+        Reply submitted = submit(attempt, student, answer(question, "A"));
+        Reply result = result(attempt, student);
 
-        // Reading the result of an unsubmitted attempt must not reveal the key: the student could copy it and submit.
-        Reply leaked = result(attempt, student);
-        assertThat(leaked.status()).isEqualTo(200);
-        assertThat(leaked.body()).doesNotContain("\"correctAnswer\":\"A\"").doesNotContain("because A");
-    }
-
-    @Test
-    void anAttemptStartedBeforePublishingCannotBeSubmittedAfterGradesArePublished() throws Exception {
-        UUID owner = seedUser();
-        UUID student = seedUser();
-        UUID course = seedCourse(owner);
-        enrol(student, course);
-        UUID assessment = seedAssessment(course, owner, "GRADED", 1, null);
-        UUID question = seedQuestion(assessment, 1, "MULTIPLE_CHOICE", "A", "2.00");
-        UUID attempt = UUID.fromString(start(assessment, student).text("$.attemptId"));
-        assertThat(publishGrades(assessment, owner).status()).isEqualTo(200);
-
-        // The published grades are final: a late submit would add a score that the published results never included.
-        Reply late = submit(attempt, student, answer(question, "A"));
-
-        assertThat(late.status()).isEqualTo(409);
-        assertThat(late.code()).isEqualTo("GRADES_ALREADY_PUBLISHED");
-        assertThat(count("SELECT count(*) FROM attempt_answers WHERE attempt_id = ?", attempt)).isZero();
-        assertThat(jdbc.queryForObject("SELECT status FROM assessment_attempts WHERE id = ?", String.class, attempt))
-                .isEqualTo("IN_PROGRESS");
-    }
-
-    @Test
-    void publishGradesRacingWithASubmitNeverLeavesAScoredAttemptAfterThePublication() {
-        UUID owner = seedUser();
-        UUID student = seedUser();
-        UUID course = seedCourse(owner);
-        enrol(student, course);
-        UUID assessment = seedAssessment(course, owner, "GRADED", 1, null);
-        UUID question = seedQuestion(assessment, 1, "MULTIPLE_CHOICE", "A", "2.00");
-        UUID attempt = unchecked(() -> UUID.fromString(start(assessment, student).text("$.attemptId")));
-
-        List<Outcome<Reply>> outcomes = ConcurrentRunner.run(List.of(
-                () -> submit(attempt, student, answer(question, "A")),
-                () -> publishGrades(assessment, owner)), TIMEOUT);
-
-        outcomes.forEach(o -> assertThat(o.succeeded()).as("call: %s", o.error()).isTrue());
-        // Both orders are legal, but each ends in one consistent state: either the submit won (graded, then published)
-        // or the publish won (and the submit was refused). Never a 500 from a deadlock, never both applied.
-        Reply submitReply = outcomes.get(0).value();
-        Reply publishReply = outcomes.get(1).value();
-        assertThat(publishReply.status()).isEqualTo(200);
-        assertThat(submitReply.status()).isIn(200, 409);
-        String status = jdbc.queryForObject("SELECT status FROM assessment_attempts WHERE id = ?", String.class,
-                attempt);
-        if (submitReply.status() == 200) {
-            assertThat(status).isEqualTo("GRADED");
-        } else {
-            assertThat(submitReply.code()).isEqualTo("GRADES_ALREADY_PUBLISHED");
-            assertThat(status).isEqualTo("IN_PROGRESS");
+        // No publication step: the score and the per-question points are in the submit response and in the result.
+        for (Reply reply : List.of(submitted, result)) {
+            assertThat(reply.status()).isEqualTo(200);
+            assertThat(JsonPath.<String>read(reply.body(), "$.status")).isEqualTo("GRADED");
+            assertThat(JsonPath.<Number>read(reply.body(), "$.totalScore").doubleValue()).isEqualTo(2.0);
+            assertThat(JsonPath.<Number>read(reply.body(), "$.details[0].earnedPoints").doubleValue()).isEqualTo(2.0);
+            assertThat(JsonPath.<Object>read(reply.body(), "$.details[0].correctAnswer")).isNull();
+            assertThat(JsonPath.<Object>read(reply.body(), "$.details[0].explanation")).isNull();
+            assertThat(reply.body()).doesNotContain("because A").doesNotContain("gradesPublished");
         }
+    }
+
+    @Test
+    void anAttemptWithAnUngradedEssayStaysSubmittedWithItsPartialScoreUntilTheEssayIsGraded() throws Exception {
+        GradingFixture f = seedSubmittedAttempt(1);
+        UUID student = jdbc.queryForObject("SELECT student_id FROM assessment_attempts WHERE id = ?", UUID.class,
+                f.attempt());
+
+        Reply before = result(f.attempt(), student);
+
+        // The auto-graded choice question (1 point) counts already; the essay has no points or feedback yet.
+        assertThat(before.status()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(before.body(), "$.status")).isEqualTo("SUBMITTED");
+        assertThat(JsonPath.<Number>read(before.body(), "$.totalScore").doubleValue()).isEqualTo(1.0);
+        assertThat(JsonPath.<Object>read(before.body(), "$.details[1].earnedPoints")).isNull();
+        assertThat(JsonPath.<Object>read(before.body(), "$.details[1].instructorFeedback")).isNull();
+
+        assertThat(grade(f.attempt(), f.owner(), f.essays().get(0), "4").status()).isEqualTo(200);
+        Reply after = result(f.attempt(), student);
+
+        assertThat(JsonPath.<String>read(after.body(), "$.status")).isEqualTo("GRADED");
+        assertThat(JsonPath.<Number>read(after.body(), "$.totalScore").doubleValue()).isEqualTo(5.0);
+        assertThat(JsonPath.<Number>read(after.body(), "$.details[1].earnedPoints").doubleValue()).isEqualTo(4.0);
+        assertThat(after.text("$.details[1].instructorFeedback")).isEqualTo("by 4");
+        assertThat(JsonPath.<Object>read(after.body(), "$.details[0].correctAnswer")).isNull();
+    }
+
+    @Test
+    void aGradedAttemptCanStillBeRegradedAndTheStudentSeesTheNewScore() throws Exception {
+        GradingFixture f = seedSubmittedAttempt(1);
+        UUID student = jdbc.queryForObject("SELECT student_id FROM assessment_attempts WHERE id = ?", UUID.class,
+                f.attempt());
+        assertThat(grade(f.attempt(), f.owner(), f.essays().get(0), "4").status()).isEqualTo(200);
+
+        // The score was visible after the first grade; regrading is allowed (no publication lock any more).
+        assertThat(grade(f.attempt(), f.owner(), f.essays().get(0), "9").status()).isEqualTo(200);
+
+        assertThat(JsonPath.<Number>read(result(f.attempt(), student).body(), "$.totalScore").doubleValue())
+                .isEqualTo(10.0);
+        assertScoreMatchesAnswers(f.attempt());
+    }
+
+    @Test
+    void aPracticeResultStillShowsTheKeyAndTheExplanation() throws Exception {
+        UUID owner = seedUser();
+        UUID student = seedUser();
+        UUID course = seedCourse(owner);
+        enrol(student, course);
+        UUID assessment = seedAssessment(course, owner, "PRACTICE", 1, null);
+        UUID question = seedQuestion(assessment, 1, "MULTIPLE_CHOICE", "A", "2.00");
+        jdbc.update("UPDATE assessment_questions SET explanation = 'because A' WHERE id = ?", question);
+        UUID attempt = UUID.fromString(start(assessment, student).text("$.attemptId"));
+        assertThat(submit(attempt, student, answer(question, "A")).status()).isEqualTo(200);
+
+        Reply result = result(attempt, student);
+
+        assertThat(JsonPath.<Number>read(result.body(), "$.totalScore").doubleValue()).isEqualTo(2.0);
+        assertThat(result.text("$.details[0].correctAnswer")).isEqualTo("A");
+        assertThat(result.text("$.details[0].explanation")).isEqualTo("because A");
+    }
+
+    @Test
+    void anAttemptInProgressExposesNeitherTheKeyNorAnyScoreThroughTheResultEndpoint() throws Exception {
+        UUID owner = seedUser();
+        UUID student = seedUser();
+        UUID course = seedCourse(owner);
+        enrol(student, course);
+        UUID assessment = seedAssessment(course, owner, "GRADED", 1, null);
+        UUID question = seedQuestion(assessment, 1, "MULTIPLE_CHOICE", "A", "2.00");
+        jdbc.update("UPDATE assessment_questions SET explanation = 'because A' WHERE id = ?", question);
+        UUID attempt = UUID.fromString(start(assessment, student).text("$.attemptId"));
+
+        Reply result = result(attempt, student);
+
+        // An unsubmitted attempt must not reveal the key: the student could copy it into a submission.
+        assertThat(result.status()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(result.body(), "$.status")).isEqualTo("IN_PROGRESS");
+        assertThat(JsonPath.<Object>read(result.body(), "$.totalScore")).isNull();
+        assertThat(JsonPath.<Object>read(result.body(), "$.details[0].earnedPoints")).isNull();
+        assertThat(JsonPath.<Object>read(result.body(), "$.details[0].correctAnswer")).isNull();
+        assertThat(JsonPath.<Object>read(result.body(), "$.details[0].explanation")).isNull();
+        assertThat(result.body()).doesNotContain("because A");
+    }
+
+    @Test
+    void aStudentCannotReadTheResultOfAnotherStudentsAttempt() throws Exception {
+        GradingFixture f = seedSubmittedAttempt(0);
+        UUID course = jdbc.queryForObject("SELECT a.course_id FROM assessments a JOIN assessment_attempts t "
+                + "ON t.assessment_id = a.id WHERE t.id = ?", UUID.class, f.attempt());
+        UUID otherStudent = seedUser();
+        enrol(otherStudent, course);
+
+        Reply reply = result(f.attempt(), otherStudent);
+
+        assertThat(reply.status()).isEqualTo(403);
+        assertThat(reply.code()).isEqualTo("FORBIDDEN_ATTEMPT");
+        assertThat(reply.body()).doesNotContain("totalScore");
     }
 }

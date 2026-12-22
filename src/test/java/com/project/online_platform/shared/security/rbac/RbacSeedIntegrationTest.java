@@ -2,6 +2,7 @@ package com.project.online_platform.shared.security.rbac;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,7 +58,7 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
             assertEquals(RbacTestPolicies.EXPECTED_SEED.get(role), registry.permissionsOf(role), role.code());
         }
         // Spot check through the policy the services really use.
-        assertTrue(policy.allows(Set.of(RoleCode.COURSE_ADMIN), Permission.ASSESSMENT_GRADES_PUBLISH));
+        assertTrue(policy.allows(Set.of(RoleCode.COURSE_ADMIN), Permission.ASSESSMENT_GRADE));
         assertTrue(!policy.allows(Set.of(RoleCode.STUDENT), Permission.ASSESSMENT_GRADE));
     }
 
@@ -84,16 +85,18 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
         Set<RbacTables.Grant> actual = new HashSet<>(tables.grants());
         Set<RbacTables.Grant> expected = new HashSet<>(RbacTestPolicies.seededTables().grants());
         assertEquals(expected, actual);
-        // 19 grants in the default matrix: the 16 of V8, INSTRUCTOR > course:learners:read from V16, and the two
-        // discussion:moderate grants from V21 (guards a silent duplicate that a Set would hide).
-        assertEquals(19, tables.grants().size());
+        // 18 grants in the default matrix: the 16 of V8, INSTRUCTOR > course:learners:read from V16, the two
+        // discussion:moderate grants from V21, minus assessment:grades:publish removed by V23 (guards a silent
+        // duplicate that a Set would hide).
+        assertEquals(18, tables.grants().size());
         assertEquals(5, tables.roles().size());
-        assertEquals(17, tables.permissions().size());
+        assertEquals(16, tables.permissions().size());
+        assertFalse(tables.permissions().containsKey("assessment:grades:publish"));
     }
 
     @Test
     void flywayRecordedV8AndV16AsApplied() {
-        for (String version : List.of("8", "16", "21")) {
+        for (String version : List.of("8", "16", "21", "23")) {
             Boolean success = jdbc.queryForObject(
                     "SELECT success FROM flyway_schema_history WHERE version = ?", Boolean.class, version);
 
@@ -208,7 +211,7 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
     @Test
     void theRolledBackRowsNeverReachedTheDatabase() {
         // The tests above insert and delete inside rolled-back transactions; nothing may have leaked.
-        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
+        assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM permissions WHERE code = 'report:export'", Integer.class));
     }
 
@@ -278,6 +281,19 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
                     + ".role_permissions WHERE permission_code = 'discussion:moderate' ORDER BY 1", String.class));
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + schema
                     + ".permissions WHERE code = 'discussion:moderate' AND scope = 'COURSE'", Integer.class));
+
+            // V23 on top of that database removes assessment:grades:publish (its grant first, then the permission),
+            // keeps every other row and leaves the deprecated grades_published column in place.
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + schema
+                    + ".role_permissions WHERE permission_code = 'assessment:grades:publish'", Integer.class));
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("23").load().migrate();
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + schema
+                    + ".role_permissions WHERE permission_code = 'assessment:grades:publish'", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + schema
+                    + ".permissions WHERE code = 'assessment:grades:publish'", Integer.class));
+            assertEquals(18, jdbc.queryForObject("SELECT count(*) FROM " + schema + ".role_permissions", Integer.class));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_schema = ? "
+                    + "AND table_name = 'assessments' AND column_name = 'grades_published'", Integer.class, schema));
         } finally {
             jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }

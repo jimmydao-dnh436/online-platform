@@ -11,9 +11,11 @@ It prepares three public categories, three published courses, twelve text lesson
 
 Both addresses use the reserved `example.org` domain; no real person receives mail. The script does not set a fixed password. Give it a strong password through `SEED_ACCOUNT_PASSWORD`, record that password in your secure local handover notes, and do not commit it. An existing ADMIN account is needed to create categories. It may be the optional application admin seed; supply its credentials through environment variables. The script does not create or change ADMIN credentials.
 
+> `seed.mjs` is the supported entry point. `index.mjs` and the other `.mjs` modules in this folder (`accounts`, `api`, `catalog`, `courses-*`, `data`, `learning`, `moderation`) are a larger, experimental loader and are not covered by this guide.
+
 ## Run
 
-Start the **normal** backend profile with PostgreSQL and migrations V1–V22. Do not use `spring.profiles.active=demo`: that old profile resets tables and uses stand-in services. From the repository root, with Node.js 20 or newer:
+Start the **normal** backend profile with PostgreSQL and migrations V1–V23. Do not use `spring.profiles.active=demo`: that old profile resets tables and uses stand-in services. From the repository root, with Node.js 20 or newer:
 
 ```powershell
 node scripts/seed-demo/seed.mjs --check

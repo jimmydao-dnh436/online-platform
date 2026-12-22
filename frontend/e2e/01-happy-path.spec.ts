@@ -243,10 +243,14 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     expect(submitRes.status()).toBe(200);
     const submitBody = await submitRes.json();
     expect(submitBody.status).toBe('SUBMITTED');
-    expect(submitBody.gradesPublished).toBe(false);
-    expect(submitBody.totalScore).toBeNull();
+    // The score is visible right after submission. The essay is not graded yet, so it is the partial score (the
+    // multiple-choice part only) and the attempt stays SUBMITTED; the correct answers of a GRADED assessment stay hidden.
+    expect(Number(submitBody.totalScore)).toBe(5);
+    for (const d of submitBody.details) {
+      expect(d.correctAnswer).toBeNull();
+    }
 
-    // 6. Instructor chấm câu tự luận (4.5đ) & công bố điểm -> Learner xem được tổng điểm cuối cùng (5 + 4.5 = 9.5đ)
+    // 6. Instructor chấm câu tự luận (4.5đ) -> attempt chuyển GRADED, Learner xem được tổng điểm cuối cùng (5 + 4.5 = 9.5đ)
     const gradeRes = await request.put(`${API_BASE}/attempts/${attempt.attemptId}/grade`, {
       headers: authHeaders(instructor.accessToken),
       data: {
@@ -262,18 +266,19 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     expect(gradeRes.status()).toBe(200);
     expect((await gradeRes.json()).status).toBe('GRADED');
 
-    const pubGradesRes = await request.post(
+    // The "publish grades" endpoint was removed: it no longer exists.
+    const removedRes = await request.post(
       `${API_BASE}/assessments/${assessment.id}/publish-grades`,
       { headers: authHeaders(instructor.accessToken) },
     );
-    expect(pubGradesRes.status()).toBe(200);
+    expect([404, 405]).toContain(removedRes.status());
 
     const finalResultRes = await request.get(`${API_BASE}/attempts/${attempt.attemptId}/result`, {
       headers: authHeaders(learner.accessToken),
     });
     expect(finalResultRes.status()).toBe(200);
     const finalResult = await finalResultRes.json();
-    expect(finalResult.gradesPublished).toBe(true);
+    expect(finalResult.status).toBe('GRADED');
     expect(Number(finalResult.totalScore)).toBe(9.5);
   });
 });

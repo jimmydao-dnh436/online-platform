@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.constraints.Positive;
+
 import com.project.online_platform.shared.error.ApiExceptionHandler;
 
 /**
@@ -91,8 +93,31 @@ class FrameworkExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
+    // A constraint on a single controller parameter raises HandlerMethodValidationException (Spring 6.1+).
+    @Test
+    void failedConstraintOnARequestParameterIsValidationErrorWithCodeAndErrorsMap() throws Exception {
+        mvc.perform(get("/probe/page").param("size", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.instance").value("/probe/page"))
+                .andExpect(jsonPath("$.errors.size").value("must be greater than 0"));
+    }
+
+    @Test
+    void aParameterThatSatisfiesItsConstraintIsStillAccepted() throws Exception {
+        mvc.perform(get("/probe/page").param("size", "5"))
+                .andExpect(status().isOk());
+    }
+
     @RestController
     static class ProbeController {
+
+        @GetMapping("/probe/page")
+        String page(@RequestParam("size") @Positive int size) {
+            return "size " + size;
+        }
 
         @PostMapping(value = "/probe/echo", consumes = MediaType.APPLICATION_JSON_VALUE)
         String echo(@RequestBody java.util.Map<String, String> body) {

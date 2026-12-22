@@ -32,4 +32,5 @@ public interface AssessmentRepository extends JpaRepository<AssessmentEntity, UU
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM AssessmentEntity a WHERE a.id = :id")
     Optional<AssessmentEntity> findByIdForUpdate(@Param("id") UUID id);
+
 }

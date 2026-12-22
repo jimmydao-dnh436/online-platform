@@ -101,11 +101,6 @@ public class AssessmentExecutionService {
         }
         requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
 
-        if (assessment.getMode() == AssessmentMode.GRADED && assessment.isGradesPublished()) {
-            throw new ApiException(HttpStatus.CONFLICT, "GRADES_ALREADY_PUBLISHED",
-                    "Cannot start a new attempt after grades have been published");
-        }
-
         Instant now = Instant.now(clock);
         Optional<AssessmentAttemptEntity> activeOpt = attempts
                 .findFirstByAssessmentIdAndStudentIdAndStatusOrderByStartedAtDesc(
@@ -213,14 +208,14 @@ public class AssessmentExecutionService {
         requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
 
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
-        return buildResultInternal(assessment, attempt, questionList, true);
+        return buildResultInternal(assessment, attempt, questionList, true, true);
     }
 
     @Transactional
     public AttemptResultResponse submitAttempt(UUID attemptId, UUID studentId, SubmitAttemptRequest req) {
         // Only the assessment id is read before the lock: loading the attempt first would cache a status that a
-        // concurrent submit may be about to change. Locking the assessment row (same order as startAttempt and
-        // publishGrades, so no deadlock) serialises this submit against publishGrades, then the attempt is read fresh.
+        // concurrent submit may be about to change. Locking the assessment row (same order as startAttempt and the
+        // expiry job, so no deadlock) serialises this submit against them, then the attempt is read fresh.
         UUID assessmentId = attempts.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
@@ -243,13 +238,6 @@ public class AssessmentExecutionService {
 
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
             return buildResult(assessment, attempt, questionList);
-        }
-
-        // Published grades are final. An attempt left open (for example one without a time limit) must not be
-        // scorable afterwards, or the student could read the revealed key and submit it for full marks.
-        if (assessment.getMode() == AssessmentMode.GRADED && assessment.isGradesPublished()) {
-            throw new ApiException(HttpStatus.CONFLICT, "GRADES_ALREADY_PUBLISHED",
-                    "Grades have already been published, so this attempt can no longer be submitted");
         }
 
         Instant now = Instant.now(clock);
@@ -294,6 +282,12 @@ public class AssessmentExecutionService {
         // 2. Then lock the attempt without waiting (see the repository): a concurrent grader is answered 409 instead
         //    of being queued. The attempt is loaded here for the first time, so its status is the locked, current one.
         AssessmentAttemptEntity attempt = loadAttemptForGrading(attemptId);
+        // An offline practice record is history, not a submission: it has no answer rows and its score is
+        // deliberately null, so "grading" it would store nothing and silently turn the score into 0.
+        if (attempt.isOfflineSync()) {
+            throw new ApiException(HttpStatus.CONFLICT, "ATTEMPT_NOT_GRADABLE",
+                    "An offline practice record is not a submission and cannot be graded");
+        }
         if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ATTEMPT_NOT_SUBMITTED", "Cannot grade an in-progress attempt");
         }
@@ -337,32 +331,7 @@ public class AssessmentExecutionService {
         attempt.setStatus(allGraded ? AttemptStatus.GRADED : AttemptStatus.SUBMITTED);
         attempts.save(attempt);
 
-        return buildResultInternal(assessment, attempt, questionList, true);
-    }
-
-    @Transactional
-    public AssessmentResponse publishGrades(UUID assessmentId, UUID callerId) {
-        AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        CourseRoles roles = requireCoursePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_GRADES_PUBLISH);
-
-        if (attempts.existsByAssessmentIdAndStatus(assessmentId, AttemptStatus.SUBMITTED)) {
-            throw new ApiException(HttpStatus.CONFLICT, "UNGRADED_ATTEMPTS_REMAIN",
-                    "Cannot publish grades while submitted attempts still have ungraded essay questions");
-        }
-
-        assessment.setGradesPublished(true);
-        assessments.save(assessment);
-
-        boolean canAuthor = accessPolicy.allows(roles, Permission.ASSESSMENT_UPDATE);
-        List<AssessmentResponse.QuestionDto> questionDtos = questions
-                .findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)
-                .stream()
-                .map(q -> canAuthor
-                        ? AssessmentResponse.QuestionDto.withAnswer(q)
-                        : AssessmentResponse.QuestionDto.withoutAnswer(q))
-                .toList();
-        return AssessmentResponse.from(assessment, questionDtos);
+        return buildResultInternal(assessment, attempt, questionList, true, true);
     }
 
     @Transactional(readOnly = true)
@@ -420,19 +389,25 @@ public class AssessmentExecutionService {
         }
     }
 
+    /**
+     * The student's view. Nothing is exposed while the attempt is IN_PROGRESS: the key could still be used in its own
+     * submission. Once it is submitted the score, the earned points and the instructor feedback are shown at once, for
+     * every mode; an attempt with ungraded essays is still SUBMITTED and shows only the points scored so far. The key
+     * and the explanations are shown only for PRACTICE, never for GRADED.
+     */
     private AttemptResultResponse buildResult(AssessmentEntity assessment,
                                               AssessmentAttemptEntity attempt,
                                               List<AssessmentQuestionEntity> questionList) {
-        // An unsubmitted attempt never sees the key or the explanations: it could still use them in its own submission.
-        boolean revealGrades = attempt.getStatus() != AttemptStatus.IN_PROGRESS
-                && (assessment.getMode() == AssessmentMode.PRACTICE || assessment.isGradesPublished());
-        return buildResultInternal(assessment, attempt, questionList, revealGrades);
+        boolean submitted = attempt.getStatus() != AttemptStatus.IN_PROGRESS;
+        return buildResultInternal(assessment, attempt, questionList, submitted,
+                submitted && assessment.getMode() == AssessmentMode.PRACTICE);
     }
 
     private AttemptResultResponse buildResultInternal(AssessmentEntity assessment,
                                                       AssessmentAttemptEntity attempt,
                                                       List<AssessmentQuestionEntity> questionList,
-                                                      boolean revealGrades) {
+                                                      boolean showScore,
+                                                      boolean showKey) {
         Map<UUID, AttemptAnswerEntity> ansMap = answers.findByAttemptId(attempt.getId()).stream()
                 .collect(Collectors.toMap(AttemptAnswerEntity::getQuestionId, Function.identity()));
 
@@ -445,19 +420,18 @@ public class AssessmentExecutionService {
                     q.getQuestionType(),
                     q.getContent(),
                     ans != null ? ans.getAnswerText() : null,
-                    revealGrades ? q.getCorrectAnswer() : null,
-                    revealGrades ? q.getExplanation() : null,
-                    revealGrades && ans != null ? ans.getEarnedPoints() : null,
+                    showKey ? q.getCorrectAnswer() : null,
+                    showKey ? q.getExplanation() : null,
+                    showScore && ans != null ? ans.getEarnedPoints() : null,
                     q.getPoints(),
-                    revealGrades && ans != null ? ans.getInstructorFeedback() : null));
+                    showScore && ans != null ? ans.getInstructorFeedback() : null));
         }
 
         return new AttemptResultResponse(
                 attempt.getId(),
                 assessment.getId(),
                 attempt.getStatus(),
-                revealGrades,
-                revealGrades ? attempt.getScore() : null,
+                showScore ? attempt.getScore() : null,
                 assessment.getTotalPoints(),
                 attempt.getSubmittedAt(),
                 detailDtos);
