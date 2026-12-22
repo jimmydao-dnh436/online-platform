@@ -1,7 +1,0 @@
-column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
-id,uuid,NO,gen_random_uuid(),,,
-user_id,uuid,NO,,,,
-token_hash,character varying,NO,,64,,
-expires_at,timestamp with time zone,NO,,,,
-revoked_at,timestamp with time zone,YES,,,,
-created_at,timestamp with time zone,NO,CURRENT_TIMESTAMP,,,

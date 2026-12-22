@@ -1,7 +1,0 @@
-column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
-id,uuid,NO,,,,
-course_id,uuid,NO,,,,
-author_id,uuid,NO,,,,
-title,character varying,NO,,200,,
-content,text,NO,,,,
-created_at,timestamp with time zone,NO,,,,

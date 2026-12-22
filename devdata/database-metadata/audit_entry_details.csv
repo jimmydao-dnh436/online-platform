@@ -1,4 +1,0 @@
-column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
-audit_entry_id,uuid,NO,,,,
-detail_key,character varying,NO,,32,,
-detail_value,character varying,YES,,500,,

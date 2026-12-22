@@ -1,8 +1,0 @@
-column_name,data_type,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale
-id,uuid,NO,,,,
-course_id,uuid,NO,,,,
-user_id,uuid,NO,,,,
-can_grade,boolean,NO,false,,,
-added_by,uuid,NO,,,,
-added_at,timestamp with time zone,NO,,,,
-updated_at,timestamp with time zone,NO,,,,
