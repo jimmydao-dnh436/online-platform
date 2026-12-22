@@ -6,8 +6,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.project.online_platform.pkg.security.AccountSession;
-import com.project.online_platform.pkg.security.AccountSessionLookup;
+import com.project.online_platform.shared.security.AccountSession;
+import com.project.online_platform.shared.security.AccountSessionLookup;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.repository.UserRepository;
 

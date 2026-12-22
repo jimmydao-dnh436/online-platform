@@ -34,7 +34,7 @@ public class LoginService {
      * Spring already hides whether the identifier exists: an unknown identifier and a wrong password both
      * end as {@code BadCredentialsException}, and an unknown identifier still costs one BCrypt comparison.
      *
-     * @throws com.project.online_platform.pkg.exception.ApiException {@code 401} for an unknown identifier
+     * @throws com.project.online_platform.shared.error.ApiException {@code 401} for an unknown identifier
      *         or a wrong password, {@code 403} when the password is right but the account is locked
      */
     @Transactional

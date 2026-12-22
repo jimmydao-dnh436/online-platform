@@ -19,7 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.ProfileResponse;
 import com.project.online_platform.user.dto.RegisterRequest;
 import com.project.online_platform.user.model.AccountStatus;

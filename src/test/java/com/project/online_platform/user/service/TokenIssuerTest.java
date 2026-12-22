@@ -12,7 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.jwt.JwtUtils;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.model.PlatformRole;
 

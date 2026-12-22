@@ -24,8 +24,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 
-import com.project.online_platform.pkg.exception.ApiException;
 import com.project.online_platform.shared.contract.UserAccountView;
+import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.model.AccountStatus;
 import com.project.online_platform.user.model.PlatformRole;
 import com.project.online_platform.user.model.UserEntity;

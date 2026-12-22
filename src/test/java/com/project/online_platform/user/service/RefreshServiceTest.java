@@ -22,7 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.dto.RefreshTokenRequest;
 import com.project.online_platform.user.model.AccountStatus;

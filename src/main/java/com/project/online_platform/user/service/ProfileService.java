@@ -22,7 +22,7 @@ public class ProfileService {
      * Reads the account from the database on every call, so the answer is always current even though the
      * access token was issued earlier. A locked account is still returned, with its status.
      *
-     * @throws com.project.online_platform.pkg.exception.ApiException {@code 404 USER_NOT_FOUND} when the account
+     * @throws com.project.online_platform.shared.error.ApiException {@code 404 USER_NOT_FOUND} when the account
      *         was deleted after the token was issued (soft-deleted rows are invisible to the repository)
      */
     @Transactional(readOnly = true)

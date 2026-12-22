@@ -12,7 +12,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.UUID;
 
+import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.error.ApiExceptionHandler;
 import com.project.online_platform.user.dto.*;
+import com.project.online_platform.user.model.AccountStatus;
+import com.project.online_platform.user.model.PlatformRole;
 import com.project.online_platform.user.service.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,11 +32,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
-import com.project.online_platform.pkg.exception.ApiException;
-import com.project.online_platform.pkg.exception.GlobalExceptionHandler;
-import com.project.online_platform.user.model.AccountStatus;
-import com.project.online_platform.user.model.PlatformRole;
 
 /**
  * Checks the HTTP contract (status codes and JSON shapes) of docs/api/auth-api.md.
@@ -70,7 +69,7 @@ class AuthControllerTest {
                                             refreshService, logoutService,
                                             profileService, changePasswordService,
                                             passwordResetService))
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new ApiExceptionHandler())
                 // Standalone MockMvc does not register this resolver; it is what fills @AuthenticationPrincipal.
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();

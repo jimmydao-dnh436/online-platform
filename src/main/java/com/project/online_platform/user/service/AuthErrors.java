@@ -2,7 +2,7 @@ package com.project.online_platform.user.service;
 
 import org.springframework.http.HttpStatus;
 
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 
 /** The errors of the auth module, defined once so that every use case reports them identically. */
 final class AuthErrors {

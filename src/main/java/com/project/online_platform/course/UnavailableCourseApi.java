@@ -18,9 +18,8 @@ import com.project.online_platform.shared.error.ApiException;
  * Stand-in for the Course module while no module provides a real {@link CourseApi}.
  * <p>
  * {@code @Fallback}: Spring uses this bean only when there is no other {@code CourseApi} bean, so the
- * application starts even before the Course module is merged. Once the Course module (or the {@code demo}
- * profile) registers its own implementation, Spring uses that one and ignores this class; nothing else
- * has to change.
+ * application starts even before the Course module is merged. Once the Course module registers its own
+ * implementation, Spring uses that one and ignores this class; nothing else has to change.
  * <p>
  * Every method answers 503 FEATURE_NOT_READY, the rule used when the module that owns the data is not
  * available (docs/api/admin-api.md).

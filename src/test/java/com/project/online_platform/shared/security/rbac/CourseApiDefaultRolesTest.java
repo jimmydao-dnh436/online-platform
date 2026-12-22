@@ -19,7 +19,7 @@ import com.project.online_platform.shared.error.ApiException;
 
 /**
  * The default {@code CourseApi.courseRolesOf}, used by implementations that only define the three older boolean checks
- * (such as test stubs or {@code DemoCourseApi}), while {@code UnavailableCourseApi} continues to propagate its
+ * (such as test stubs), while {@code UnavailableCourseApi} continues to propagate its
  * {@code 503 FEATURE_NOT_READY} failure through {@code canManageCourse}.
  */
 class CourseApiDefaultRolesTest {

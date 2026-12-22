@@ -52,7 +52,7 @@ class AccountAdministrationService implements AccountAdministration {
      * Unlocking changes only the status: it neither bumps the version nor brings the revoked tokens back, so the
      * user logs in again.
      *
-     * @throws com.project.online_platform.pkg.exception.ApiException {@code 404 USER_NOT_FOUND} when there is no
+     * @throws com.project.online_platform.shared.error.ApiException {@code 404 USER_NOT_FOUND} when there is no
      *         live account with this id
      */
     @Override

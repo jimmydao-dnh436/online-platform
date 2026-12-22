@@ -19,24 +19,13 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * Error format of the Learning, Administration, Course, Interaction, Assessment, Offline and Accessibility
- * controllers, identical to docs/api/auth-api.md: {@code type=about:blank}, title, status, detail, instance,
- * {@code code}; validation errors add an {@code errors} map (field -> message).
- * <p>
- * Scoped with {@code basePackages} so it never competes with the handler of another module: the {@code user}
- * module keeps its own {@code pkg.exception.ApiException} and the unscoped
- * {@code pkg.exception.GlobalExceptionHandler}. This advice has the highest precedence, so inside the packages
- * below it answers first; elsewhere the pkg handler is still the one that applies.
- * A module that wants the same format adds its package here.
+ * Error format of every controller, identical to docs/api/auth-api.md: {@code type=about:blank}, title,
+ * status, detail, instance, {@code code}; validation errors add an {@code errors} map (field -> message).
+ * Only errors raised inside controllers reach this class; authentication failures happen earlier, in the
+ * security filter chain. Errors raised by Spring MVC itself are answered by {@link FrameworkExceptionHandler}.
+ * Go equivalent: the single error-writing helper every handler returns through.
  */
-@RestControllerAdvice(basePackages = {
-        "com.project.online_platform.learning",
-        "com.project.online_platform.admin",
-        "com.project.online_platform.course",
-        "com.project.online_platform.interaction",
-        "com.project.online_platform.assessment",
-        "com.project.online_platform.offline",
-        "com.project.online_platform.accessibility" })
+@RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ApiExceptionHandler {
 

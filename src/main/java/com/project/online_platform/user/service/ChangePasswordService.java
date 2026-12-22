@@ -12,8 +12,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.project.online_platform.pkg.exception.ApiException;
-import com.project.online_platform.pkg.security.KeyedRateLimiter;
+import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.shared.security.KeyedRateLimiter;
 import com.project.online_platform.user.dto.ChangePasswordRequest;
 import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.PasswordResetTokenRepository;

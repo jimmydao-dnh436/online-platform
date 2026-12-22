@@ -3,7 +3,6 @@ package com.project.online_platform.shared.security;
 import java.security.Principal;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -16,43 +15,21 @@ import jakarta.servlet.http.HttpServletRequest;
  * {@code sub} claim is the user id (UUID) and the {@code roles} claim maps to {@code ROLE_USER} /
  * {@code ROLE_ADMIN}, so {@link Principal#getName()} is the user id and
  * {@link HttpServletRequest#isUserInRole(String)} answers the platform role.
- * <p>
- * Local testing before the auth module is merged: set {@code app.dev.allow-user-id-header=true}
- * (never on staging or production) and send {@code X-User-Id: <uuid>} and optionally
- * {@code X-User-Role: ADMIN}. Both headers are ignored when the property is false (default).
  */
 @Component
 public class CurrentUserProvider {
 
-    public static final String DEV_USER_HEADER = "X-User-Id";
-    public static final String DEV_ROLE_HEADER = "X-User-Role";
-
-    private final boolean allowDevHeaders;
-
-    public CurrentUserProvider(@Value("${app.dev.allow-user-id-header:false}") boolean allowDevHeaders) {
-        this.allowDevHeaders = allowDevHeaders;
-    }
-
     public UUID requireUserId(HttpServletRequest request) {
         Principal principal = request.getUserPrincipal();
-        if (principal != null) {
-            return parse(principal.getName());
+        if (principal == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Authentication is required");
         }
-        if (allowDevHeaders) {
-            String header = request.getHeader(DEV_USER_HEADER);
-            if (header != null && !header.isBlank()) {
-                return parse(header.trim());
-            }
-        }
-        throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Authentication is required");
+        return parse(principal.getName());
     }
 
     /** Platform role ADMIN (FR-ACC-11). Checked again here so admin services never rely only on URL rules. */
     public boolean isAdmin(HttpServletRequest request) {
-        if (request.isUserInRole("ADMIN")) {
-            return true;
-        }
-        return allowDevHeaders && "ADMIN".equalsIgnoreCase(request.getHeader(DEV_ROLE_HEADER));
+        return request.isUserInRole("ADMIN");
     }
 
     public void requireAdmin(HttpServletRequest request) {

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.jwt.JwtUtils;
 
 /**
  * Shared set-up for tests that call the real HTTP layer (real security chain, real JWT verification, real services and

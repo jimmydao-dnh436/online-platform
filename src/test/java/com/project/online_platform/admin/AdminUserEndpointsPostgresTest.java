@@ -22,7 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.jayway.jsonpath.JsonPath;
-import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.jwt.JwtUtils;
 import com.project.online_platform.support.PostgresIntegrationTest;
 
 /**

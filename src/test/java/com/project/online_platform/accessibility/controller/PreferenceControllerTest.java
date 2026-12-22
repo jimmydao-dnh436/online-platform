@@ -30,7 +30,7 @@ import com.project.online_platform.accessibility.dto.PreferenceResponse;
 import com.project.online_platform.accessibility.dto.UpdatePreferenceRequest;
 import com.project.online_platform.accessibility.model.ThemeMode;
 import com.project.online_platform.accessibility.service.PreferenceService;
-import com.project.online_platform.pkg.exception.GlobalExceptionHandler;
+import com.project.online_platform.shared.error.ApiExceptionHandler;
 
 @ExtendWith(MockitoExtension.class)
 class PreferenceControllerTest {
@@ -43,7 +43,7 @@ class PreferenceControllerTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(new PreferenceController(preferenceService))
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new ApiExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
     }

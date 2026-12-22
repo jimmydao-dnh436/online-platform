@@ -13,7 +13,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
-import com.project.online_platform.pkg.jwtutils.JwtProperties;
+import com.project.online_platform.shared.security.jwt.JwtProperties;
 import com.project.online_platform.user.model.RefreshTokenEntity;
 import com.project.online_platform.user.repository.RefreshTokenRepository;
 

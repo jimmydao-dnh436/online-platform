@@ -5,7 +5,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
-import com.project.online_platform.pkg.jwtutils.JwtUtils;
+import com.project.online_platform.shared.security.jwt.JwtUtils;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.model.PlatformRole;
 

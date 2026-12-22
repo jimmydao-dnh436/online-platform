@@ -17,7 +17,7 @@ import jakarta.validation.Valid;
 /**
  * HTTP layer of the auth endpoints; the contract is docs/api/auth-api.md.
  * It only binds and validates the request and calls the use case: business rules live in the services,
- * and errors are turned into responses by {@code GlobalExceptionHandler}.
+ * and errors are turned into responses by {@code ApiExceptionHandler}.
  */
 @RestController
 @RequestMapping("/api/v1/auth")

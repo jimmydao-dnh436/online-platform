@@ -26,7 +26,7 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import com.project.online_platform.pkg.exception.ApiException;
+import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.user.dto.AuthResponse;
 import com.project.online_platform.user.dto.LoginRequest;
 import com.project.online_platform.user.model.AccountStatus;

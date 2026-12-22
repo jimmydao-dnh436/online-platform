@@ -34,7 +34,7 @@ public class RegisterService {
      * Creates the account in one transaction.
      *
      * @return the safe fields of the new account (never the password hash)
-     * @throws com.project.online_platform.pkg.exception.ApiException {@code 409} when the email or
+     * @throws com.project.online_platform.shared.error.ApiException {@code 409} when the email or
      *         username is already in use
      */
     @Transactional

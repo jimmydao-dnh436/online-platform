@@ -66,7 +66,7 @@ public interface CourseApi {
      * STUDENT is not returned here; it comes from the Learning module (enrolment).
      * <p>
      * The default derives the answer from the three methods above so implementations that only define those booleans
-     * (such as test stubs or {@code DemoCourseApi}) compile without changes, while {@code UnavailableCourseApi}
+     * (such as test stubs) compile without changes, while {@code UnavailableCourseApi}
      * continues to propagate {@code 503 FEATURE_NOT_READY} through {@link #canManageCourse}; the real adapter overrides
      * it with a direct lookup.
      */
