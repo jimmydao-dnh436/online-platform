@@ -26,6 +26,7 @@ import org.mockito.InOrder;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import com.project.online_platform.course.CourseEnrolmentCheck;
 import com.project.online_platform.course.dto.request.AddCourseTeamMemberRequest;
 import com.project.online_platform.course.dto.request.UpdateCourseTeamMemberRequest;
 import com.project.online_platform.course.dto.response.CourseTeamMemberResponse;
@@ -44,7 +45,8 @@ class CourseTeamServiceTest {
     private final CourseTeamMemberRepository members = mock(CourseTeamMemberRepository.class);
     private final CourseAccess access = mock(CourseAccess.class);
     private final UserApi userApi = mock(UserApi.class);
-    private final CourseTeamService service = new CourseTeamService(members, access, userApi, 20);
+    private final CourseEnrolmentCheck enrolments = mock(CourseEnrolmentCheck.class);
+    private final CourseTeamService service = new CourseTeamService(members, access, userApi, enrolments, 20);
 
     private final UUID owner = UUID.randomUUID();
     private final UUID courseId = UUID.randomUUID();
@@ -78,7 +80,7 @@ class CourseTeamServiceTest {
         when(members.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         CourseTeamMemberResponse response = service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null));
+                new AddCourseTeamMemberRequest(assistant, null, null, null));
 
         assertEquals(assistant, response.userId());
         assertFalse(response.canGrade());
@@ -90,7 +92,7 @@ class CourseTeamServiceTest {
         when(access.requirePermissionForUpdate(courseId, owner, Permission.COURSE_TEAM_MANAGE)).thenThrow(CourseErrors.forbidden());
 
         assertCode("COURSE_FORBIDDEN", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
     }
 
     @Test
@@ -98,7 +100,7 @@ class CourseTeamServiceTest {
         when(access.requirePermissionForUpdate(courseId, owner, Permission.COURSE_TEAM_MANAGE)).thenReturn(course());
 
         assertCode("CANNOT_ADD_OWNER", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(owner, null)));
+                new AddCourseTeamMemberRequest(owner, null, null, null)));
     }
 
     @Test
@@ -107,7 +109,7 @@ class CourseTeamServiceTest {
         when(members.existsByCourseIdAndUserId(courseId, assistant)).thenReturn(true);
 
         assertCode("COURSE_TEAM_MEMBER_EXISTS", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
     }
 
     @Test
@@ -116,7 +118,7 @@ class CourseTeamServiceTest {
         when(members.countByCourseId(courseId)).thenReturn(20L);
 
         assertCode("COURSE_TEAM_LIMIT_REACHED", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
     }
 
     @Test
@@ -128,7 +130,7 @@ class CourseTeamServiceTest {
                 new ConstraintViolationException("x", driver, "uk_course_team_member")));
 
         assertCode("COURSE_TEAM_MEMBER_EXISTS", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
     }
 
     @Test
@@ -141,7 +143,7 @@ class CourseTeamServiceTest {
         when(members.saveAndFlush(any())).thenThrow(foreignKey);
 
         assertSame(foreignKey, assertThrows(DataIntegrityViolationException.class, () -> service.add(owner,
-                courseId, new AddCourseTeamMemberRequest(assistant, null))));
+                courseId, new AddCourseTeamMemberRequest(assistant, null, null, null))));
     }
 
     @Test
@@ -207,7 +209,7 @@ class CourseTeamServiceTest {
         when(userApi.isActive(assistant)).thenReturn(false);
 
         ApiException error = assertThrows(ApiException.class, () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, true)));
+                new AddCourseTeamMemberRequest(assistant, null, null, true)));
 
         assertEquals("TEAM_USER_NOT_AVAILABLE", error.getCode());
         assertEquals(400, error.getStatus().value());
@@ -216,11 +218,22 @@ class CourseTeamServiceTest {
     }
 
     @Test
+    void aUserWhoIsEnrolledInTheCourseCannotBecomeItsAssistant() {
+        when(access.requirePermissionForUpdate(courseId, owner, Permission.COURSE_TEAM_MANAGE)).thenReturn(course());
+        when(enrolments.isEnrolled(courseId, assistant)).thenReturn(true);
+
+        assertCode("TEAM_USER_ENROLLED", () -> service.add(owner, courseId,
+                new AddCourseTeamMemberRequest(assistant, null, null, true)));
+
+        verify(members, never()).saveAndFlush(any());
+    }
+
+    @Test
     void theAccountCheckRunsAfterTheLockAndTheOwnerAndDuplicateChecksButBeforeTheLimitCount() {
         when(access.requirePermissionForUpdate(courseId, owner, Permission.COURSE_TEAM_MANAGE)).thenReturn(course());
         when(members.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.add(owner, courseId, new AddCourseTeamMemberRequest(assistant, null));
+        service.add(owner, courseId, new AddCourseTeamMemberRequest(assistant, null, null, null));
 
         InOrder order = inOrder(access, members, userApi);
         order.verify(access).requirePermissionForUpdate(courseId, owner, Permission.COURSE_TEAM_MANAGE);
@@ -237,7 +250,7 @@ class CourseTeamServiceTest {
         when(userApi.isActive(assistant)).thenReturn(false);
 
         assertCode("TEAM_USER_NOT_AVAILABLE", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
     }
 
     @Test
@@ -246,9 +259,9 @@ class CourseTeamServiceTest {
         when(members.existsByCourseIdAndUserId(courseId, assistant)).thenReturn(true);
 
         assertCode("CANNOT_ADD_OWNER", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(owner, null)));
+                new AddCourseTeamMemberRequest(owner, null, null, null)));
         assertCode("COURSE_TEAM_MEMBER_EXISTS", () -> service.add(owner, courseId,
-                new AddCourseTeamMemberRequest(assistant, null)));
+                new AddCourseTeamMemberRequest(assistant, null, null, null)));
 
         verifyNoInteractions(userApi);
     }
@@ -260,7 +273,7 @@ class CourseTeamServiceTest {
         when(members.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(members.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.add(owner, courseId, new AddCourseTeamMemberRequest(assistant, null));
+        service.add(owner, courseId, new AddCourseTeamMemberRequest(assistant, null, null, null));
         service.updateGrading(owner, courseId, assistant, new UpdateCourseTeamMemberRequest(true));
         service.remove(owner, courseId, assistant);
 

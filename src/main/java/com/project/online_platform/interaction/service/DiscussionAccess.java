@@ -50,12 +50,16 @@ public class DiscussionAccess {
      */
     public void requireWritableParticipant(UUID userId, boolean admin, UUID courseId) {
         requireParticipant(userId, admin, courseId);
-        boolean hidden = courseApi.findCourse(courseId)
-                .map(course -> CourseRef.HIDDEN.equals(course.visibility()))
-                .orElse(false);
-        if (hidden) {
+        if (isHidden(courseId)) {
             throw InteractionErrors.courseHidden();
         }
+    }
+
+    /** True when the course is HIDDEN, by its owner or by an administrator. */
+    public boolean isHidden(UUID courseId) {
+        return courseApi.findCourse(courseId)
+                .map(course -> CourseRef.HIDDEN.equals(course.visibility()))
+                .orElse(false);
     }
 
     /**

@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -16,7 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.project.online_platform.user.UserApi;
+import com.project.online_platform.user.UserSummary;
 import com.project.online_platform.user.model.AccountStatus;
+import com.project.online_platform.user.model.UserEntity;
 import com.project.online_platform.user.repository.UserRepository;
 
 /**
@@ -82,5 +85,30 @@ class UserApiAdapter implements UserApi {
             users.findDisplayNamesByIdIn(chunk).forEach(row -> names.put(row.getId(), row.getDisplayName()));
         }
         return Map.copyOf(names);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, UserSummary> summaries(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> distinct = new ArrayList<>(ids.stream().filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+        Map<UUID, UserSummary> summaries = new HashMap<>();
+        for (int from = 0; from < distinct.size(); from += CHUNK_SIZE) {
+            List<UUID> chunk = distinct.subList(from, Math.min(from + CHUNK_SIZE, distinct.size()));
+            users.findSummariesByIdIn(chunk).forEach(row -> summaries.put(row.getId(),
+                    new UserSummary(row.getId(), row.getDisplayName(), row.getUsername())));
+        }
+        return Map.copyOf(summaries);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findUserId(String email, String username) {
+        Optional<UserEntity> user = email != null ? users.findByEmail(email)
+                : users.findByUsernameCaseInsensitive(username);
+        return user.map(UserEntity::getId);
     }
 }

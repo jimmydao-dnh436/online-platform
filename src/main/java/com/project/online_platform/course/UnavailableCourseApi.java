@@ -44,6 +44,16 @@ class UnavailableCourseApi implements CourseApi {
     }
 
     @Override
+    public boolean isInPrivateCategory(UUID courseId) {
+        throw notReady();
+    }
+
+    @Override
+    public void lockForEnrolment(UUID courseId) {
+        throw notReady();
+    }
+
+    @Override
     public List<LessonRef> findOrderedLessons(UUID courseId) {
         throw notReady();
     }

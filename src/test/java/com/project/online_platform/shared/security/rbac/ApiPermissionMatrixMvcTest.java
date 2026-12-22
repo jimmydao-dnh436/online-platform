@@ -81,7 +81,9 @@ import com.project.online_platform.assessment.service.AttemptDraftService;
 import com.project.online_platform.assessment.service.AttemptScorer;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
+import com.project.online_platform.course.CourseEnrolmentCheck;
 import com.project.online_platform.course.controller.AdminCategoryController;
+import com.project.online_platform.course.controller.AssistedCourseController;
 import com.project.online_platform.course.controller.CatalogController;
 import com.project.online_platform.course.controller.CategoryController;
 import com.project.online_platform.course.controller.CourseTeamController;
@@ -101,6 +103,7 @@ import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.CourseTeamMemberRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
+import com.project.online_platform.course.service.AssistedCourseService;
 import com.project.online_platform.course.service.CatalogService;
 import com.project.online_platform.course.service.CategoryService;
 import com.project.online_platform.course.service.CourseAccess;
@@ -173,7 +176,7 @@ import com.project.online_platform.user.UserApi;
  */
 @WebMvcTest(controllers = {
         AdminCategoryController.class, CatalogController.class, CategoryController.class, CourseTeamController.class,
-        InstructorContentController.class, InstructorCourseController.class,
+        InstructorContentController.class, InstructorCourseController.class, AssistedCourseController.class,
         CourseLearnersController.class, EnrolmentController.class, StudyController.class, SyncController.class,
         AssessmentAuthoringController.class, AssessmentExecutionController.class,
         OfflineSyncController.class, PreferenceController.class,
@@ -185,7 +188,7 @@ import com.project.online_platform.user.UserApi;
 @Import({ SecurityConfig.class, JwtConfig.class, ClockConfig.class, JwtUtils.class, CurrentUserProvider.class,
         // Real Course authoring services (repositories are mocks).
         CourseAccess.class, CourseContentService.class, CourseTeamService.class, CourseService.class,
-        CoursePublishPolicy.class, CourseMapper.class,
+        CoursePublishPolicy.class, CourseMapper.class, AssistedCourseService.class,
         // Real Assessment and Offline services (repositories and the Course/Learning/User APIs are mocks).
         AssessmentAuthoringService.class, AssessmentExecutionService.class, AssessmentApiAdapter.class,
         AssessmentAccess.class, AssessmentDraftEditingService.class, AttemptDraftService.class, AttemptScorer.class, AttemptDeadlinePolicy.class,
@@ -330,6 +333,8 @@ class ApiPermissionMatrixMvcTest {
     private CategoryRepository categories;
     @MockitoBean
     private CourseTeamMemberRepository teamMembers;
+    @MockitoBean
+    private CourseEnrolmentCheck enrolmentCheck;
     @MockitoBean
     private SectionRepository sections;
     @MockitoBean
@@ -481,6 +486,7 @@ class ApiPermissionMatrixMvcTest {
         when(lessons.findByIdAndSectionId(LESSON, SECTION)).thenReturn(Optional.of(existingLesson));
         when(lessons.findBySectionIdOrderByPositionAsc(SECTION)).thenReturn(List.of(orderedLesson));
         when(lessons.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(teamMembers.findByUserIdOrderByAddedAtDescIdDesc(any(), any())).thenReturn(Page.empty());
         CourseTeamMember member = new CourseTeamMember(COURSE, ANY, false, owner);
         when(teamMembers.findByCourseIdAndUserId(COURSE, ANY)).thenReturn(Optional.of(member));
         when(teamMembers.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
@@ -657,8 +663,13 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("DELETE", "/api/v1/instructor/courses/{courseId}/team/{userId}", null, Layer.SERVICE_REAL,
                 COURSE_OWNER + ", permission course:team:manage", only(Caller.OWNER)));
         String content = COURSE_OWNER + ", permission course:content:update";
-        rows.add(row("GET", "/api/v1/instructor/courses/{courseId}/sections", null, Layer.SERVICE_REAL, content,
-                only(Caller.OWNER)));
+        rows.add(row("GET", "/api/v1/instructor/courses/{courseId}/sections", null, Layer.SERVICE_REAL,
+                "course permission checked by CourseAccess, permission course:content:read (owner and teaching "
+                        + "assistants)", only(Caller.OWNER, Caller.TA_NO_GRADE, Caller.TA_CAN_GRADE)));
+        rows.add(row("GET", "/api/v1/instructor/assisted-courses", null, Layer.SERVICE_REAL,
+                "any signed-in account: the list is the caller's own memberships",
+                only(Caller.USER, Caller.STUDENT, Caller.TA_NO_GRADE, Caller.TA_CAN_GRADE, Caller.OWNER,
+                        Caller.ADMIN)));
         rows.add(row("POST", "/api/v1/instructor/courses/{courseId}/sections", SECTION_BODY, Layer.SERVICE_REAL,
                 content, only(Caller.OWNER)));
         rows.add(row("PATCH", "/api/v1/instructor/courses/{courseId}/sections/{sectionId}", SECTION_BODY,

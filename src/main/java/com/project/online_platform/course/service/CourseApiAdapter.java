@@ -24,6 +24,7 @@ import com.project.online_platform.course.LessonMaterial;
 import com.project.online_platform.course.LessonRef;
 import com.project.online_platform.course.VisibilityChange;
 import com.project.online_platform.course.dto.request.CourseFilter;
+import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.entity.Lesson;
@@ -110,6 +111,18 @@ public class CourseApiAdapter implements CourseApi {
                         lesson.getContent()));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isInPrivateCategory(UUID courseId) {
+        return courses.existsByIdAndCategory_Status(courseId, CategoryStatus.PRIVATE);
+    }
+
+    @Override
+    @Transactional
+    public void lockForEnrolment(UUID courseId) {
+        courses.findByIdForShare(courseId);
+    }
+
     /**
      * COURSE_ADMIN is the creator ({@code courses.instructor_id}); INSTRUCTOR is a {@code course_team_members} row
      * and carries that row's {@code can_grade} flag. Two cheap lookups at most, both by key.
@@ -172,7 +185,8 @@ public class CourseApiAdapter implements CourseApi {
      * decision is made on the locked state: two administrators (or an administrator and the owner) are serialized,
      * and the second one sees the first one's result. Go equivalent: take a per-course mutex, then read the status.
      * <ul>
-     *   <li>Same visibility as now: no write, {@code changed == false}.</li>
+     *   <li>Same visibility as now: no write, {@code changed == false}. Except hiding a course that its owner hid:
+     *       that sets {@code hiddenByAdmin}.</li>
      *   <li>Hide: only from PUBLISHED. A DRAFT is refused (its content would be frozen for good, see
      *       {@code COURSE_CONTENT_LOCKED}) and so is anything else. The hide sets {@code hiddenByAdmin}, the flag the
      *       owner's own visibility change checks.</li>
@@ -193,12 +207,18 @@ public class CourseApiAdapter implements CourseApi {
         Course course = courses.findByIdForUpdate(courseId).orElseThrow(() -> CourseErrors.courseNotFound(courseId));
 
         CourseStatus current = course.getStatus();
-        if (current == target) {
+        // An administrator hiding a course that only its owner hid is a real change: it takes the right to publish it
+        // again away from the owner.
+        boolean takesOverOwnerHide = target == CourseStatus.HIDDEN && current == CourseStatus.HIDDEN
+                && !course.isHiddenByAdmin();
+        if (current == target && !takesOverOwnerHide) {
             // Idempotent repeat: nothing is written, so the caller must not audit or announce anything.
-            return new VisibilityChange(toRefs(List.of(course)).get(0), false);
+            return new VisibilityChange(toRefs(List.of(course)).get(0), false, current.name());
         }
 
-        if (target == CourseStatus.HIDDEN) {
+        if (takesOverOwnerHide) {
+            course.setHiddenByAdmin(true);
+        } else if (target == CourseStatus.HIDDEN) {
             if (current != CourseStatus.PUBLISHED) {
                 throw CourseErrors.invalidVisibility(current.name(), target.name());
             }
@@ -226,7 +246,7 @@ public class CourseApiAdapter implements CourseApi {
             throw CourseErrors.invalidVisibility(current.name(), target.name());
         }
 
-        return new VisibilityChange(toRefs(List.of(flushVersioned(course))).get(0), true);
+        return new VisibilityChange(toRefs(List.of(flushVersioned(course))).get(0), true, current.name());
     }
 
     /**
@@ -263,7 +283,7 @@ public class CourseApiAdapter implements CourseApi {
         Map<UUID, String> names = users.displayNames(list.stream().map(Course::getInstructorId).distinct().toList());
         return list.stream().map(course -> new CourseRef(course.getId(), course.getTitle(),
                 course.getStatus().name(), course.getInstructorId(), names.get(course.getInstructorId()),
-                course.getThumbnailUrl())).toList();
+                course.getThumbnailUrl(), course.isHiddenByAdmin())).toList();
     }
 
     private LessonRef toLessonRef(Lesson lesson) {

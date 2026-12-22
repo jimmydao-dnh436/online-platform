@@ -62,6 +62,7 @@ class DiscussionServiceTest {
     private CommentEntity existing(UUID authorId, UUID parentId, String content) {
         CommentEntity comment = CommentEntity.post(lessonId, courseId, authorId, parentId, content, NOW);
         when(comments.findById(comment.getId())).thenReturn(Optional.of(comment));
+        when(comments.findByIdForReply(comment.getId())).thenReturn(Optional.of(comment));
         return comment;
     }
 

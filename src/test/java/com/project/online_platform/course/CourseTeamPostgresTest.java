@@ -72,7 +72,7 @@ class CourseTeamPostgresTest extends CoursePostgresTestBase {
         List<Callable<CourseTeamMemberResponse>> tasks = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             UUID candidate = seedUser();
-            tasks.add(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, false)));
+            tasks.add(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, null, null, false)));
         }
 
         List<Outcome<CourseTeamMemberResponse>> outcomes = ConcurrentRunner.run(tasks, TIMEOUT);
@@ -96,9 +96,9 @@ class CourseTeamPostgresTest extends CoursePostgresTestBase {
             // The first add holds the course row and is not committed yet (the team is now full inside that
             // transaction). The second add waits for the row and, after the commit, counts the committed members.
             holdLockUntilCompetitorWaits(() -> {
-                teamService.add(owner, course, new AddCourseTeamMemberRequest(winner, false));
+                teamService.add(owner, course, new AddCourseTeamMemberRequest(winner, null, null, false));
                 lateAdd.set(pool.submit(() -> teamService.add(owner, course,
-                        new AddCourseTeamMemberRequest(late, false))));
+                        new AddCourseTeamMemberRequest(late, null, null, false))));
             }, COURSE_LOCK_STATEMENT);
 
             assertThatThrownBy(() -> lateAdd.get().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS))
@@ -125,7 +125,7 @@ class CourseTeamPostgresTest extends CoursePostgresTestBase {
             // The add holds the course lock (the team is full afterwards). The removal must wait for it, which
             // proves remove() takes the same row lock instead of racing with the count of add().
             holdLockUntilCompetitorWaits(() -> {
-                teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, false));
+                teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, null, null, false));
                 removal.set(pool.submit(() -> teamService.remove(owner, course, existing)));
             }, COURSE_LOCK_STATEMENT);
 
@@ -202,7 +202,7 @@ class CourseTeamPostgresTest extends CoursePostgresTestBase {
         seedCourseWithOneAssistant();
         UUID candidate = seedUser();
 
-        CourseTeamMemberResponse added = teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, true));
+        CourseTeamMemberResponse added = teamService.add(owner, course, new AddCourseTeamMemberRequest(candidate, null, null, true));
 
         assertThat(added.userId()).isEqualTo(candidate);
         assertThat(storedMembers()).isEqualTo(2);
@@ -218,7 +218,7 @@ class CourseTeamPostgresTest extends CoursePostgresTestBase {
         UUID unknown = UUID.randomUUID();
 
         for (UUID target : List.of(locked, deleted, unknown)) {
-            assertThatThrownBy(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(target, false)))
+            assertThatThrownBy(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(target, null, null, false)))
                     .satisfies(e -> {
                         assertThat(codeOf(e)).isEqualTo("TEAM_USER_NOT_AVAILABLE");
                         assertThat(((ApiException) e).getStatus().value()).isEqualTo(400);

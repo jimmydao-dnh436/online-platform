@@ -9,7 +9,8 @@ package com.project.online_platform.course;
  * concurrent administrators both see the old state and both record the same change.
  *
  * @param course  the course after the call (unchanged when {@code changed} is false)
- * @param changed true only when this call moved the course to a different visibility
+ * @param changed true only when this call changed the course: its visibility, or who is allowed to undo a hide
+ * @param previousVisibility the visibility the course had when the lock was taken
  */
-public record VisibilityChange(CourseRef course, boolean changed) {
+public record VisibilityChange(CourseRef course, boolean changed, String previousVisibility) {
 }

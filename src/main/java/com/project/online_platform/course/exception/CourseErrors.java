@@ -73,11 +73,17 @@ public final class CourseErrors {
     /**
      * The target account of "add teaching assistant" does not exist or is not ACTIVE (locked or deleted). The two
      * cases share one answer on purpose, so the endpoint cannot be used to probe which user ids exist. The body
-     * keeps the {@code errors} map of {@link #invalidField} (field {@code userId}) next to its own stable code.
+     * keeps the {@code errors} map of {@link #invalidField}, keyed by the request field that named the account.
      */
-    public static ApiException teamUserNotAvailable() {
+    public static ApiException teamUserNotAvailable(String field) {
         return new ApiException(HttpStatus.BAD_REQUEST, "TEAM_USER_NOT_AVAILABLE", "Validation failed",
-                Map.of("errors", Map.of("userId", "must be an active account")));
+                Map.of("errors", Map.of(field, "must be an active account")));
+    }
+
+    /** A learner of the course cannot also be its assistant: assistants see answers and may grade. */
+    public static ApiException teamUserEnrolled() {
+        return new ApiException(HttpStatus.CONFLICT, "TEAM_USER_ENROLLED",
+                "This user is enrolled in the course; they must leave it before they can assist");
     }
 
     public static ApiException sectionNotFound(UUID id) {

@@ -28,6 +28,8 @@ public class CommentRemovalService {
         Instant now = clock.instant();
         comment.remove(actorId, now);
         if (comment.getParentId() == null) {
+            // Write the root first: it waits for a reply that is being posted, which the next query then finds.
+            comments.flush();
             comments.findByParentIdAndStatusOrderByCreatedAtAsc(comment.getId(), CommentStatus.VISIBLE)
                     .forEach(reply -> reply.remove(actorId, now));
         }

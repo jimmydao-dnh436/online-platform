@@ -64,11 +64,11 @@ class RolePermissionRegistryTest {
     }
 
     @Test
-    void theSeededInstructorHoldsTheLearnersReadGrantOfV16AndTheModerationGrantOfV21() {
+    void theSeededInstructorHoldsTheGrantsOfV16V21AndV25() {
         RolePermissionRegistry registry = RolePermissionRegistry.fromTables(seed);
 
-        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),
-                registry.permissionsOf(RoleCode.INSTRUCTOR));
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_CONTENT_READ, Permission.COURSE_LEARNERS_READ,
+                Permission.DISCUSSION_MODERATE), registry.permissionsOf(RoleCode.INSTRUCTOR));
     }
 
     @Test
@@ -198,6 +198,10 @@ class RolePermissionRegistryTest {
         grants.addAll(parseGrants(v21));
         Map<String, String> permissions = new LinkedHashMap<>(v8.permissions());
         permissions.putAll(parseTwoColumnInsert(v21, "permissions"));
+        // V25 adds course:content:read and its two grants (COURSE_ADMIN and INSTRUCTOR).
+        String v25 = readMigration("V25__lesson_deletion_and_assistant_content_read.sql").replaceAll("(?m)--.*$", "");
+        grants.addAll(parseGrants(v25));
+        permissions.putAll(parseTwoColumnInsert(v25, "permissions"));
         // V23 removes assessment:grades:publish (publish grades was dropped): the grants first, then the permission.
         String v23 = readMigration("V23__remove_publish_grades.sql").replaceAll("(?m)--.*$", "");
         String removed = "assessment:grades:publish";

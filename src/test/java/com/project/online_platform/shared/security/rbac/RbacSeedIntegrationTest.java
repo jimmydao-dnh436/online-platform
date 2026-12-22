@@ -85,18 +85,18 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
         Set<RbacTables.Grant> actual = new HashSet<>(tables.grants());
         Set<RbacTables.Grant> expected = new HashSet<>(RbacTestPolicies.seededTables().grants());
         assertEquals(expected, actual);
-        // 18 grants in the default matrix: the 16 of V8, INSTRUCTOR > course:learners:read from V16, the two
-        // discussion:moderate grants from V21, minus assessment:grades:publish removed by V23 (guards a silent
-        // duplicate that a Set would hide).
-        assertEquals(18, tables.grants().size());
+        // 20 grants in the default matrix: the 16 of V8, INSTRUCTOR > course:learners:read from V16, the two
+        // discussion:moderate grants from V21, minus assessment:grades:publish removed by V23, plus the two
+        // course:content:read grants from V25 (guards a silent duplicate that a Set would hide).
+        assertEquals(20, tables.grants().size());
         assertEquals(5, tables.roles().size());
-        assertEquals(16, tables.permissions().size());
+        assertEquals(17, tables.permissions().size());
         assertFalse(tables.permissions().containsKey("assessment:grades:publish"));
     }
 
     @Test
     void flywayRecordedV8AndV16AsApplied() {
-        for (String version : List.of("8", "16", "21", "23")) {
+        for (String version : List.of("8", "16", "21", "23", "25")) {
             Boolean success = jdbc.queryForObject(
                     "SELECT success FROM flyway_schema_history WHERE version = ?", Boolean.class, version);
 
@@ -106,13 +106,14 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void theTeachingAssistantHoldsExactlyTheLearnersReadAndDiscussionModerationPermissions() {
-        // The only INSTRUCTOR rows of the database (V16 and V21), so a further grant added by mistake would fail here.
+        // The only INSTRUCTOR rows of the database (V16, V21 and V25), so a further grant added by mistake would fail
+        // here.
         List<String> grants = jdbc.queryForList(
                 "SELECT permission_code FROM role_permissions WHERE role_code = 'INSTRUCTOR' ORDER BY 1", String.class);
-        assertEquals(List.of("course:learners:read", "discussion:moderate"), grants);
+        assertEquals(List.of("course:content:read", "course:learners:read", "discussion:moderate"), grants);
 
-        assertEquals(java.util.EnumSet.of(Permission.COURSE_LEARNERS_READ, Permission.DISCUSSION_MODERATE),
-                registry.permissionsOf(RoleCode.INSTRUCTOR));
+        assertEquals(java.util.EnumSet.of(Permission.COURSE_CONTENT_READ, Permission.COURSE_LEARNERS_READ,
+                Permission.DISCUSSION_MODERATE), registry.permissionsOf(RoleCode.INSTRUCTOR));
         // The grant must not leak management powers: course:update stays with COURSE_ADMIN alone.
         assertTrue(!policy.allows(Set.of(RoleCode.INSTRUCTOR), Permission.COURSE_UPDATE));
     }
@@ -211,7 +212,7 @@ class RbacSeedIntegrationTest extends PostgresIntegrationTest {
     @Test
     void theRolledBackRowsNeverReachedTheDatabase() {
         // The tests above insert and delete inside rolled-back transactions; nothing may have leaked.
-        assertEquals(16, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
+        assertEquals(17, jdbc.queryForObject("SELECT count(*) FROM permissions", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM permissions WHERE code = 'report:export'", Integer.class));
     }
 

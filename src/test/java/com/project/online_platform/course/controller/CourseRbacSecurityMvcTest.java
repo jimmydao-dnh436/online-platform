@@ -34,6 +34,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.project.online_platform.course.CourseEnrolmentCheck;
 import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
@@ -126,6 +127,8 @@ class CourseRbacSecurityMvcTest {
     @MockitoBean
     private CourseTeamMemberRepository teamMembers;
     @MockitoBean
+    private CourseEnrolmentCheck enrolmentCheck;
+    @MockitoBean
     private SectionRepository sections;
     @MockitoBean
     private LessonRepository lessons;
@@ -195,11 +198,17 @@ class CourseRbacSecurityMvcTest {
                         .header(HttpHeaders.AUTHORIZATION, token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[\"" + lessonId + "\"]}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("COURSE_FORBIDDEN"));
-        mvc.perform(get(SECTIONS, courseId).header(HttpHeaders.AUTHORIZATION, token))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("COURSE_FORBIDDEN"));
 
         // Refused before anything was read from or written to the content tables.
         verifyNoInteractions(sections, lessons);
+    }
+
+    @Test
+    void aTeachingAssistantReadsTheContentAndAStrangerDoesNot() throws Exception {
+        mvc.perform(get(SECTIONS, courseId).header(HttpHeaders.AUTHORIZATION, bearer(assistant)))
+                .andExpect(status().isOk());
+        mvc.perform(get(SECTIONS, courseId).header(HttpHeaders.AUTHORIZATION, bearer(stranger)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("COURSE_FORBIDDEN"));
     }
 
     @Test

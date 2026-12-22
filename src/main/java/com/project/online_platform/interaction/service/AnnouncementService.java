@@ -35,6 +35,9 @@ public class AnnouncementService {
 
     public AnnouncementResponse publish(UUID userId, UUID courseId, CreateAnnouncementRequest request) {
         access.requireCourseManager(userId, courseId);
+        if (access.isHidden(courseId)) {
+            throw InteractionErrors.noAnnouncementWhileHidden();
+        }
         CourseAnnouncementEntity announcement = announcements.save(CourseAnnouncementEntity.publish(
                 courseId, userId, request.title().trim(), request.content().trim(), clock.instant()));
         // One batched write for all recipients, in the same transaction as the announcement itself.

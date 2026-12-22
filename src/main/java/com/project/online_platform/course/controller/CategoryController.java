@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.project.online_platform.course.dto.request.ChangeCategoryVisibilityRequest;
 import com.project.online_platform.course.dto.request.CreateCategoryRequest;
 import com.project.online_platform.course.dto.response.CategoryResponse;
+import com.project.online_platform.course.dto.response.PublicCategoryResponse;
 import com.project.online_platform.course.service.CategoryService;
 import com.project.online_platform.shared.security.CurrentUserProvider;
 
@@ -38,7 +39,7 @@ public class CategoryController {
     
     /** List all the categories to the frontend when accessing the home page, so the user can choose one to filter the courses. */
     @GetMapping
-    public List<CategoryResponse> list() {
+    public List<PublicCategoryResponse> list() {
         return categoryService.listCategories();
     }
 

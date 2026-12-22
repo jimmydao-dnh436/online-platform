@@ -68,7 +68,7 @@ public class DiscussionService {
         UUID parentId = request.parentCommentId();
         CommentEntity parent = null;
         if (parentId != null) {
-            parent = comments.findById(parentId)
+            parent = comments.findByIdForReply(parentId)
                     .filter(CommentEntity::isVisible)
                     .filter(candidate -> candidate.getLessonId().equals(lessonId) && candidate.getParentId() == null)
                     .orElseThrow(InteractionErrors::invalidReplyTarget);

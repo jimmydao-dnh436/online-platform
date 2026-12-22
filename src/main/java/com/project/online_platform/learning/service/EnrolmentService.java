@@ -59,12 +59,14 @@ public class EnrolmentService {
         if (isAdmin) {
             throw LearningErrors.enrolmentForbidden("Administrator accounts do not study courses");
         }
+        // Before every check: a team change or a hide of this course now waits for this enrolment, or is seen by it.
+        courseApi.lockForEnrolment(courseId);
         CourseRef course = courseApi.findCourse(courseId).orElseThrow(() -> LearningErrors.courseNotFound(courseId));
         if (!course.isPublished()) {
             throw LearningErrors.courseNotPublished();
         }
         if (courseApi.isCourseTeamMember(courseId, userId)) {
-            throw LearningErrors.enrolmentForbidden("The course team cannot enrol in its own course");
+            throw LearningErrors.courseTeamCannotEnrol();
         }
         Instant now = clock.instant();
 
@@ -74,6 +76,7 @@ public class EnrolmentService {
             if (e.getStatus() != EnrolmentStatus.DROPPED) {
                 throw LearningErrors.alreadyEnrolled();
             }
+            requireOpenForEnrolment(courseId);
             e.reEnrol(now);
             LessonSequence seq = contextLoader.load(e).sequence();
             boolean completedNow = e.completeIfFinished(seq.completedCount(), seq.totalCount(), now);
@@ -84,6 +87,7 @@ public class EnrolmentService {
             return new EnrolResult(EnrolmentResponse.from(e, EnrolmentProgress.of(seq.completedCount(), seq.totalCount())), false);
         }
 
+        requireOpenForEnrolment(courseId);
         int totalLessons = courseApi.findOrderedLessons(courseId).size();
         EnrolmentEntity created;
         try {
@@ -93,6 +97,13 @@ public class EnrolmentService {
         }
         events.publishEvent(new LearningEvents.Enrolled(created.getId(), userId, courseId, false, now));
         return new EnrolResult(EnrolmentResponse.from(created, EnrolmentProgress.of(0, totalLessons)), true);
+    }
+
+    /** A course of a PRIVATE category takes nobody new; learners who are already enrolled keep their access. */
+    private void requireOpenForEnrolment(UUID courseId) {
+        if (courseApi.isInPrivateCategory(courseId)) {
+            throw LearningErrors.courseNotOpenForEnrolment();
+        }
     }
 
     /** FR-LRN-02: progress is kept (OQ-05). */

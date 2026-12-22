@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -36,7 +37,7 @@ import com.project.online_platform.shared.error.ApiException;
  *   <li><b>Deliver</b>: every claimed reminder gets its own transaction (notifications + {@code reminded_at}). If
  *       it fails, only that reminder rolls back; the others, already committed, are not sent again.</li>
  *   <li><b>Recover</b>: a reminder whose claim is older than {@link #STALE_CLAIM} and that was never marked
- *       reminded (crashed or failed worker) is claimed again. Notifications are inserted with
+ *       reminded (crashed or failed worker, or a course that was HIDDEN) is claimed again. Notifications are inserted with
  *       {@code ON CONFLICT DO NOTHING} on a unique index, so the retry does not duplicate any that were stored.</li>
  * </ol>
  * Go equivalent: a worker that does {@code SELECT ... FOR UPDATE SKIP LOCKED} as a job-queue pop, then processes
@@ -58,12 +59,16 @@ public class DeadlineReminderService {
     private final EnrolmentRecipients recipients;
     private final NotificationService notifications;
     private final Clock clock;
+    /** A deadline closer than one scan interval could pass before any scan sees it. */
+    private final Duration scanInterval;
     /** Each execute() runs in its own new transaction: one for the claim, one per delivered reminder. */
     private final TransactionTemplate requiresNew;
 
     public DeadlineReminderService(DeadlineReminderRepository reminders, DeadlineReminderClaims claims,
             DiscussionAccess access, EnrolmentRecipients recipients, NotificationService notifications, Clock clock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            @Value("${app.interaction.deadline-scan-ms:3600000}") long scanIntervalMs) {
+        this.scanInterval = Duration.ofMillis(scanIntervalMs);
         this.reminders = reminders;
         this.claims = claims;
         this.access = access;
@@ -79,10 +84,9 @@ public class DeadlineReminderService {
     @Transactional
     public DeadlineReminderResponse create(UUID userId, UUID courseId, CreateDeadlineReminderRequest request) {
         access.requireCourseManager(userId, courseId);
+        requireNotHidden(courseId);
         Instant now = clock.instant();
-        if (!request.dueAt().isAfter(now)) {
-            throw InteractionErrors.invalidDeadline("must be in the future");
-        }
+        requireEnoughLead(request.dueAt(), now);
         DeadlineReminderEntity reminder = reminders.save(DeadlineReminderEntity.create(
                 courseId, userId, request.title().trim(), request.dueAt(), now));
         return DeadlineReminderResponse.from(reminder);
@@ -99,8 +103,9 @@ public class DeadlineReminderService {
     public DeadlineReminderResponse update(UUID userId, UUID courseId, UUID reminderId,
             UpdateDeadlineReminderRequest request) {
         access.requireCourseManager(userId, courseId);
-        if (request.dueAt() != null && !request.dueAt().isAfter(clock.instant())) {
-            throw InteractionErrors.invalidDeadline("must be in the future");
+        requireNotHidden(courseId);
+        if (request.dueAt() != null) {
+            requireEnoughLead(request.dueAt(), clock.instant());
         }
         String title = request.title() == null ? null : request.title().trim();
         if (reminders.updateIfNotSent(reminderId, courseId, title, request.dueAt()) == 0) {
@@ -115,6 +120,22 @@ public class DeadlineReminderService {
         access.requireCourseManager(userId, courseId);
         if (reminders.deleteIfNotSent(reminderId, courseId) == 0) {
             throw notChangeable(reminderId, courseId);
+        }
+    }
+
+    /** A hidden course takes no new or edited reminder; deleting one stays allowed. */
+    private void requireNotHidden(UUID courseId) {
+        if (access.isHidden(courseId)) {
+            throw InteractionErrors.noReminderWhileHidden();
+        }
+    }
+
+    private void requireEnoughLead(Instant dueAt, Instant now) {
+        if (!dueAt.isAfter(now)) {
+            throw InteractionErrors.invalidDeadline("must be in the future");
+        }
+        if (!dueAt.isAfter(now.plus(scanInterval))) {
+            throw InteractionErrors.deadlineTooSoon(scanInterval.toSeconds());
         }
     }
 
@@ -150,8 +171,9 @@ public class DeadlineReminderService {
             }
             for (ClaimedReminder reminder : claimed) {
                 try {
-                    requiresNew.executeWithoutResult(status -> deliver(reminder, now));
-                    delivered++;
+                    if (Boolean.TRUE.equals(requiresNew.execute(status -> deliver(reminder.id(), now, until)))) {
+                        delivered++;
+                    }
                 } catch (RuntimeException e) {
                     // It stays claimed and unreminded, so the claim query will not return it again in this scan
                     // and it is retried once its claim goes stale. The next reminder is not affected.
@@ -162,9 +184,21 @@ public class DeadlineReminderService {
         }
     }
 
-    private void deliver(ClaimedReminder reminder, Instant now) {
+    /**
+     * Delivers the reminder as it is now, not as it was claimed. Nothing is sent, and the reminder is not marked, when
+     * it was deleted, moved out of the window, or its course is HIDDEN; the last two are looked at again once the claim
+     * is stale.
+     */
+    private boolean deliver(UUID reminderId, Instant now, Instant until) {
+        ClaimedReminder reminder = claims.lockUnsent(reminderId)
+                .filter(current -> !current.dueAt().isBefore(now) && !current.dueAt().isAfter(until))
+                .orElse(null);
+        if (reminder == null || access.isHidden(reminder.courseId())) {
+            return false;
+        }
         List<UUID> learners = recipients.ofCourse(reminder.courseId());
         notifications.notifyDeadline(learners, reminder);
         claims.markReminded(reminder.id(), now);
+        return true;
     }
 }

@@ -154,7 +154,7 @@ class CourseSlugAndConstraintPostgresTest extends CoursePostgresTestBase {
                                 + "updated_at) VALUES (?, ?, ?, FALSE, ?, ?, ?)",
                         UUID.randomUUID(), course, assistant, owner, now, now);
                 worker.set(pool.submit(() -> teamService.add(owner, course,
-                        new AddCourseTeamMemberRequest(assistant, false))));
+                        new AddCourseTeamMemberRequest(assistant, null, null, false))));
             }, "");
 
             assertThatThrownBy(() -> worker.get().get(TIMEOUT.toSeconds(), TimeUnit.SECONDS))
@@ -183,7 +183,7 @@ class CourseSlugAndConstraintPostgresTest extends CoursePostgresTestBase {
                 "DRAFT");
         UUID nobody = UUID.randomUUID(); // no such user
 
-        assertThatThrownBy(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(nobody, false)))
+        assertThatThrownBy(() -> teamService.add(owner, course, new AddCourseTeamMemberRequest(nobody, null, null, false)))
                 .satisfies(e -> assertThat(codeOf(e)).isEqualTo("TEAM_USER_NOT_AVAILABLE"));
 
         assertThat(countCourses("SELECT count(*) FROM course_team_members WHERE course_id = ?", course)).isZero();

@@ -31,6 +31,7 @@ import org.springframework.data.domain.Pageable;
 import com.project.online_platform.course.dto.request.CreateCategoryRequest;
 import com.project.online_platform.course.dto.response.CategoryResponse;
 import com.project.online_platform.course.dto.response.PageResponse;
+import com.project.online_platform.course.dto.response.PublicCategoryResponse;
 import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.repository.CategoryRepository;
@@ -71,7 +72,7 @@ class CategoryServiceTest {
         CategoryEntity category = category("Programming", CategoryStatus.PUBLIC);
         when(categories.findAllByStatusOrderByTitleAsc(CategoryStatus.PUBLIC)).thenReturn(List.of(category));
 
-        List<CategoryResponse> response = service.listCategories();
+        List<PublicCategoryResponse> response = service.listCategories();
 
         assertEquals(1, response.size());
         assertEquals(category.getId(), response.get(0).id());

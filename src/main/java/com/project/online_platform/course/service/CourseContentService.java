@@ -47,8 +47,8 @@ public class CourseContentService {
 
     @Transactional(readOnly = true)
     public List<SectionResponse> listSections(UUID userId, UUID courseId) {
-        // Reading the outline is part of editing the content, so it asks for the same permission; no lock is needed.
-        courseAccess.requirePermission(courseId, userId, Permission.COURSE_CONTENT_UPDATE);
+        // Read-only, so teaching assistants may call it too; every write below asks for COURSE_CONTENT_UPDATE.
+        courseAccess.requirePermission(courseId, userId, Permission.COURSE_CONTENT_READ);
         return toSectionResponses(courseId);
     }
 

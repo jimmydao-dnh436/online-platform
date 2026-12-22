@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
 
@@ -37,6 +38,13 @@ public interface CourseRepository extends JpaRepository<Course, UUID>, JpaSpecif
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Course c where c.id = :id")
     Optional<Course> findByIdForUpdate(@Param("id") UUID id);
+
+    /** {@code SELECT ... FOR SHARE}: waits for a writer holding the course lock and blocks new writers. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select c from Course c where c.id = :id")
+    Optional<Course> findByIdForShare(@Param("id") UUID id);
+
+    boolean existsByIdAndCategory_Status(UUID id, CategoryStatus status);
 
     Optional<Course> findByIdAndInstructorId(UUID id, UUID instructorId);
 

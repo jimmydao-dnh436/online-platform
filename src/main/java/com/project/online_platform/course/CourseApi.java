@@ -27,6 +27,25 @@ public interface CourseApi {
     Map<UUID, CourseRef> findCourses(Collection<UUID> courseIds);
 
     /**
+     * True when learners may use the course now: it is PUBLISHED. A HIDDEN course (by its owner or an administrator)
+     * and a DRAFT send no reminder and must refuse to start an assessment or to hand out an offline practice package.
+     * The category does not matter here: learners already enrolled in a course of a PRIVATE category keep access.
+     */
+    default boolean isAvailableToLearners(UUID courseId) {
+        return findCourse(courseId).map(CourseRef::isPublished).orElse(false);
+    }
+
+    /** True when the course belongs to a PRIVATE category, so it takes no new enrolment. */
+    boolean isInPrivateCategory(UUID courseId);
+
+    /**
+     * Holds a shared lock on the course until the caller's transaction ends. Call it before deciding an enrolment, so
+     * the decision is ordered against a team change or a visibility change of the same course, which lock the row for
+     * writing. Enrolments do not block each other. It does nothing for an unknown course.
+     */
+    void lockForEnrolment(UUID courseId);
+
+    /**
      * Lessons of a course in the order the instructor chose (chapter position, then lesson position).
      * Every lesson that a learner can study is returned; this list defines progress (BR-LRN-01).
      */
@@ -95,7 +114,8 @@ public interface CourseApi {
      *       content (the same rule as the owner's publish).</li>
      *   <li>Asking for the visibility the course already has is not an error: the result has
      *       {@link VisibilityChange#changed()} {@code false}, so the caller records no audit entry and publishes no
-     *       event for a change that did not happen.</li>
+     *       event for a change that did not happen. One exception: hiding a course that its owner hid marks it as
+     *       hidden by an administrator, which is a change.</li>
      * </ul>
      * Any other transition is rejected with an exception. The course row is locked for the duration of the call, so
      * two administrators acting at once are applied one after the other and exactly one of them sees

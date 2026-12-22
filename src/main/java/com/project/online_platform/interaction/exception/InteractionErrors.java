@@ -31,6 +31,16 @@ public final class InteractionErrors {
                 "This course is hidden, so its discussion can no longer be changed");
     }
 
+    public static ApiException noAnnouncementWhileHidden() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_HIDDEN",
+                "This course is hidden, so it cannot send announcements");
+    }
+
+    public static ApiException noReminderWhileHidden() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_HIDDEN",
+                "This course is hidden, so its deadline reminders cannot be created or changed");
+    }
+
     public static ApiException commentNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "Comment not found");
     }
@@ -93,6 +103,13 @@ public final class InteractionErrors {
     public static ApiException invalidDeadline(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed",
                 Map.of("errors", Map.of("dueAt", detail)));
+    }
+
+    public static ApiException deadlineTooSoon(long minimumLeadSeconds) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "DEADLINE_TOO_SOON",
+                "The deadline is too close for learners to be reminded in time",
+                Map.of("errors", Map.of("dueAt", "must be more than " + minimumLeadSeconds + " seconds from now"),
+                        "minimumLeadSeconds", minimumLeadSeconds));
     }
 
     public static ApiException invalidReportStatus() {

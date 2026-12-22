@@ -100,9 +100,11 @@ class AccessPolicyTest {
         assertTrue(policy.allows(grader, Permission.COURSE_LEARNERS_READ));
         // V21 lets every assistant remove comments of the course discussion.
         assertTrue(policy.allows(grader, Permission.DISCUSSION_MODERATE));
+        // V25 lets every assistant read the content.
+        assertTrue(policy.allows(grader, Permission.COURSE_CONTENT_READ));
         for (Permission permission : Permission.values()) {
             if (permission != Permission.ASSESSMENT_GRADE && permission != Permission.COURSE_LEARNERS_READ
-                    && permission != Permission.DISCUSSION_MODERATE) {
+                    && permission != Permission.DISCUSSION_MODERATE && permission != Permission.COURSE_CONTENT_READ) {
                 assertFalse(policy.allows(grader, permission), permission.code());
             }
         }
@@ -114,8 +116,10 @@ class AccessPolicyTest {
 
         assertTrue(policy.allows(assistant, Permission.COURSE_LEARNERS_READ));
         assertTrue(policy.allows(assistant, Permission.DISCUSSION_MODERATE));
+        assertTrue(policy.allows(assistant, Permission.COURSE_CONTENT_READ));
         for (Permission permission : Permission.values()) {
-            if (permission != Permission.COURSE_LEARNERS_READ && permission != Permission.DISCUSSION_MODERATE) {
+            if (permission != Permission.COURSE_LEARNERS_READ && permission != Permission.DISCUSSION_MODERATE
+                    && permission != Permission.COURSE_CONTENT_READ) {
                 assertFalse(policy.allows(assistant, permission), permission.code());
             }
         }

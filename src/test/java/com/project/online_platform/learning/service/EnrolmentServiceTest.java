@@ -40,7 +40,7 @@ class EnrolmentServiceTest {
     @Test
     void enrolmentRules() {
         assertCode("ENROLMENT_FORBIDDEN", () -> service.enrol(s.learner, true, s.course));
-        assertCode("ENROLMENT_FORBIDDEN", () -> service.enrol(s.owner, false, s.course));
+        assertCode("COURSE_TEAM_CANNOT_ENROL", () -> service.enrol(s.owner, false, s.course));
         assertCode("COURSE_NOT_PUBLISHED", () -> service.enrol(s.learner, false, s.draftCourse));
         assertCode("COURSE_NOT_FOUND", () -> service.enrol(s.learner, false, UUID.randomUUID()));
         service.enrol(s.learner, false, s.course);

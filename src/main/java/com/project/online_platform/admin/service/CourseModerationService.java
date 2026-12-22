@@ -68,10 +68,9 @@ public class CourseModerationService {
         if (!result.changed()) {
             return course;
         }
-        // Only HIDDEN <-> PUBLISHED is allowed, so the previous state follows from the requested one.
-        String before = target == Visibility.HIDDEN ? CourseRef.PUBLISHED : CourseRef.HIDDEN;
+        // "before" comes from the locked row: a hide may start from PUBLISHED or from a course its owner had hidden.
         auditLog.record(adminId, target == Visibility.HIDDEN ? "COURSE_HIDDEN" : "COURSE_RESTORED", "COURSE",
-                courseId, reason, Map.of("before", before, "after", course.visibility()));
+                courseId, reason, Map.of("before", result.previousVisibility(), "after", course.visibility()));
         if (target == Visibility.HIDDEN) {
             events.publishEvent(new AdminEvents.CourseHiddenByAdmin(courseId, course.ownerId(), adminId, reason,
                     clock.instant()));

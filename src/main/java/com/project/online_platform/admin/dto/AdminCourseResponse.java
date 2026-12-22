@@ -11,10 +11,11 @@ public record AdminCourseResponse(
         String status,
         UUID ownerId,
         String ownerName,
-        String thumbnailUrl) {
+        String thumbnailUrl,
+        boolean hiddenByAdmin) {
 
     public static AdminCourseResponse from(CourseRef course) {
         return new AdminCourseResponse(course.id(), course.title(), course.visibility(), course.ownerId(),
-                course.ownerName(), course.thumbnailUrl());
+                course.ownerName(), course.thumbnailUrl(), course.hiddenByAdmin());
     }
 }

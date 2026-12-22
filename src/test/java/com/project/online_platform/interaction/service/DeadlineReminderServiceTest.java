@@ -44,7 +44,8 @@ class DeadlineReminderServiceTest {
     // A mock transaction manager is enough here: the unit test checks the control flow, and the
     // PostgreSQL test (DeadlineReminderPostgresTest) checks what really commits and rolls back.
     private final DeadlineReminderService service = new DeadlineReminderService(reminders, claims, access, recipients,
-            notifications, Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
+            notifications, Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class),
+            Duration.ofHours(1).toMillis());
 
     private final UUID courseId = UUID.randomUUID();
     private final UUID instructor = UUID.randomUUID();
@@ -88,6 +89,7 @@ class DeadlineReminderServiceTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         when(recipients.ofCourse(courseId)).thenReturn(List.of(first, second));
+        stillUnchanged(reminder);
 
         int delivered = service.scan();
 
@@ -107,6 +109,7 @@ class DeadlineReminderServiceTest {
         when(recipients.ofCourse(courseId)).thenThrow(new IllegalStateException("learning module down"));
         UUID learner = UUID.randomUUID();
         when(recipients.ofCourse(otherCourse)).thenReturn(List.of(learner));
+        stillUnchanged(broken, healthy);
 
         int delivered = service.scan();
 
@@ -125,6 +128,7 @@ class DeadlineReminderServiceTest {
         when(claims.claimDue(any(), any(), any(), anyInt()))
                 .thenReturn(List.of(first)).thenReturn(List.of(second)).thenReturn(List.of());
         when(recipients.ofCourse(courseId)).thenReturn(List.of(UUID.randomUUID()));
+        stillUnchanged(first, second);
 
         assertEquals(2, service.scan());
     }
@@ -136,6 +140,19 @@ class DeadlineReminderServiceTest {
         service.sendDueSoonReminders();
 
         verify(claims).claimDue(any(), any(), any(), anyInt());
+    }
+
+    /** The row read again at delivery time is the row that was claimed. */
+    private void stillUnchanged(ClaimedReminder... reminders) {
+        for (ClaimedReminder reminder : reminders) {
+            when(claims.lockUnsent(reminder.id())).thenReturn(java.util.Optional.of(reminder));
+        }
+    }
+
+    @Test
+    void aDeadlineWithinTheScanIntervalIsRefused() {
+        assertCode("DEADLINE_TOO_SOON", () -> service.create(instructor, courseId,
+                new CreateDeadlineReminderRequest("Soon", NOW.plus(Duration.ofHours(1)))));
     }
 
     private ClaimedReminder claimed(String title) {

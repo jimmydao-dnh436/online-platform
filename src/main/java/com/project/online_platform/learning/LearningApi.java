@@ -13,6 +13,12 @@ public interface LearningApi {
     /** True when the user has an ACTIVE or COMPLETED enrolment: may study, take quizzes, join discussions. */
     boolean isEnrolled(UUID userId, UUID courseId);
 
+    /**
+     * Every user with an ACTIVE or COMPLETED enrolment in the course, in one query. Use it instead of paging when the
+     * whole audience is needed: the paged list is ordered by last activity, which moves while it is being read.
+     */
+    List<UUID> findEnrolledUserIds(UUID courseId);
+
     /** Enrolments of a course, newest activity first; status may be null for all. */
     Page<EnrolmentSummary> findCourseEnrolments(UUID courseId, EnrolmentStatus status, Pageable pageable);
 

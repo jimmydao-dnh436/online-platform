@@ -48,11 +48,11 @@ class CourseModerationServiceTest {
             }
             String target = inv.getArgument(1);
             if (c.visibility().equals(target)) {
-                return new VisibilityChange(c, false);
+                return new VisibilityChange(c, false, c.visibility());
             }
             CourseRef changed = new CourseRef(c.id(), c.title(), target, c.ownerId(), c.ownerName(), null);
             courses.put(c.id(), changed);
-            return new VisibilityChange(changed, true);
+            return new VisibilityChange(changed, true, c.visibility());
         });
     }
 

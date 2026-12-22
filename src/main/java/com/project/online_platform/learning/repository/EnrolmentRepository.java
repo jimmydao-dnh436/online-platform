@@ -47,6 +47,13 @@ public interface EnrolmentRepository extends JpaRepository<EnrolmentEntity, UUID
     /** Enrolments that count towards the average progress of a course (everything but DROPPED). */
     List<EnrolmentEntity> findByCourseIdAndStatusNot(UUID courseId, EnrolmentStatus status);
 
+    @Query("""
+            select e.userId from EnrolmentEntity e
+            where e.courseId = :courseId and e.status <> com.project.online_platform.learning.EnrolmentStatus.DROPPED
+            order by e.enrolledAt, e.id
+            """)
+    List<UUID> findEnrolledUserIds(@Param("courseId") UUID courseId);
+
     /** Rows [courseId, status, count] for all courses. */
     @Query("select e.courseId, e.status, count(e) from EnrolmentEntity e group by e.courseId, e.status")
     List<Object[]> countByStatusForAllCourses();

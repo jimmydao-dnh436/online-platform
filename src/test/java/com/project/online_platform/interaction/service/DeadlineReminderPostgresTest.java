@@ -9,6 +9,9 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -178,6 +181,59 @@ class DeadlineReminderPostgresTest extends PostgresIntegrationTest {
         assertThat(notificationCount(broken)).isEqualTo(2);
         assertThat(isReminded(broken)).isTrue();
         assertThat(notificationCount(before)).isEqualTo(2);
+    }
+
+    @Test
+    void aHiddenCourseSendsNoReminderAndKeepsItForLater() {
+        UUID course = data.course(instructor);
+        jdbc.update("UPDATE courses SET status = 'HIDDEN' WHERE id = ?", course);
+        List<UUID> learners = data.users(2);
+        when(recipients.ofCourse(any())).thenReturn(learners);
+        UUID reminder = data.reminder(course, instructor, "Hidden", inHours(2));
+
+        assertThat(service.scan()).isZero();
+        assertThat(notificationCount(reminder)).isZero();
+        assertThat(isReminded(reminder)).isFalse();
+
+        // Restored before the deadline: the next scan after the claim went stale delivers it.
+        jdbc.update("UPDATE courses SET status = 'PUBLISHED' WHERE id = ?", course);
+        jdbc.update("UPDATE deadline_reminders SET claimed_at = ? WHERE id = ?",
+                Timestamp.from(Instant.now().minus(Duration.ofHours(1))), reminder);
+        assertThat(service.scan()).isEqualTo(1);
+        assertThat(notificationCount(reminder)).isEqualTo(2);
+    }
+
+    @Test
+    void aReminderEditedOrDeletedAfterTheClaimIsNotSentWithTheOldData() {
+        List<UUID> learners = data.users(1);
+        Map<UUID, UUID> reminderOfCourse = new LinkedHashMap<>();
+        for (int i = 0; i < 3; i++) {
+            UUID course = data.course(instructor);
+            reminderOfCourse.put(course, data.reminder(course, instructor, "Old " + i, inHours(2 + i)));
+        }
+        List<UUID> changed = new ArrayList<>();
+        when(recipients.ofCourse(any())).thenAnswer(invocation -> {
+            if (changed.isEmpty()) {
+                // All three are claimed by now. While the first one is delivered, another connection renames one of
+                // the others and deletes the last one.
+                reminderOfCourse.forEach((course, reminder) -> {
+                    if (!course.equals(invocation.getArgument(0))) {
+                        changed.add(reminder);
+                    }
+                });
+                CompletableFuture.runAsync(() -> {
+                    jdbc.update("UPDATE deadline_reminders SET title = 'New' WHERE id = ?", changed.get(0));
+                    jdbc.update("DELETE FROM deadline_reminders WHERE id = ?", changed.get(1));
+                }).orTimeout(TIMEOUT.toSeconds(), TimeUnit.SECONDS).join();
+            }
+            return learners;
+        });
+
+        assertThat(service.scan()).isEqualTo(2);
+
+        assertThat(jdbc.queryForObject("SELECT title FROM notifications WHERE reference_id = ?", String.class,
+                changed.get(0))).isEqualTo("Deadline approaching: New");
+        assertThat(notificationCount(changed.get(1))).isZero();
     }
 
     @Test

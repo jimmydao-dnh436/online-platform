@@ -1,9 +1,12 @@
 package com.project.online_platform.interaction.repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,22 +43,45 @@ public class DeadlineReminderClaims {
      * so the claim becomes visible to other instances before any notification work starts.
      */
     public List<ClaimedReminder> claimDue(Instant now, Instant until, Instant staleBefore, int limit) {
+        // MATERIALIZED: the rows are picked once. As an IN subquery PostgreSQL may run the locking SELECT again for
+        // each candidate row, and the statement then claims more than the limit.
         return jdbc.query("""
-                UPDATE deadline_reminders
+                WITH due AS MATERIALIZED (
+                    SELECT id
+                      FROM deadline_reminders
+                     WHERE reminded_at IS NULL
+                       AND due_at >= ? AND due_at <= ?
+                       AND (claimed_at IS NULL OR claimed_at < ?)
+                     ORDER BY due_at
+                     LIMIT ?
+                       FOR UPDATE SKIP LOCKED)
+                UPDATE deadline_reminders AS reminder
                    SET claimed_at = ?
-                 WHERE id IN (SELECT id
-                                FROM deadline_reminders
-                               WHERE reminded_at IS NULL
-                                 AND due_at >= ? AND due_at <= ?
-                                 AND (claimed_at IS NULL OR claimed_at < ?)
-                               ORDER BY due_at
-                               LIMIT ?
-                                 FOR UPDATE SKIP LOCKED)
-                RETURNING id, course_id, title, due_at
+                  FROM due
+                 WHERE reminder.id = due.id
+                RETURNING reminder.id, reminder.course_id, reminder.title, reminder.due_at
                 """,
-                (rs, row) -> new ClaimedReminder(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class),
-                        rs.getString("title"), rs.getTimestamp("due_at").toInstant()),
-                Timestamp.from(now), Timestamp.from(now), Timestamp.from(until), Timestamp.from(staleBefore), limit);
+                DeadlineReminderClaims::claimed,
+                Timestamp.from(now), Timestamp.from(until), Timestamp.from(staleBefore), limit, Timestamp.from(now));
+    }
+
+    /**
+     * Reads a claimed reminder again, as it is now, and locks the row until the delivery commits, so an edit or delete
+     * made since the claim is seen and one made from now on waits. Empty when it was deleted or already delivered.
+     */
+    public Optional<ClaimedReminder> lockUnsent(UUID reminderId) {
+        return jdbc.query("""
+                SELECT id, course_id, title, due_at
+                  FROM deadline_reminders
+                 WHERE id = ? AND reminded_at IS NULL
+                   FOR UPDATE
+                """,
+                DeadlineReminderClaims::claimed, reminderId).stream().findFirst();
+    }
+
+    private static ClaimedReminder claimed(ResultSet rs, int row) throws SQLException {
+        return new ClaimedReminder(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class),
+                rs.getString("title"), rs.getTimestamp("due_at").toInstant());
     }
 
     /** Marks the reminder as fully delivered; false when it was already marked. */

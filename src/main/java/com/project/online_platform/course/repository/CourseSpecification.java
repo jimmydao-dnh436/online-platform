@@ -11,6 +11,7 @@ import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.project.online_platform.course.dto.request.CourseFilter;
+import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
 
@@ -40,6 +41,11 @@ public final class CourseSpecification {
 
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    /** Public catalogue only: courses of a PRIVATE category are not listed. */
+    public static Specification<Course> inPublicCategory() {
+        return (root, query, cb) -> cb.equal(root.get("category").get("status"), CategoryStatus.PUBLIC);
     }
 
     /** Instructor course list (FR-CRS-12): only the courses of one owner, optional keyword and status. */

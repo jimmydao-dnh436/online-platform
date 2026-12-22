@@ -27,6 +27,7 @@ import com.project.online_platform.course.dto.response.CourseDetail;
 import com.project.online_platform.course.dto.response.CourseSummary;
 import com.project.online_platform.course.dto.response.PageResponse;
 import com.project.online_platform.course.entity.CategoryEntity;
+import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.ContentType;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseLevel;
@@ -51,6 +52,7 @@ class CatalogServiceTest {
         category.setId(UUID.randomUUID());
         category.setTitle("Programming");
         category.setSlug("programming");
+        category.setStatus(CategoryStatus.PUBLIC);
         return category;
     }
 

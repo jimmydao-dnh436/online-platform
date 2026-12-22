@@ -44,6 +44,11 @@ public class LearningQueryService implements LearningApi {
     }
 
     @Override
+    public List<UUID> findEnrolledUserIds(UUID courseId) {
+        return enrolments.findEnrolledUserIds(courseId);
+    }
+
+    @Override
     public Page<EnrolmentSummary> findCourseEnrolments(UUID courseId, EnrolmentStatus status, Pageable pageable) {
         Page<EnrolmentEntity> page = status == null ? enrolments.findByCourse(courseId, pageable)
                 : enrolments.findByCourseAndStatus(courseId, status, pageable);

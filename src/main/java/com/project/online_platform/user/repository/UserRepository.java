@@ -52,6 +52,19 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("select u.id as id, u.displayName as displayName from UserEntity u where u.id in :ids")
     List<DisplayNameRow> findDisplayNamesByIdIn(@Param("ids") Collection<UUID> ids);
 
+    /** Id, display name and username only, for batched lookups of other modules. */
+    interface SummaryRow {
+        UUID getId();
+
+        String getDisplayName();
+
+        String getUsername();
+    }
+
+    @Query("select u.id as id, u.displayName as displayName, u.username as username from UserEntity u "
+            + "where u.id in :ids")
+    List<SummaryRow> findSummariesByIdIn(@Param("ids") Collection<UUID> ids);
+
     /** Only what a session check needs; no entity is loaded or tracked, so the values are never stale. */
     interface SessionRow {
         AccountStatus getStatus();

@@ -13,6 +13,7 @@ import com.project.online_platform.course.dto.request.CourseSort;
 import com.project.online_platform.course.dto.response.CourseDetail;
 import com.project.online_platform.course.dto.response.CourseSummary;
 import com.project.online_platform.course.dto.response.PageResponse;
+import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.entity.Course;
 import com.project.online_platform.course.entity.CourseStatus;
 import com.project.online_platform.course.entity.Lesson;
@@ -48,13 +49,15 @@ public class CatalogService {
         Pageable pageable = PageRequest.of(Pages.index(page, pageSize), pageSize,
                 sort.toSort().and(Sort.by(Sort.Direction.ASC, Course::getId)));
         return PageResponse.of(courseRepository
-                .findAll(CourseSpecification.byFilter(filter, CourseStatus.PUBLISHED), pageable)
+                .findAll(CourseSpecification.byFilter(filter, CourseStatus.PUBLISHED)
+                        .and(CourseSpecification.inPublicCategory()), pageable)
                 .map(CourseMapper::toSummary));
     }
 
     @Transactional(readOnly = true)
     public CourseDetail getPublicBySlug(String slug) {
         Course course = courseRepository.findBySlugAndStatus(slug, CourseStatus.PUBLISHED)
+                .filter(candidate -> candidate.getCategory().getStatus() == CategoryStatus.PUBLIC)
                 .orElseThrow(() -> CourseErrors.courseNotFoundBySlug(slug));
         List<Section> sections = sectionRepository.findByCourseIdOrderByPositionAsc(course.getId());
         List<Lesson> lessons = lessonRepository.findForCourse(course.getId());

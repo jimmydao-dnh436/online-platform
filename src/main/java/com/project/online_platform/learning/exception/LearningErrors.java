@@ -30,6 +30,16 @@ public final class LearningErrors {
         return new ApiException(HttpStatus.FORBIDDEN, "ENROLMENT_FORBIDDEN", why);
     }
 
+    public static ApiException courseTeamCannotEnrol() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_TEAM_CANNOT_ENROL",
+                "The course team cannot enrol in its own course");
+    }
+
+    public static ApiException courseNotOpenForEnrolment() {
+        return new ApiException(HttpStatus.CONFLICT, "COURSE_NOT_OPEN_FOR_ENROLMENT",
+                "This course does not take new enrolments");
+    }
+
     public static ApiException notEnrolled() {
         return new ApiException(HttpStatus.FORBIDDEN, "NOT_ENROLLED", "You are not enrolled in this course");
     }

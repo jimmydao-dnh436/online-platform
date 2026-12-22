@@ -146,7 +146,7 @@ class AdminCourseVisibilitySecurityMvcTest {
     @Test
     void anAdministratorGetsThroughAndTheChangeIsAudited() throws Exception {
         CourseRef hidden = new CourseRef(courseId, "Java", "HIDDEN", UUID.randomUUID(), null, null);
-        when(courseApi.changeVisibilityByAdmin(courseId, "HIDDEN")).thenReturn(new VisibilityChange(hidden, true));
+        when(courseApi.changeVisibilityByAdmin(courseId, "HIDDEN")).thenReturn(new VisibilityChange(hidden, true, "PUBLISHED"));
 
         patchVisibility(bearer(adminId, "ADMIN"), BODY)
                 .andExpect(status().isOk())
@@ -161,7 +161,7 @@ class AdminCourseVisibilitySecurityMvcTest {
     @Test
     void aRepeatedRequestIsOkButIsNotAuditedAgain() throws Exception {
         CourseRef hidden = new CourseRef(courseId, "Java", "HIDDEN", UUID.randomUUID(), null, null);
-        when(courseApi.changeVisibilityByAdmin(courseId, "HIDDEN")).thenReturn(new VisibilityChange(hidden, false));
+        when(courseApi.changeVisibilityByAdmin(courseId, "HIDDEN")).thenReturn(new VisibilityChange(hidden, false, "HIDDEN"));
 
         patchVisibility(bearer(adminId, "ADMIN"), BODY)
                 .andExpect(status().isOk())

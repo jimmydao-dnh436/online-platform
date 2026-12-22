@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.project.online_platform.course.dto.request.CreateCategoryRequest;
 import com.project.online_platform.course.dto.response.CategoryResponse;
 import com.project.online_platform.course.dto.response.PageResponse;
+import com.project.online_platform.course.dto.response.PublicCategoryResponse;
 import com.project.online_platform.course.entity.CategoryEntity;
 import com.project.online_platform.course.entity.CategoryStatus;
 import com.project.online_platform.course.exception.ConstraintViolations;
@@ -48,9 +49,10 @@ public class CategoryService {
     }
 
     @Transactional(readOnly = true)
-    public List<CategoryResponse> listCategories() {
+    public List<PublicCategoryResponse> listCategories() {
         return categoryRepository.findAllByStatusOrderByTitleAsc(CategoryStatus.PUBLIC).stream()
-                .map(CategoryService::toResponse)
+                .map(category -> new PublicCategoryResponse(category.getId(), category.getTitle(),
+                        category.getDescription(), category.getStatus(), category.getSlug(), category.getCreatedAt()))
                 .toList();
     }
 

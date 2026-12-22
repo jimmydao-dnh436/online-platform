@@ -33,6 +33,11 @@ public enum Permission {
      */
     COURSE_UPDATE("course:update", RbacScope.COURSE),
     COURSE_CONTENT_UPDATE("course:content:update", RbacScope.COURSE),
+    /**
+     * Read the chapters, lessons and lesson material of a course through the instructor area, without an enrolment and
+     * without progress. Held by COURSE_ADMIN and INSTRUCTOR (V25); it grants no write.
+     */
+    COURSE_CONTENT_READ("course:content:read", RbacScope.COURSE),
     COURSE_VISIBILITY("course:visibility", RbacScope.COURSE),
     COURSE_TEAM_MANAGE("course:team:manage", RbacScope.COURSE),
     COURSE_LEARNERS_READ("course:learners:read", RbacScope.COURSE),

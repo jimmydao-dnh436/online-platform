@@ -304,7 +304,7 @@ class CourseContentServiceTest {
 
         assertEquals(0, service.listSections(owner, courseId).size());
 
-        verify(access).requirePermission(courseId, owner, Permission.COURSE_CONTENT_UPDATE);
+        verify(access).requirePermission(courseId, owner, Permission.COURSE_CONTENT_READ);
         verify(access, never()).requirePermissionForUpdate(any(), any(), any());
     }
 

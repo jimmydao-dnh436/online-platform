@@ -2,6 +2,7 @@ package com.project.online_platform.user;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -34,4 +35,14 @@ public interface UserApi {
      * A null or empty input returns an empty map without querying the database.
      */
     Map<UUID, String> displayNames(Collection<UUID> ids);
+
+    /** Like {@link #displayNames(Collection)}, with the username beside the display name. */
+    Map<UUID, UserSummary> summaries(Collection<UUID> ids);
+
+    /**
+     * The id of the live account with this email (compared exactly, as at login) when {@code email} is given,
+     * otherwise with this username (ignoring case). Empty when there is none. The account may be LOCKED; ask
+     * {@link #isActive(UUID)}.
+     */
+    Optional<UUID> findUserId(String email, String username);
 }
