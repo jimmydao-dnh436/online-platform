@@ -1,11 +1,10 @@
+import type { ReactNode } from "react";
+import CopyableId from "../../components/ui/CopyableId";
+import { formatDate } from "../../lib/format";
+import { ACCOUNT_STATUS_LABELS, ROLE_LABELS, labelFor } from "../../lib/labels";
 import { useAuth } from "../../useAuth";
 import ChangePasswordForm from "./ChangePasswordForm";
 import AccessibilitySettings from "./AccessibilitySettings";
-
-const formatDate = (iso: string): string => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
-};
 
 // Minimal account page. The profile is the GET /auth/me result that AuthProvider already loaded, so
 // no second request is needed. It sits under RequireAuth, so `user` is set when this renders.
@@ -13,13 +12,15 @@ const Account = () => {
   const { user, isOfflineSession } = useAuth();
   if (!user) return null;
 
-  const rows: Array<[label: string, value: string]> = [
+  const rows: Array<[label: string, value: ReactNode]> = [
     ["Username", user.username],
     ["Display name", user.displayName],
     ["Email", user.email],
-    ["Role", user.platformRole],
-    ["Status", user.status],
+    ["Role", labelFor(ROLE_LABELS, user.platformRole)],
+    ["Status", labelFor(ACCOUNT_STATUS_LABELS, user.status)],
     ["Member since", formatDate(user.createdAt)],
+    // The one id a person needs: a course owner asks for it to add a teaching assistant.
+    ["Account ID", <CopyableId id={user.id} label="account ID" full />],
   ];
 
   return (

@@ -39,7 +39,7 @@ const SectionItem = ({ courseId, section, index, count, locked, busy, perform, o
     void perform(async () => {
       await updateSection(courseId, section.id, { title: title.trim() });
       setEditing(false);
-    }, "Chapter saved.");
+    }, "Module saved.");
   };
 
   const moveLesson = (from: number, delta: -1 | 1) => {
@@ -51,12 +51,12 @@ const SectionItem = ({ courseId, section, index, count, locked, busy, perform, o
     <li className="rounded-xl border border-gray-200 bg-white p-4">
       {editing ? (
         <form onSubmit={saveTitle} noValidate className="space-y-2">
-          <FormField id={`section-${section.id}`} label="Chapter title" required error={titleError}>
+          <FormField id={`section-${section.id}`} label="Module title" required error={titleError}>
             <input id={`section-${section.id}`} className={INPUT_CLASS} value={title} maxLength={200} disabled={busy}
               aria-describedby={`section-${section.id}-msg`} onChange={(e) => setTitle(e.target.value)} />
           </FormField>
           <div className="flex gap-2">
-            <Button type="submit" size="sm" loading={busy}>Save chapter</Button>
+            <Button type="submit" size="sm" loading={busy}>Save module</Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setEditing(false); setTitle(section.title); }}>Cancel</Button>
           </div>
         </form>
@@ -65,23 +65,23 @@ const SectionItem = ({ courseId, section, index, count, locked, busy, perform, o
           <h3 className="min-w-0 break-words text-lg font-semibold">{index + 1}. {section.title}</h3>
           {!locked && (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="ghost" disabled={busy || index === 0} onClick={() => onMove(-1)} aria-label={`Move chapter ${section.title} up`}>Move up</Button>
-              <Button size="sm" variant="ghost" disabled={busy || index === count - 1} onClick={() => onMove(1)} aria-label={`Move chapter ${section.title} down`}>Move down</Button>
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditing(true)} aria-label={`Rename chapter ${section.title}`}>Rename</Button>
+              <Button size="sm" variant="ghost" disabled={busy || index === 0} onClick={() => onMove(-1)} aria-label={`Move module ${section.title} up`}>Move up</Button>
+              <Button size="sm" variant="ghost" disabled={busy || index === count - 1} onClick={() => onMove(1)} aria-label={`Move module ${section.title} down`}>Move down</Button>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditing(true)} aria-label={`Rename module ${section.title}`}>Rename</Button>
               <Button size="sm" variant="danger" disabled={busy || hasLessons} onClick={() => setConfirming(true)}
-                title={hasLessons ? "Delete the lessons first" : undefined} aria-label={`Delete chapter ${section.title}`}>Delete</Button>
+                title={hasLessons ? "Delete the lessons first" : undefined} aria-label={`Delete module ${section.title}`}>Delete</Button>
             </div>
           )}
         </div>
       )}
-      {!locked && hasLessons && <p className="mt-1 text-xs text-gray-600">Delete a chapter's lessons before deleting the chapter.</p>}
+      {!locked && hasLessons && <p className="mt-1 text-xs text-gray-600">Delete a module's lessons before deleting the module.</p>}
 
       <ul className="mt-3 space-y-2">
         {section.lessons.map((lesson, i) => (
           <LessonRow key={lesson.id} courseId={courseId} sectionId={section.id} lesson={lesson} index={i}
             count={section.lessons.length} locked={locked} busy={busy} perform={perform} onMove={(d) => moveLesson(i, d)} />
         ))}
-        {!hasLessons && <li className="text-sm text-gray-600">No lessons in this chapter yet.</li>}
+        {!hasLessons && <li className="text-sm text-gray-600">No lessons in this module yet.</li>}
       </ul>
 
       {!locked && (addingLesson ? (
@@ -104,8 +104,8 @@ const SectionItem = ({ courseId, section, index, count, locked, busy, perform, o
       ))}
 
       {confirming && (
-        <ConfirmDialog open danger title="Delete this chapter?" confirmLabel="Delete chapter" busy={busy}
-          onConfirm={() => void perform(() => deleteSection(courseId, section.id), "Chapter deleted.").then(() => setConfirming(false))}
+        <ConfirmDialog open danger title="Delete this module?" confirmLabel="Delete module" busy={busy}
+          onConfirm={() => void perform(() => deleteSection(courseId, section.id), "Module deleted.").then(() => setConfirming(false))}
           onCancel={() => setConfirming(false)}>
           "{section.title}" will be removed from the course.
         </ConfirmDialog>

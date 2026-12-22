@@ -7,25 +7,25 @@ const INSTRUCTOR_MESSAGES: Record<string, string> = {
   ACCESS_DENIED: "Only the course owner can do this.",
   NOT_COURSE_TEAM: "Only the course team can see this.",
   COURSE_NOT_FOUND: "This course does not exist.",
-  SECTION_NOT_FOUND: "This chapter no longer exists. Reload the content.",
+  SECTION_NOT_FOUND: "This module no longer exists. Reload the content.",
   LESSON_NOT_FOUND: "This lesson no longer exists. Reload the content.",
   COURSE_CONTENT_LOCKED:
-    "Chapters and lessons can only be changed while the course is a draft.",
+    "Modules and lessons can only be changed while the course is a draft.",
   COURSE_VERSION_CONFLICT: "This course was changed elsewhere.",
   COURSE_NOT_READY_TO_PUBLISH:
-    "Add at least one chapter and one lesson with material before publishing.",
+    "Add at least one module and one lesson with material before publishing.",
   COURSE_HIDDEN_BY_ADMIN:
     "An administrator hid this course. Only an administrator can make it visible again.",
   INVALID_VISIBILITY_CHANGE: "This visibility change is not allowed for the current status.",
   SLUG_CONFLICT: "Another course was created with the same address at the same time. Please try again.",
-  SECTION_NOT_EMPTY: "Delete the lessons of this chapter first.",
+  SECTION_NOT_EMPTY: "Delete the lessons of this module first.",
   COURSE_TEAM_MEMBER_NOT_FOUND: "This person is not on the team any more. Reload the team.",
   COURSE_TEAM_MEMBER_EXISTS: "This user is already a teaching assistant of the course.",
   CANNOT_ADD_OWNER: "The course owner is already part of the team.",
   CANNOT_REMOVE_OWNER: "The course owner cannot be removed from the team.",
   CANNOT_CHANGE_OWNER_PERMISSION: "The course owner always has grading permission.",
   COURSE_TEAM_LIMIT_REACHED: "The team has reached the maximum number of teaching assistants.",
-  TEAM_USER_NOT_AVAILABLE: "No active account matches this user ID.",
+  TEAM_USER_NOT_AVAILABLE: "No active account matches this account ID.",
   CATEGORY_NOT_FOUND: "The selected category is not available. Pick another one.",
 };
 
@@ -52,32 +52,7 @@ export const isForbidden = (err: unknown): boolean =>
 export const fieldErrorsOf = (err: unknown): Record<string, string> =>
   err instanceof ApiError ? err.fieldErrors : {};
 
-export const formatDate = (iso: string | null | undefined): string => {
-  if (!iso) return "-";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
-};
-
-export const formatDateTime = (iso: string | null | undefined): string => {
-  if (!iso) return "-";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString();
-};
-
-/** "1h 02m 05s"-style text for a lesson length. */
-export const formatDuration = (seconds: number | null | undefined): string => {
-  if (!seconds || seconds < 1) return "-";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
-  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
-  return `${s}s`;
-};
-
-/** Title-case label for an enum value such as INTERMEDIATE. */
-export const enumLabel = (value: string): string =>
-  value.charAt(0) + value.slice(1).toLowerCase();
+export { formatDate, formatDateTime, formatDuration } from "../../lib/format";
 
 // Tailwind classes shared by the plain form controls of this feature.
 export const INPUT_CLASS =

@@ -46,7 +46,7 @@ const NewCourse = () => {
       </Link>
       <h1 className="mt-2 text-3xl font-bold">Create course</h1>
       <p className="mt-1 text-gray-600">
-        The course starts as a draft. Add chapters and lessons, then publish it.
+        The course starts as a draft. Add modules and lessons, then publish it.
       </p>
       <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
         <CourseForm

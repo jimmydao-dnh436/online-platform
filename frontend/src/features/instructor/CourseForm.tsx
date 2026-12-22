@@ -3,6 +3,7 @@ import Button from "../../components/ui/Button";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import { COURSE_LEVEL_LABELS } from "../../lib/labels";
 import { safeHttpUrl } from "../../lib/safeUrl";
 import {
   COURSE_LEVELS,
@@ -11,7 +12,6 @@ import {
 } from "../../services/instructorService";
 import FormField from "./FormField";
 import {
-  enumLabel,
   fieldErrorsOf,
   INPUT_CLASS,
   instructorErrorMessage,
@@ -180,7 +180,7 @@ const CourseForm = ({
           >
             {COURSE_LEVELS.map((level) => (
               <option key={level} value={level}>
-                {enumLabel(level)}
+                {COURSE_LEVEL_LABELS[level]}
               </option>
             ))}
           </select>

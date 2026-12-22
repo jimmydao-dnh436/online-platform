@@ -22,13 +22,30 @@ html[data-theme="DARK"] { color-scheme: dark; }
 html[data-theme="DARK"] body, html[data-theme="DARK"] main.bg-background { background: #0c182b; color: #edf4ff; }
 html[data-theme="DARK"] .bg-white, html[data-theme="DARK"] .surface-card { background: #1a2a41; color: #edf4ff; border-color: #49637e; }
 html[data-theme="DARK"] .bg-slate-50, html[data-theme="DARK"] .bg-gray-50 { background: #253851; }
-html[data-theme="DARK"] .bg-blue-50, html[data-theme="DARK"] .bg-indigo-50, html[data-theme="DARK"] .bg-teal-50 { background: #214266; }
+/* Every light tint turns dark together with the text used on it (below); changing only one of the two loses contrast. */
+html[data-theme="DARK"] :is(.bg-blue-50, .bg-blue-100, .bg-indigo-50, .bg-teal-50) { background: #214266; }
+html[data-theme="DARK"] :is(.bg-amber-50, .bg-amber-100) { background: #46361a; }
+html[data-theme="DARK"] :is(.bg-red-50, .bg-red-100) { background: #4a2430; }
+html[data-theme="DARK"] :is(.bg-green-50, .bg-green-100) { background: #173d30; }
+html[data-theme="DARK"] :is(.bg-gray-100, .bg-slate-100, .bg-gray-200) { background: #30435c; }
 html[data-theme="DARK"] :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700) { color: #edf4ff; }
 html[data-theme="DARK"] :is(.text-slate-600, .text-slate-500, .text-gray-600, .text-gray-500) { color: #b7cce4; }
-html[data-theme="DARK"] :is(.text-blue-700, .text-blue-800, .text-blue-900) { color: #a9d2ff; }
+html[data-theme="DARK"] :is(.text-blue-700, .text-blue-800, .text-blue-900, .text-blue-950, .text-indigo-700) { color: #a9d2ff; }
+html[data-theme="DARK"] :is(.text-teal-700, .text-teal-800, .text-teal-900, .text-teal-950) { color: #9fe8da; }
+html[data-theme="DARK"] :is(.text-amber-800, .text-amber-900, .text-amber-950) { color: #ffdc99; }
+html[data-theme="DARK"] :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: #ffb8b8; }
+html[data-theme="DARK"] :is(.text-green-700, .text-green-800, .text-green-900) { color: #a6ecc0; }
+html[data-theme="DARK"] :is(.hover\:text-blue-700, .hover\:text-blue-800, .hover\:text-blue-950, .hover\:text-teal-950, .hover\:text-gray-900):hover { color: #fff; }
+/* Light hover, focus and selection backgrounds would hide the now-light text. */
+html[data-theme="DARK"] :is(.hover\:bg-blue-50, .hover\:bg-gray-50, .hover\:bg-gray-100):hover,
+html[data-theme="DARK"] .focus-visible\:bg-gray-100:focus-visible,
+html[data-theme="DARK"] .has-\[\:checked\]\:bg-blue-50:has(:checked) { background: #2b5079; }
+html[data-theme="DARK"] .hover\:bg-red-50:hover, html[data-theme="DARK"] .focus-visible\:bg-red-50:focus-visible { background: #4a2430; }
+html[data-theme="DARK"] .disabled\:bg-gray-100:disabled { background: #30435c; }
 html[data-theme="DARK"] :is(.border-slate-200, .border-slate-300, .border-gray-200, .border-gray-300) { border-color: #55718d; }
 html[data-theme="DARK"] .hero-primary { background: #fff; color: #103e78; }
 html[data-high-contrast="true"] :focus-visible { outline: 4px solid #f59e0b; outline-offset: 4px; }
 html[data-high-contrast="true"] :is(a, button) { text-decoration-thickness: 2px; }
 html[data-high-contrast="true"] .surface-card { border-width: 2px; border-color: #1d4ed8; }
 html[data-high-contrast="true"][data-theme="DARK"] .surface-card { border-color: #facc15; }
+html[data-theme="DARK"] :is(input, textarea)::placeholder { color: #9fb3cc; }

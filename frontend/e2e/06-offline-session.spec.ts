@@ -56,8 +56,8 @@ const reopenOffline = async (context: BrowserContext): Promise<Page> => {
 
 const downloadCourse = async (page: Page) => {
   await page.goto("/learn/course-1?lesson=lesson-1");
-  await page.getByRole("button", { name: "Save text lessons offline" }).click();
-  await expect(page.getByText("2 text lessons available offline")).toBeVisible();
+  await page.getByRole("button", { name: "Save reading lessons offline" }).click();
+  await expect(page.getByText("2 reading lessons available offline")).toBeVisible();
 };
 
 const logOut = async (page: Page) => {
@@ -97,7 +97,7 @@ test("downloaded content stays readable after the app is reopened offline, until
   // Reading offline queued the reading position, so logout warns first.
   await logOut(reopened);
   await reopened.getByRole("button", { name: "Log out and delete" }).click();
-  await expect(reopened.getByRole("link", { name: "Log In" })).toBeVisible();
+  await expect(reopened.getByRole("link", { name: "Log in" })).toBeVisible();
   expect(await storedCounts(reopened)).toEqual({ content: 0, pending: 0, practicePending: 0 });
 
   const afterLogout = await reopenOffline(context);
@@ -126,7 +126,7 @@ test("logout asks before dropping unsynced work", async ({ context }) => {
 
   await logOut(page);
   await dialog.getByRole("button", { name: "Log out and delete" }).click();
-  await expect(page.getByRole("link", { name: "Log In" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
   expect(await storedCounts(page)).toEqual({ content: 0, pending: 0, practicePending: 0 });
 });
 
@@ -138,7 +138,7 @@ test("a repeated rejection is reported, and work for an unavailable course is ke
   api.offline = true;
   await context.setOffline(true);
   await page.getByRole("button", { name: "Mark complete" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next lesson" }).click();
   await expect(page.getByText("Notes about Status codes.")).toBeVisible();
   await page.getByRole("button", { name: "Mark complete" }).click();
   await expect(page.getByText("2 waiting to sync")).toBeVisible();

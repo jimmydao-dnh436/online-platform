@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { getCourse, type Course } from "../../services/instructorService";
+import { getCourse, listLearners, type Course } from "../../services/instructorService";
 import ContentTab from "./ContentTab";
 import DetailsTab from "./DetailsTab";
 import { isForbidden } from "./helpers";
@@ -31,6 +31,34 @@ const BACK_LINK = (
     Back to my courses
   </Link>
 );
+
+// Reading the learners is allowed to the course team only, so it tells a teaching assistant from anybody else.
+const NotOwnerView = ({ courseId }: { courseId: string }) => {
+  const team = useAsync((signal) => listLearners(courseId, { page: 0, size: 1 }, signal), [courseId]);
+  return (
+    <div className="mx-auto max-w-5xl px-4">
+      {BACK_LINK}
+      <h1 className="mt-2 text-3xl font-bold">Course</h1>
+      {team.loading && <Spinner />}
+      {!team.loading && !team.data && (
+        <p role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
+          You do not have access to this course. Only its owner and teaching assistants can open it here.
+        </p>
+      )}
+      {team.data && (
+        <>
+          <p role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
+            Only the course owner can edit this course. As a teaching assistant you can view the learners below.
+          </p>
+          <h2 className="mt-6 text-xl font-semibold">Learners</h2>
+          <div className="mt-3">
+            <LearnersTab courseId={courseId} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
 
 const CourseEditor = () => {
   const { id = "" } = useParams();
@@ -71,21 +99,7 @@ const CourseEditor = () => {
 
   // A teaching assistant cannot open the editor (the course read needs the owner permission) but may
   // still read the learners, so that section stays available instead of a dead end.
-  if (!course && isForbidden(error)) {
-    return (
-      <div className="mx-auto max-w-5xl px-4">
-        {BACK_LINK}
-        <h1 className="mt-2 text-3xl font-bold">Course</h1>
-        <div role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
-          Only the course owner can edit this course. As a teaching assistant you can view the learners below.
-        </div>
-        <h2 className="mt-6 text-xl font-semibold">Learners</h2>
-        <div className="mt-3">
-          <LearnersTab courseId={id} />
-        </div>
-      </div>
-    );
-  }
+  if (!course && isForbidden(error)) return <NotOwnerView courseId={id} />;
 
   if (!course) {
     return (
@@ -149,7 +163,7 @@ const CourseEditor = () => {
           />
         )}
         {tab === "content" && <ContentTab courseId={course.id} status={course.status} />}
-        {tab === "team" && <TeamTab courseId={course.id} ownerId={course.instructorId} />}
+        {tab === "team" && <TeamTab courseId={course.id} />}
         {tab === "learners" && <LearnersTab courseId={course.id} />}
       </div>
     </div>

@@ -115,7 +115,7 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
   };
 
   const duration = formatDuration(view.durationSeconds);
-  const saveText = { idle: "", saving: "Saving position…", saved: "Position saved.", error: "Could not save your position." }[saver.status];
+  const saveText = { idle: "", saving: "Saving position…", saved: "Position saved.", device: "Saved on this device. It will sync when you reconnect.", error: "Could not save your position." }[saver.status];
 
   return (
     <article aria-labelledby="lesson-title" className="flex flex-col gap-4">
@@ -127,7 +127,7 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
         </p>
       </header>
 
-      {!navigator.onLine && view.type !== "TEXT" && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">This lesson uses external media and needs a connection. Text lessons saved on this device remain available offline.</p>}
+      {!navigator.onLine && view.type !== "TEXT" && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">This lesson uses external media and needs a connection. Reading lessons saved on this device remain available offline.</p>}
 
       <LessonMaterial
         type={view.type}
@@ -151,7 +151,7 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
           disabled={!view.previousLessonId}
           onClick={() => view.previousLessonId && onNavigate(view.previousLessonId)}
         >
-          Previous
+          Previous lesson
         </Button>
         {isCompleted ? (
           <span className={`rounded-full px-3 py-1 text-sm font-medium ${waitingToSync ? "bg-amber-100 text-amber-950" : "bg-green-100 text-green-900"}`}>
@@ -165,7 +165,7 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
           disabled={!view.nextLessonId || nextLocked}
           onClick={() => view.nextLessonId && onNavigate(view.nextLessonId)}
         >
-          Next
+          Next lesson
         </Button>
         {nextLocked && <span className="text-sm text-gray-700">Complete this lesson to unlock the next one.</span>}
       </div>

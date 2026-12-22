@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { savePosition, type LessonProgress } from "../../services/learningService";
 import { isUnreachable, queuePosition } from "../../services/offlineLearning";
 
-export type SaveStatus = "idle" | "saving" | "saved" | "error";
+/** "device": the server could not be reached, so the position is queued on this device. */
+export type SaveStatus = "idle" | "saving" | "saved" | "device" | "error";
 
 // While a video plays, timeupdate fires several times per second; writing on each one would flood
 // the API. A write at most every 15 s plus one on pause/end/leave loses little and stays cheap.
@@ -44,7 +45,10 @@ export const usePositionSaver = (
         },
         (error) => {
           if (userId && isUnreachable(error)) {
-            void queuePosition(userId, courseId, lessonId, { positionSeconds: seconds }).then(() => { if (!silent) setStatus("saved"); });
+            void queuePosition(userId, courseId, lessonId, { positionSeconds: seconds }).then(
+              () => { if (!silent) setStatus("device"); },
+              () => { lastSent.current = null; if (!silent) setStatus("error"); },
+            );
             return;
           }
           // Forget the failed value so the next event retries it.

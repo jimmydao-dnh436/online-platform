@@ -81,9 +81,9 @@ const Dashboard = () => {
                   <th scope="col" className={TH_CLASS}>Course</th>
                   <th scope="col" className={TH_CLASS}>Status</th>
                   <th scope="col" className={`${TH_CLASS} text-right`}>Enrolments</th>
-                  <th scope="col" className={`${TH_CLASS} text-right`}>Active</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>In progress</th>
                   <th scope="col" className={`${TH_CLASS} text-right`}>Completed</th>
-                  <th scope="col" className={`${TH_CLASS} text-right`}>Dropped</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Left course</th>
                   <th scope="col" className={`${TH_CLASS} text-right`}>Completion</th>
                   <th scope="col" className={`${TH_CLASS} text-right`}>Avg. progress</th>
                 </tr>

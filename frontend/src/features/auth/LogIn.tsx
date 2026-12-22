@@ -76,7 +76,7 @@ const LogIn = () => {
             )}
             <AuthField
               id="identifier"
-              label="Username/Email"
+              label="Username or email"
               type="text"
               autoComplete="username"
               placeholder="JohnDoe2006"
@@ -105,14 +105,14 @@ const LogIn = () => {
               disabled={submitting}
               className="bg-blue-600 text-white rounded-lg p-3 mt-3 hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60"
             >
-              Log In
+              Log in
             </button>
           </form>
 
           {/* After the submit button on purpose: keyboard users tab identifier, password, submit. */}
           <div className="mt-4 flex flex-col items-center gap-2 text-sm">
             <Link to="/auth/forgot-password" className={LINK}>Forgot password?</Link>
-            <Link to="/auth/register" className={LINK}>Create an account</Link>
+            <Link to="/auth/register" className={LINK}>Create account</Link>
             <Link to="/" className={LINK}>Back to home</Link>
           </div>
         </AuthCard>

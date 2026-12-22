@@ -9,7 +9,7 @@ import { PASSWORD_HINT, validateNewPassword } from "./passwordRules";
 
 const LINK = "text-blue-700 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded";
 
-// Sets a new password with the single-use token from the reset e-mail (`?token=...`).
+// Sets a new password with the single-use token from the reset email (`?token=...`).
 const ResetPassword = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -36,7 +36,7 @@ const ResetPassword = () => {
 
   const submit = async () => {
     const found: Record<string, string> = {};
-    if (!token) found.token = "Enter the reset token from the e-mail.";
+    if (!token) found.token = "Enter the reset code from the email.";
     const passwordProblem = validateNewPassword(password);
     if (passwordProblem) found.password = passwordProblem;
     else if (password !== confirm) found.confirm = "The two passwords do not match.";
@@ -72,7 +72,7 @@ const ResetPassword = () => {
         }}
       >
         {!urlToken && (
-          <AuthField id="token" label="Reset token" type="text" autoComplete="off" spellCheck={false}
+          <AuthField id="token" label="Reset code" type="text" autoComplete="off" spellCheck={false}
             value={typedToken} onChange={(e) => setTypedToken(e.target.value)} error={errors.token} />
         )}
         <AuthField id="password" label="New password" type="password" autoComplete="new-password" hint={PASSWORD_HINT}

@@ -27,6 +27,7 @@ test("learner can take a published assessment and see the result", async ({ page
   await expect(page.getByText("What protocol serves web pages?")).toBeVisible();
   await page.getByRole("radio", { name: "HTTP" }).check();
   await page.getByRole("button", { name: "Submit assessment" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Submit now" }).click();
   await expect(page.getByRole("heading", { name: "Attempt complete" })).toBeVisible();
   await expect(page.getByText("1 / 1 points")).toBeVisible();
 });

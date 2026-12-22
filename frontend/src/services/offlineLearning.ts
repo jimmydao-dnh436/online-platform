@@ -228,6 +228,15 @@ export const syncOffline = (userId: string): Promise<number> => serialized(`lear
   return synced;
 });
 
+// Refused records are removed from the queue; remembered here so the practice screen does not call them synced.
+const refusedPractice = new Set<string>();
+
+/** What became of one practice record saved on this device. */
+export const practiceRecordState = async (userId: string, localAttemptId: string): Promise<"waiting" | "synced" | "refused"> => {
+  if (refusedPractice.has(localAttemptId)) return "refused";
+  return (await ownPractice(userId)).some((item) => item.localAttemptId === localAttemptId) ? "waiting" : "synced";
+};
+
 export const syncPractice = (userId: string): Promise<number> => serialized(`practice:${userId}`, async () => {
   const own = await ownPractice(userId);
   let synced = 0;
@@ -243,6 +252,7 @@ export const syncPractice = (userId: string): Promise<number> => serialized(`pra
         if (rejected && RETRY_LATER.has(result.code ?? "")) continue;
         const id = item.id;
         if (rejected) {
+          refusedPractice.add(item.localAttemptId);
           const title = (await get<PracticePackage>(key(userId, "practice", item.assessmentId)))?.title;
           addNotice(userId, `A practice result${title ? ` for “${title}”` : ""} was not saved: ${reason(result.code ?? null)}.`);
         } else synced++;

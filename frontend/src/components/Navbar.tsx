@@ -91,7 +91,7 @@ const Navbar = () => {
                   to="/auth/login"
                   className="text-gray-700 hover:text-blue-700 font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
                 >
-                  Log In
+                  Log in
                 </NavLink>
                 <NavLink
                   to="/auth/register"

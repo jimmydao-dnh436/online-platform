@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import Button from "../../components/ui/Button";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import { formatCountdown, formatPoints, plural } from "../../lib/format";
 import { getAttempt, parseOptions, submitAttempt, type AttemptDetail } from "../../services/assessmentService";
 import { ApiError, errorMessage, isCode } from "../../services/errors";
 import { useAuth } from "../../useAuth";
+import { readAttemptState } from "./attemptState";
 import { useAttemptDraft, type ClosedReason, type SaveStatus } from "./useAttemptDraft";
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
@@ -28,6 +31,10 @@ const canRetry = (error: unknown) =>
 const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: string }) => {
   const { attemptId, deadlineAt } = data;
   const navigate = useNavigate();
+  // The raw value is stable between renders, so it can be a dependency of `submit`.
+  const navState: unknown = useLocation().state;
+  const state = readAttemptState(navState);
+  const [confirming, setConfirming] = useState(false);
   const { answers, setAnswer, status, closed, close, clockOffset, serverNow, save, snapshot, setPaused, finish } = useAttemptDraft(data, storageKey);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +50,12 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
 
   const remaining = deadlineAt && now > 0 ? Math.max(0, Math.ceil((Date.parse(deadlineAt) - (now + clockOffset)) / 1000)) : null;
   const due = remaining === 0 && closed === null;
+  const total = data.questions.length;
+  const answered = data.questions.filter((q) => (answers[q.id] ?? "").trim() !== "").length;
+  // The clock itself is not announced every second; this sentence changes only when a threshold is passed.
+  const warning = closed !== null || remaining === null || remaining === 0 || remaining > 300
+    ? ""
+    : remaining > 60 ? "Less than 5 minutes left." : "Less than 1 minute left.";
 
   const submit = useCallback(async (auto: boolean) => {
     if (busy.current) return;
@@ -61,7 +74,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
       }
       await submitAttempt(attemptId, snapshot());
       finish();
-      navigate(`/attempts/${attemptId}/result`, { replace: true });
+      navigate(`/attempts/${attemptId}/result`, { replace: true, state: navState });
     } catch (err) {
       if (isCode(err, "ATTEMPT_EXPIRED")) close("expired");
       else if (isCode(err, "ATTEMPT_NOT_IN_PROGRESS")) close("submitted");
@@ -76,7 +89,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
       setPaused(false);
       if (!auto) setSubmitting(false);
     }
-  }, [attemptId, deadlineAt, close, finish, navigate, save, serverNow, setPaused, snapshot]);
+  }, [attemptId, deadlineAt, close, finish, navigate, navState, save, serverNow, setPaused, snapshot]);
 
   // At zero the answers are sent without a click; the page locks only when the server refuses them.
   useEffect(() => {
@@ -90,22 +103,23 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
   return (
     <div className="page-shell max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link to={`/learn`} className="text-sm font-medium text-blue-800 hover:underline">← My learning</Link>
+        <Link to={state.courseId ? `/learn/${state.courseId}/assessments` : "/learn"} className="text-sm font-medium text-blue-800 hover:underline">← {state.courseId ? "Back to assessments" : "My learning"}</Link>
         <div className="flex flex-wrap items-center gap-3">
           {closed === null && <p role="status" className={`text-sm font-medium ${status === "offline" || status === "failed" ? "text-amber-800" : "text-slate-600"}`}>{SAVE_LABEL[status]}</p>}
-          {remaining !== null && closed === null && <span role="timer" className={`rounded-full px-4 py-2 text-sm font-bold ${remaining < 60 ? "bg-red-50 text-red-800" : "bg-blue-50 text-blue-800"}`}>Time left: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</span>}
+          {remaining !== null && closed === null && <span role="timer" className={`rounded-full px-4 py-2 text-sm font-bold ${remaining < 60 ? "bg-red-50 text-red-800" : "bg-blue-50 text-blue-800"}`}>Time left: {formatCountdown(remaining)}</span>}
         </div>
       </div>
       <header>
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment</p>
-        <h1 className="mt-1 text-3xl font-bold text-slate-950">Your answers</h1>
+        <h1 className="mt-1 text-3xl font-bold text-slate-950 break-words">{state.title ?? "Your answers"}</h1>
         <p className="mt-2 text-slate-600">Your answers are saved as you work, so you can reopen this attempt later. Check each response before you submit.</p>
       </header>
+      <p aria-live="assertive" className={warning ? "rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900" : "sr-only"}>{warning}</p>
       {due && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">Time is up. Submitting your answers now; keep this page open.</div>}
       {closed && (
         <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <p>{CLOSED_MESSAGE[closed]}</p>
-          <Link className="mt-2 inline-block font-semibold underline" to={`/attempts/${attemptId}/result`}>View result</Link>
+          <Link className="mt-2 inline-block font-semibold underline" to={`/attempts/${attemptId}/result`} state={state}>View result</Link>
         </div>
       )}
       {error && !closed && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{error}</div>}
@@ -114,7 +128,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
           const options = parseOptions(q.optionsJson);
           return (
             <fieldset key={q.id} className="surface-card p-5 sm:p-6" disabled={closed !== null || submitting}>
-              <legend className="px-1 text-base font-bold text-slate-950">{index + 1}. {q.content} <span className="font-normal text-slate-500">({q.points} points)</span></legend>
+              <legend className="px-1 text-base font-bold text-slate-950">{index + 1}. {q.content} <span className="font-normal text-slate-500">({formatPoints(q.points)})</span></legend>
               {q.questionType === "MULTIPLE_CHOICE" ? (
                 <div className="mt-4 space-y-2">
                   {options.map((option, optionIndex) => (
@@ -133,9 +147,16 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
         })}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5 shadow-sm">
-        <p className="text-sm text-slate-600">{data.questions.length} question{data.questions.length === 1 ? "" : "s"}</p>
-        <Button loading={submitting} disabled={closed !== null} onClick={() => void submit(false)}>Submit assessment</Button>
+        <p className="text-sm text-slate-600">Answered {answered} of {plural(total, "question")}</p>
+        <Button loading={submitting} disabled={closed !== null} onClick={() => setConfirming(true)}>Submit assessment</Button>
       </div>
+      {/* Closes by itself when the time runs out, so the automatic submit is never left behind a dialog. */}
+      <ConfirmDialog open={confirming && closed === null && !due} title="Submit your answers?" confirmLabel="Submit now"
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => { setConfirming(false); void submit(false); }}>
+        <p>You answered {answered} of {plural(total, "question")}.{answered < total ? " Unanswered questions are submitted empty." : ""}</p>
+        <p className="mt-2">You cannot change your answers after submitting.</p>
+      </ConfirmDialog>
     </div>
   );
 };
@@ -143,6 +164,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
 const AttemptPage = () => {
   const { attemptId = "" } = useParams();
   const { user } = useAuth();
+  const navState: unknown = useLocation().state;
   const attempt = useAsync((signal) => getAttempt(attemptId, signal), [attemptId]);
   const data = attempt.data;
 
@@ -151,7 +173,7 @@ const AttemptPage = () => {
   if (data.status !== "IN_PROGRESS") return (
     <div className="page-shell surface-card p-8">
       <h1 className="text-2xl font-bold">This attempt has been submitted</h1>
-      <Link className="mt-4 inline-block text-blue-800 underline" to={`/attempts/${attemptId}/result`}>View result</Link>
+      <Link className="mt-4 inline-block text-blue-800 underline" to={`/attempts/${attemptId}/result`} state={navState}>View result</Link>
     </div>
   );
 

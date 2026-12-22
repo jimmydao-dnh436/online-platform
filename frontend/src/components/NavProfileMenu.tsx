@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { ChevronDown, LogOut, PlusCircle, UserCircle, UserCog } from "lucide-react";
 
+import { ROLE_LABELS, labelFor } from "../lib/labels";
 import { useAuth } from "../useAuth";
 
 // Account dropdown of the Navbar (button + popup menu with Account / Create course / Log out).
@@ -64,7 +65,7 @@ const NavProfileMenu = () => {
         <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-3 w-52 max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-2">
           <div className="px-4 py-2 border-b border-gray-100">
             <p className="font-medium text-gray-800 truncate">{user?.displayName}</p>
-            <p className="text-xs text-gray-600">{user?.platformRole}</p>
+            <p className="text-xs text-gray-600">{user && labelFor(ROLE_LABELS, user.platformRole)}</p>
           </div>
 
           <NavLink

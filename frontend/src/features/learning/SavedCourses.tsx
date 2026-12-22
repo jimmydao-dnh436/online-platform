@@ -9,7 +9,7 @@ const SavedCourses = ({ courses, onRetry }: { courses: CourseOutline[]; onRetry:
     {courses.length === 0 ? (
       <EmptyState
         title="No courses are saved on this device"
-        description="While connected, open a course and choose “Save text lessons offline”."
+        description="While connected, open a course and choose “Save reading lessons offline”."
       />
     ) : (
       <>

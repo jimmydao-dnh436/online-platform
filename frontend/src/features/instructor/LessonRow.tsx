@@ -7,7 +7,8 @@ import {
 } from "../../services/instructorService";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { safeHttpUrl } from "../../lib/safeUrl";
-import { enumLabel, formatDuration } from "./helpers";
+import { CONTENT_TYPE_LABELS, labelFor } from "../../lib/labels";
+import { formatDuration } from "./helpers";
 import LessonForm, { type LessonValues } from "./LessonForm";
 
 export type Perform = (work: () => Promise<unknown>, success: string) => Promise<void>;
@@ -51,8 +52,8 @@ const LessonRow = ({ courseId, sectionId, lesson, index, count, locked, busy, pe
       <div className="min-w-0">
         <p className="break-words font-medium">{lesson.title}</p>
         <p className="text-xs text-gray-600">
-          {enumLabel(lesson.contentType)}
-          {lesson.contentType === "VIDEO" ? ` - ${formatDuration(lesson.durationSeconds)}` : ""}
+          {labelFor(CONTENT_TYPE_LABELS, lesson.contentType)}
+          {lesson.contentType === "VIDEO" && formatDuration(lesson.durationSeconds) ? ` - ${formatDuration(lesson.durationSeconds)}` : ""}
           {link && (<> - <a href={link} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Open material</a></>)}
         </p>
       </div>

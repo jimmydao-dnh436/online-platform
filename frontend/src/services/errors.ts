@@ -99,62 +99,143 @@ export const readApiError = async (response: Response): Promise<ApiError> => {
   });
 };
 
-// Friendly sentences per backend code. Codes were checked against the backend
-// (course/learning/interaction/admin *Errors, AccountStateFilter, RateLimitFilter,
-// ProblemAccessDeniedHandler, CurrentUserProvider, AssessmentExecutionService).
+// Friendly sentences per backend code. The server `detail`, field names and codes are written for
+// developers, so none of them is ever shown; a code without a sentence here is worded by its status.
 const MESSAGES: Record<string, string> = {
+  // Account and session
   ACCESS_DENIED: "You do not have permission to do this.",
   ADMIN_ONLY: "Only an administrator can do this.",
-  STUDY_FORBIDDEN: "You cannot study this course right now.",
-  NOT_ENROLLED: "You need to enrol in this course first.",
-  COURSE_CONTENT_LOCKED: "This content is locked. Enrol in the course to open it.",
-  COURSE_VERSION_CONFLICT:
-    "The course was changed by someone else. Reload it and try again.",
-  COURSE_HIDDEN_BY_ADMIN: "This course was hidden by an administrator.",
-  COURSE_NOT_HIDDEN_BY_ADMIN: "This course is not hidden by an administrator.",
-  TEAM_USER_NOT_AVAILABLE: "This user cannot be added to the course team.",
-  CONCURRENT_UPDATE:
-    "The data was changed by another request. Reload and try again.",
-  ATTEMPT_EXPIRED: "This attempt has expired and can no longer be submitted.",
-  ALREADY_REPORTED: "You have already reported this content.",
-  REPORT_ALREADY_RESOLVED: "This report has already been resolved.",
-  RATE_LIMIT_EXCEEDED: "Too many attempts. Please wait a minute and try again.",
+  UNAUTHENTICATED: "Please log in to continue.",
+  INVALID_CREDENTIALS: "The username, email or password is incorrect.",
+  INVALID_REFRESH_TOKEN: "Your session has ended. Please log in again.",
   TOKEN_REVOKED: "Your session is no longer valid. Please log in again.",
   ACCOUNT_LOCKED: "Your account is locked. Contact an administrator.",
-  NETWORK_ERROR:
-    "Could not reach the server. Check your connection and try again.",
+  SAME_PASSWORD: "The new password must differ from the current one.",
+  INVALID_RESET_TOKEN: "This reset link is invalid, expired or already used. Request a new one.",
+  USERNAME_ALREADY_EXISTS: "This username is already taken.",
+  EMAIL_ALREADY_EXISTS: "This email is already registered.",
+  USER_NOT_FOUND: "This account no longer exists.",
+  CANNOT_LOCK_SELF: "You cannot lock your own account.",
+  CANNOT_LOCK_ADMIN: "Administrator accounts cannot be locked.",
+  RATE_LIMIT_EXCEEDED: "Too many attempts. Please wait a minute and try again.",
+  PREFERENCES_REVISION_CONFLICT: "Your settings were changed on another device. Reload the page and try again.",
+  // Courses and study
+  STUDY_FORBIDDEN: "You cannot study this course right now.",
+  NOT_ENROLLED: "You need to enrol in this course first.",
+  ENROLMENT_NOT_FOUND: "You are not enrolled in this course.",
+  COURSE_NOT_FOUND: "This course does not exist or is no longer available.",
+  COURSE_NOT_AVAILABLE: "This course is not available right now.",
+  COURSE_NOT_PUBLISHED: "This course is not published.",
+  COURSE_CONTENT_LOCKED: "This content is locked. Enrol in the course to open it.",
+  COURSE_VERSION_CONFLICT: "The course was changed by someone else. Reload it and try again.",
+  COURSE_HIDDEN_BY_ADMIN: "This course was hidden by an administrator.",
+  COURSE_NOT_HIDDEN_BY_ADMIN: "This course is not hidden by an administrator.",
+  INVALID_VISIBILITY_CHANGE: "The visibility of this course cannot be changed that way right now.",
+  CATEGORY_NOT_FOUND: "This category is not available any more.",
+  ALREADY_ENROLLED: "You are already enrolled in this course.",
+  NOT_COURSE_TEAM: "Only the course team can see this.",
+  LESSON_NOT_FOUND: "This lesson is no longer part of the course.",
+  TEAM_USER_NOT_AVAILABLE: "This user cannot be added to the course team.",
+  LESSON_LOCKED: "This lesson is locked. Complete the previous lessons first.",
+  // Assessments
+  ASSESSMENT_FORBIDDEN: "You do not have access to this assessment.",
+  ASSESSMENT_NOT_FOUND: "This assessment no longer exists.",
+  ASSESSMENT_NOT_PUBLISHED: "This assessment is not published yet.",
+  ASSESSMENT_LOCKED: "This assessment is published, so it can no longer be changed.",
+  EMPTY_ASSESSMENT: "Add at least one question before publishing.",
+  QUESTION_NOT_FOUND: "This question no longer exists. Reload the page.",
+  DUPLICATE_QUESTION_ORDER: "Another question was added at the same time. Reload the page and try again.",
+  INVALID_QUESTION: "The questions in this assessment changed. Reload the page and try again.",
+  DUPLICATE_QUESTION_ANSWER: "The questions in this assessment changed. Reload the page and try again.",
+  INVALID_QUESTION_OPTIONS: "Give at least two choices that are different from each other.",
+  INVALID_CORRECT_ANSWER: "Select the correct answer from the choices.",
+  TOTAL_POINTS_TOO_LARGE: "The total for one assessment cannot be more than 9999.99 points.",
+  UNLIMITED_ATTEMPTS_NOT_ALLOWED: "A graded assessment needs a limit on the number of attempts.",
+  MAX_ATTEMPTS_EXCEEDED: "You have used all your attempts for this assessment.",
+  ATTEMPT_NOT_FOUND: "This attempt does not exist.",
+  ATTEMPT_EXPIRED: "The time limit for this attempt has ended.",
+  ATTEMPT_NOT_IN_PROGRESS: "This attempt has already been submitted.",
+  ATTEMPT_NOT_SUBMITTED: "This attempt has not been submitted yet.",
+  ATTEMPT_NOT_GRADABLE: "This attempt cannot be graded.",
+  NOT_AN_ESSAY_QUESTION: "Only essay answers are graded by hand.",
+  SCORE_EXCEEDS_MAX: "The points are higher than the question allows.",
+  FORBIDDEN_ATTEMPT: "This attempt belongs to someone else.",
+  OFFLINE_GRADED_DOWNLOAD_FORBIDDEN: "Graded assessments cannot be saved for offline use.",
+  // Discussion and reports
+  DISCUSSION_FORBIDDEN: "You cannot take part in this discussion.",
+  COMMENT_FORBIDDEN: "You cannot change this comment.",
+  COMMENT_NOT_FOUND: "This comment no longer exists.",
+  CANNOT_REPORT_OWN_COMMENT: "You cannot report your own comment.",
+  ALREADY_REPORTED: "You have already reported this content.",
+  REPORT_ALREADY_RESOLVED: "This report has already been handled.",
+  // General
+  CONCURRENT_UPDATE: "The data was changed by another request. Reload and try again.",
+  NETWORK_ERROR: "Could not reach the server. Check your connection and try again.",
+};
+
+const STATUS_MESSAGES: Record<number, string> = {
+  400: "The request could not be processed. Check what you entered and try again.",
+  401: "Please log in again.",
+  403: "You do not have permission to do this.",
+  404: "We could not find what you were looking for. It may have been removed.",
+  409: "This could not be saved because something changed in the meantime. Reload the page and try again.",
+  413: "That is too large to send.",
+  429: "Too many attempts. Please wait a minute and try again.",
 };
 
 const GENERIC_MESSAGE = "Something went wrong. Please try again.";
 
-/** Joins the per-field validation messages into one readable sentence. */
+// Request fields by the name a person sees on the form. An unlisted field is left unnamed.
+const FIELD_LABELS: Record<string, string> = {
+  username: "Username",
+  email: "Email",
+  password: "Password",
+  newPassword: "New password",
+  currentPassword: "Current password",
+  displayName: "Display name",
+  title: "Title",
+  subtitle: "Subtitle",
+  description: "Description",
+  requirements: "Requirements",
+  thumbnailUrl: "Thumbnail link",
+  categoryId: "Category",
+  level: "Level",
+  content: "Text",
+  contentUrl: "Material link",
+  durationSeconds: "Length",
+  userId: "Account ID",
+  timeLimitMinutes: "Time limit",
+  maxAttempts: "Attempts",
+  points: "Points",
+  correctAnswer: "Correct answer",
+  optionsJson: "Choices",
+  reason: "Reason",
+  note: "Note",
+};
+
+/** Joins the per-field validation messages into readable sentences. */
 const describeFieldErrors = (fieldErrors: FieldErrors): string =>
   Object.entries(fieldErrors)
-    .map(([field, message]) => `${field}: ${message}`)
-    .join("; ");
+    .map(([field, message]) => {
+      const text = message.replace(/\.$/, "");
+      const label = FIELD_LABELS[field];
+      return label ? `${label}: ${text}.` : `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+    })
+    .join(" ");
 
 /**
- * Message safe to show to a user. Known codes get a fixed sentence; VALIDATION_ERROR lists the
- * fields; anything else falls back to the server `detail` (not for 5xx, where the detail may be
- * an internal message).
+ * Message safe to show to a user: a fixed sentence for a known code, the field messages for
+ * VALIDATION_ERROR, otherwise a sentence for the HTTP status.
  */
 export const errorMessage = (err: unknown): string => {
-  if (!(err instanceof ApiError)) {
-    return err instanceof Error && err.message ? err.message : GENERIC_MESSAGE;
-  }
+  if (!(err instanceof ApiError)) return GENERIC_MESSAGE;
 
   if (err.code === "VALIDATION_ERROR") {
     const fields = describeFieldErrors(err.fieldErrors);
-    return fields ? `Please check the form. ${fields}` : err.detail;
+    return fields ? `Please check the form. ${fields}` : STATUS_MESSAGES[400];
   }
 
-  if (err.code && MESSAGES[err.code]) {
-    return MESSAGES[err.code];
-  }
-
-  if (err.status >= 500) {
-    return "The server had a problem. Please try again later.";
-  }
-
-  return err.detail || GENERIC_MESSAGE;
+  if (err.code && MESSAGES[err.code]) return MESSAGES[err.code];
+  if (err.status >= 500) return "The server had a problem. Please try again later.";
+  return STATUS_MESSAGES[err.status] ?? GENERIC_MESSAGE;
 };

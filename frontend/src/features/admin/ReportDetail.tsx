@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import Button from "../../components/ui/Button";
+import CopyableId from "../../components/ui/CopyableId";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import {
+  getDashboard,
   getReport,
   type ContentReport,
   type ReportDecision,
@@ -33,6 +35,11 @@ const ReportDetail = ({ reportId, version, onDecide, onClose }: ReportDetailProp
     { keepPreviousData: true },
   );
 
+  // Reports carry ids only. The course name comes from the dashboard, which lists courses with enrolments.
+  const dashboard = useAsync((signal) => getDashboard(signal), []);
+  const courseName = dashboard.data?.courses.find((course) => course.courseId === data?.courseId)?.title
+    ?? (dashboard.loading ? "Loading…" : "Name not available");
+
   return (
     <section aria-labelledby="report-detail-title" className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
       <div className="flex items-center justify-between gap-3">
@@ -49,13 +56,19 @@ const ReportDetail = ({ reportId, version, onDecide, onClose }: ReportDetailProp
           <dl className="grid gap-4 sm:grid-cols-2">
             <Field label="Status"><StatusBadge status={data.status} /></Field>
             <Field label="Reported at">{formatDateTime(data.createdAt)}</Field>
-            <Field label="Comment">{data.commentExcerpt ?? "-"}</Field>
-            <Field label="Reason given">{data.reason ?? "-"}</Field>
-            <Field label="Comment author (user id)">{data.commentAuthorId ?? "-"}</Field>
-            <Field label="Reporter (user id)">{data.reporterId ?? "-"}</Field>
-            <Field label="Course id">{data.courseId ?? "-"}</Field>
-            <Field label="Resolved at">{formatDateTime(data.resolvedAt)}</Field>
+            <Field label="Course">{courseName}</Field>
+            <Field label="Comment">{data.commentExcerpt ?? "Not available"}</Field>
+            <Field label="Reason given">{data.reason ?? "No reason given"}</Field>
+            <Field label="Resolved at">{formatDateTime(data.resolvedAt, "Not resolved yet")}</Field>
           </dl>
+          <details className="text-sm">
+            <summary className="cursor-pointer font-semibold text-gray-800">Technical details</summary>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              {([["Report ID", data.id], ["Comment ID", data.commentId], ["Course ID", data.courseId], ["Comment author ID", data.commentAuthorId], ["Reporter ID", data.reporterId]] as const).map(([label, id]) => (
+                <Field key={label} label={label}>{id ? <CopyableId id={id} label={label} /> : "Not available"}</Field>
+              ))}
+            </dl>
+          </details>
           {data.status === "OPEN" ? (
             <div className="flex flex-wrap gap-3">
               <Button variant="secondary" onClick={() => onDecide(data, "DISMISS")}>

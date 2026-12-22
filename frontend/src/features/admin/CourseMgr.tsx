@@ -140,7 +140,7 @@ const CourseMgr = () => {
                 {rows.map((course) => (
                   <tr key={course.id}>
                     <th scope="row" className={`${TD_CLASS} text-left font-medium`}>{course.title}</th>
-                    <td className={TD_CLASS}>{course.ownerName ?? "-"}</td>
+                    <td className={TD_CLASS}>{course.ownerName ?? "Not available"}</td>
                     <td className={TD_CLASS}><StatusBadge status={course.status} /></td>
                     <td className={TD_CLASS}>
                       {course.status === "PUBLISHED" && (
@@ -188,10 +188,16 @@ const CourseMgr = () => {
           onCancel={() => setPending(null)}
         >
           {pending.target === "HIDDEN" ? (
-            <p>
-              &quot;{pending.course.title}&quot; will disappear from the catalogue and its owner will be
-              told it was hidden by an administrator.
-            </p>
+            <>
+              <p>
+                &quot;{pending.course.title}&quot; will disappear from the catalogue and its owner will be
+                told it was hidden by an administrator.
+              </p>
+              <p className="mt-2">
+                While it is hidden, nobody can enrol, start an assessment or download it for offline use, and no
+                announcements or reminders are sent. Enrolled learners can still open its lessons.
+              </p>
+            </>
           ) : (
             <p>
               &quot;{pending.course.title}&quot; will be published again. Only courses hidden by an

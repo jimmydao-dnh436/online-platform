@@ -5,6 +5,7 @@ import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import { formatDate } from "../../lib/format";
 import { listMyCourses, type MyCoursesQuery } from "../../services/learningService";
 import { isUnreachable, listSavedCourses } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
@@ -87,7 +88,7 @@ const MyLearning = () => {
         {!courses.error && result && result.content.length === 0 && (
           <EmptyState
             title={status === "ACTIVE" ? "You are not learning anything yet" : "No completed courses yet"}
-            description="Find a course in the catalogue and enrol to start."
+            description={status === "ACTIVE" ? "Find a course in the catalogue and enrol to start." : "Courses you finish appear here."}
             action={
               <Link
                 to="/courses"
@@ -124,6 +125,9 @@ const MyLearning = () => {
                       <p className="mt-1 text-sm text-gray-700">
                         {item.status === "COMPLETED" ? "Completed" : `${item.progressPercent}% complete`}
                       </p>
+                      {item.lastAccessedAt && (
+                        <p className="text-sm text-gray-700">Last studied {formatDate(item.lastAccessedAt)}</p>
+                      )}
                       {item.lastLessonTitle && (
                         <p className="text-sm text-gray-700 break-words">Last: {item.lastLessonTitle}</p>
                       )}

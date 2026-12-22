@@ -13,6 +13,7 @@ import {
   type TeamMember,
 } from "../../services/instructorService";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import CopyableId from "../../components/ui/CopyableId";
 import FormField from "./FormField";
 import {
   fieldErrorsOf,
@@ -25,8 +26,8 @@ import { useGuardedAction } from "./useGuardedAction";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Owner-only. The backend identifies an assistant by account id (UUID), not by username.
-const TeamTab = ({ courseId, ownerId }: { courseId: string; ownerId: string }) => {
+// Owner-only. The backend identifies an assistant by account id, not by username.
+const TeamTab = ({ courseId }: { courseId: string }) => {
   const toast = useToast();
   const { data, error, loading, reload } = useAsync((signal) => getTeam(courseId, signal), [courseId]);
   const [userId, setUserId] = useState("");
@@ -55,7 +56,7 @@ const TeamTab = ({ courseId, ownerId }: { courseId: string; ownerId: string }) =
     const id = userId.trim();
     setFieldError(undefined);
     if (!UUID_PATTERN.test(id)) {
-      setFieldError("Enter the account ID (a UUID such as 123e4567-e89b-12d3-a456-426614174000)");
+      setFieldError("Paste the complete account ID. The person can copy it from their Account page.");
       return;
     }
     void perform(async () => {
@@ -78,7 +79,7 @@ const TeamTab = ({ courseId, ownerId }: { courseId: string; ownerId: string }) =
       <form onSubmit={handleAdd} noValidate className="rounded-xl border border-gray-200 bg-white p-5">
         <h2 className="text-lg font-semibold">Add a teaching assistant</h2>
         <div className="mt-3 space-y-3">
-          <FormField id="team-user-id" label="Account ID" required error={fieldError}>
+          <FormField id="team-user-id" label="Account ID" required error={fieldError} hint="Ask the person to copy it from their Account page.">
             <input
               id="team-user-id"
               className={INPUT_CLASS}
@@ -124,7 +125,8 @@ const TeamTab = ({ courseId, ownerId }: { courseId: string; ownerId: string }) =
                 className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
-                  <p className="break-all font-medium">{member.displayName ?? member.userId}</p>
+                  <p className="break-words font-medium">{member.displayName ?? "Teaching assistant"}</p>
+                  <p className="text-xs text-gray-600">Account ID <CopyableId id={member.userId} label="account ID" /></p>
                   <p className="text-xs text-gray-600">
                     Added {formatDate(member.addedAt)} - {member.canGrade ? "Can grade" : "Cannot grade"}
                   </p>
@@ -141,23 +143,22 @@ const TeamTab = ({ courseId, ownerId }: { courseId: string; ownerId: string }) =
                       )
                     }
                   >
-                    {member.canGrade ? "Remove grading" : "Allow grading"}
+                    {member.canGrade ? "Remove grading permission" : "Allow grading"}
                   </Button>
                   <Button variant="danger" size="sm" disabled={action.busy} onClick={() => setRemoving(member)}>
-                    Remove
+                    Remove from team
                   </Button>
                 </div>
               </li>
             ))}
           </ul>
         )}
-        {data && <p className="mt-3 text-xs text-gray-600">Course owner ID: {ownerId}</p>}
       </section>
 
       {removing && (
         <ConfirmDialog open danger
           title="Remove this teaching assistant?"
-          confirmLabel="Remove"
+          confirmLabel="Remove from team"
           busy={action.busy}
           onConfirm={() =>
             void perform(() => removeTeamMember(courseId, removing.userId), "Teaching assistant removed.")

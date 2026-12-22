@@ -115,6 +115,17 @@ export const getAuthoring = (id: string, signal?: AbortSignal) =>
 export const addQuestion = (id: string, body: { questionOrder: number; questionType: QuestionType; content: string; optionsJson: string | null; correctAnswer: string | null; explanation: string | null; points: number }) =>
   apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/questions`, { method: "POST", json: body });
 
+// DRAFT only. A field that is left out keeps its value; "no limit" is asked for with the `clear…` flags.
+export const updateAssessment = (id: string, body: { title: string; description: string; timeLimitMinutes?: number; maxAttempts?: number; clearTimeLimitMinutes?: boolean; clearMaxAttempts?: boolean }) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}`, { method: "PATCH", json: body });
+
+/** DRAFT only. An empty string clears `optionsJson`, `correctAnswer` or `explanation`. */
+export const updateQuestion = (id: string, questionId: string, body: { questionType: QuestionType; content: string; optionsJson: string; correctAnswer: string; explanation: string; points: number }) =>
+  apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}`, { method: "PATCH", json: body });
+
+export const deleteQuestion = (id: string, questionId: string) =>
+  apiJson<void>(`/assessments/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}`, { method: "DELETE" });
+
 export const publishAssessment = (id: string) =>
   apiJson<Assessment>(`/assessments/${encodeURIComponent(id)}/publish`, { method: "POST" });
 

@@ -50,12 +50,12 @@ const ContentTab = ({ courseId, status }: ContentTabProps) => {
     void perform(async () => {
       await createSection(courseId, { title: newTitle.trim() });
       setNewTitle("");
-    }, "Chapter added.");
+    }, "Module added.");
   };
 
   const moveSection = (from: number, delta: -1 | 1) => {
     const ids = moveItem((data ?? []).map((s) => s.id), from, delta);
-    void perform(() => reorderSections(courseId, ids), "Chapter order saved.");
+    void perform(() => reorderSections(courseId, ids), "Module order saved.");
   };
 
   if (isForbidden(error)) {
@@ -70,18 +70,18 @@ const ContentTab = ({ courseId, status }: ContentTabProps) => {
     <div className="space-y-4">
       {locked && (
         <p role="status" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm text-amber-900">
-          Chapters and lessons can only be changed while the course is a draft. This course is{" "}
+          Modules and lessons can only be changed while the course is a draft. This course is{" "}
           {status === "PUBLISHED" ? "published" : "hidden"}, so its content is read-only because learners may already have progress on it.
         </p>
       )}
 
       {!locked && (
         <form onSubmit={addSection} noValidate className="rounded-xl border border-gray-200 bg-white p-4">
-          <FormField id="new-section" label="New chapter title" error={titleError}>
+          <FormField id="new-section" label="New module title" error={titleError}>
             <input id="new-section" className={INPUT_CLASS} value={newTitle} maxLength={200} disabled={busy}
               aria-describedby="new-section-msg" onChange={(e) => setNewTitle(e.target.value)} />
           </FormField>
-          <Button type="submit" className="mt-2" loading={busy}>Add chapter</Button>
+          <Button type="submit" className="mt-2" loading={busy}>Add module</Button>
         </form>
       )}
 
@@ -89,7 +89,7 @@ const ContentTab = ({ courseId, status }: ContentTabProps) => {
         {loading && !data && <Spinner />}
         {error !== undefined && <ErrorMessage error={error} onRetry={reload} />}
         {data && data.length === 0 && (
-          <EmptyState title="No chapters yet" description={locked ? undefined : "Add a chapter, then add lessons to it."} />
+          <EmptyState title="No modules yet" description={locked ? undefined : "Add a module, then add lessons to it."} />
         )}
       </div>
 

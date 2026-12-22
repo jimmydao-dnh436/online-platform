@@ -58,7 +58,7 @@ const ForgotPassword = () => {
         </form>
       )}
       <div className="mt-4 flex flex-col items-center gap-2 text-sm">
-        <Link to="/auth/reset-password" className={LINK}>I already have a reset token</Link>
+        <Link to="/auth/reset-password" className={LINK}>I already have a reset code</Link>
         <Link to="/auth/login" className={LINK}>Back to log in</Link>
       </div>
     </AuthPage>

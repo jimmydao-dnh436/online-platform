@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import Button from "../../components/ui/Button";
+import { ACCOUNT_STATUS_LABELS, CATEGORY_STATUS_LABELS, COURSE_STATUS_LABELS, REPORT_STATUS_LABELS, labelFor } from "../../lib/labels";
+import { ApiError } from "../../services/errors";
 import { adminErrorMessage } from "./format";
 
 /** Page title block shared by every admin page. */
@@ -32,10 +34,7 @@ export const AdminError = ({
   error: unknown;
   onRetry?: () => void;
 }) => {
-  const correlationId =
-    typeof error === "object" && error !== null && "correlationId" in error
-      ? (error as { correlationId?: string }).correlationId
-      : undefined;
+  const correlationId = error instanceof ApiError && error.status >= 500 ? error.correlationId : undefined;
   return (
     <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-800">
       <p>{adminErrorMessage(error)}</p>
@@ -100,6 +99,13 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   PRIVATE: "amber",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  ...ACCOUNT_STATUS_LABELS,
+  ...CATEGORY_STATUS_LABELS,
+  ...COURSE_STATUS_LABELS,
+  ...REPORT_STATUS_LABELS,
+};
+
 export const StatusBadge = ({ status }: { status: string }) => (
-  <Badge tone={STATUS_TONES[status] ?? "gray"}>{status}</Badge>
+  <Badge tone={STATUS_TONES[status] ?? "gray"}>{labelFor(STATUS_LABELS, status)}</Badge>
 );

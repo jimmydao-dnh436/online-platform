@@ -129,7 +129,7 @@ export async function loginViaUi(
 
     const [loginResp] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/v1/auth/login')),
-      page.getByRole('button', { name: 'Log In' }).click(),
+      page.getByRole('button', { name: 'Log in' }).click(),
     ]);
 
     if (loginResp.status() === 429) {

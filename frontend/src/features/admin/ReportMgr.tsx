@@ -4,6 +4,7 @@ import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/useToast";
 import { useAsync } from "../../hooks/useAsync";
+import { REPORT_STATUS_LABELS } from "../../lib/labels";
 import {
   listReports,
   resolveReport,
@@ -80,9 +81,7 @@ const ReportMgr = () => {
           }}
           className={`${FIELD_CLASS} w-48`}
         >
-          <option value="OPEN">Open</option>
-          <option value="RESOLVED">Resolved</option>
-          <option value="DISMISSED">Dismissed</option>
+          {Object.entries(REPORT_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
 
@@ -91,12 +90,12 @@ const ReportMgr = () => {
       ) : !data ? (
         <Spinner label="Loading reports" />
       ) : data.content.length === 0 ? (
-        <EmptyState title="No reports" description={`There are no ${status.toLowerCase()} reports.`} />
+        <EmptyState title="No reports" description={status === "RESOLVED" ? "No comment has been removed after a report." : `There are no ${REPORT_STATUS_LABELS[status].toLowerCase()} reports.`} />
       ) : (
         <div className="space-y-4" aria-busy={loading}>
           <ReportTable
             reports={data.content}
-            caption={`${status.toLowerCase()} reports, page ${data.page.number + 1} of ${Math.max(data.page.totalPages, 1)}`}
+            caption={`${REPORT_STATUS_LABELS[status]} reports, page ${data.page.number + 1} of ${Math.max(data.page.totalPages, 1)}`}
             selectedId={selectedId}
             onSelect={setSelectedId}
           />

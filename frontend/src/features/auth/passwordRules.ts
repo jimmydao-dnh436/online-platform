@@ -5,8 +5,8 @@
 const PASSWORD_PATTERN = /^(?=.*[A-Z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[ -~]{8,72}$/;
 
 export const PASSWORD_HINT =
-  "8-72 ASCII characters with an uppercase letter, a digit and a special character.";
+  "Use 8 to 72 characters with an uppercase letter, a number and a symbol such as ! or #. Accented letters and emoji are not allowed.";
 
 /** Error text for a new password, or undefined when it satisfies the rule. */
 export const validateNewPassword = (value: string): string | undefined =>
-  PASSWORD_PATTERN.test(value) ? undefined : `Password must be ${PASSWORD_HINT.toLowerCase()}`;
+  PASSWORD_PATTERN.test(value) ? undefined : PASSWORD_HINT;

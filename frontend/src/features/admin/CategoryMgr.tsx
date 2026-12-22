@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Button from "../../components/ui/Button";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import EmptyState from "../../components/ui/EmptyState";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
@@ -24,6 +25,7 @@ const CategoryMgr = () => {
   const [visibility, setVisibility] = useState<CategoryStatus | "">("");
   const [page, setPage] = usePageFor(visibility);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [hiding, setHiding] = useState<AdminCategory | null>(null);
 
   const { data, error, loading, reload } = useAsync(
     (signal) => listCategories({ visibility, page, size: PAGE_SIZE }, signal),
@@ -50,7 +52,7 @@ const CategoryMgr = () => {
     <div className="space-y-6">
       <PageHeader
         title="Categories"
-        description="Categories are never deleted. Make one private to stop new courses from using it."
+        description="Categories are never deleted. Make one private to hide its courses from the catalogue."
       />
 
       <CategoryForm
@@ -100,7 +102,7 @@ const CategoryMgr = () => {
                 {rows.map((category) => (
                   <tr key={category.id}>
                     <th scope="row" className={`${TD_CLASS} text-left font-medium`}>{category.title}</th>
-                    <td className={`${TD_CLASS} max-w-xs break-words`}>{category.description ?? "-"}</td>
+                    <td className={`${TD_CLASS} max-w-xs break-words`}>{category.description ?? "No description"}</td>
                     <td className={TD_CLASS}><StatusBadge status={category.status} /></td>
                     <td className={`${TD_CLASS} whitespace-nowrap`}>{formatDateTime(category.createdAt)}</td>
                     <td className={TD_CLASS}>
@@ -110,7 +112,7 @@ const CategoryMgr = () => {
                         loading={busyId === category.id}
                         disabled={busyId !== null}
                         aria-label={`${category.status === "PUBLIC" ? "Make private" : "Make public"}: ${category.title}`}
-                        onClick={() => toggle(category)}
+                        onClick={() => { if (category.status === "PUBLIC") setHiding(category); else void toggle(category); }}
                       >
                         {category.status === "PUBLIC" ? "Make private" : "Make public"}
                       </Button>
@@ -122,6 +124,18 @@ const CategoryMgr = () => {
           </TableScroll>
           <Pagination page={data.page} onChange={setPage} />
         </div>
+      )}
+
+      {hiding && (
+        <ConfirmDialog open danger title={`Make “${hiding.title}” private?`} confirmLabel="Make private"
+          onCancel={() => setHiding(null)}
+          onConfirm={() => { const category = hiding; setHiding(null); void toggle(category); }}>
+          <p>Courses in this category disappear from the catalogue, and new courses cannot use it.</p>
+          <p className="mt-2">
+            While it is private, nobody can enrol in those courses, start their assessments or download them for
+            offline use, and no announcements or reminders are sent. Enrolled learners keep access to the lessons.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

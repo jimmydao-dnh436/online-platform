@@ -4,6 +4,7 @@ import EmptyState from "../../components/ui/EmptyState";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import { plural } from "../../lib/format";
 import {
   getOutline,
   getResume,
@@ -46,8 +47,7 @@ const Player = () => {
     const refused = outline.error instanceof ApiError && outline.error.status === 403;
     return (
       <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-        <ErrorMessage error={outline.error} onRetry={refused ? undefined : outline.reload} />
-        <p className="mt-3 text-sm text-gray-800">{learningErrorMessage(outline.error)}</p>
+        <ErrorMessage error={outline.error} message={learningErrorMessage(outline.error)} onRetry={refused ? undefined : outline.reload} />
         <div className="mt-4 flex gap-4">
           <Link to="/learn" className="text-blue-700 underline">Back to my learning</Link>
           <Link to="/courses" className="text-blue-700 underline">Browse courses</Link>
@@ -81,12 +81,12 @@ const Player = () => {
       </nav>
       <h1 className="mt-2 text-2xl font-bold text-gray-900 break-words">{data.courseTitle}</h1>
       <Link to={`/learn/${courseId}/assessments`} className="mt-3 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">View assessments →</Link>
-      {user && <button type="button" className="ml-3 mt-3 rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" onClick={() => { setDownloadState("Saving text lessons…"); void downloadCourse(user.id, courseId).then((count) => setDownloadState(`${count} text lessons available offline on this device. Video and external files need a connection.`)).catch(() => setDownloadState("Could not save every text lesson. Check your connection and try again.")); }}>Save text lessons offline</button>}
+      {user && <button type="button" className="ml-3 mt-3 rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" onClick={() => { setDownloadState("Saving reading lessons…"); void downloadCourse(user.id, courseId).then((count) => setDownloadState(`${plural(count, "reading lesson")} available offline on this device. Video and external files need a connection.`)).catch(() => setDownloadState("Could not save every reading lesson. Check your connection and try again.")); }}>Save reading lessons offline</button>}
       {downloadState && <p role="status" className="mt-2 text-sm text-slate-700">{downloadState}</p>}
       <div className="mt-3 max-w-md">
         <ProgressBar percent={progress.percent} label={`Progress in ${data.courseTitle}`} />
         <p className="mt-1 text-sm text-gray-700" aria-live="polite">
-          {progress.completedLessons} of {progress.totalLessons} lessons · {progress.percent}%
+          {progress.completedLessons} of {plural(progress.totalLessons, "lesson")} · {progress.percent}%
           {pending.size > 0 && ` · ${pending.size} waiting to sync`}
         </p>
       </div>

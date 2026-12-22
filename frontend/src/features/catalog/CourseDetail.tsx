@@ -22,13 +22,14 @@ const CourseDetail = () => {
   const { slug = "" } = useParams();
   const location = useLocation();
   const toast = useToast();
-  const { isAuthenticated, isAdmin, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isAdmin, isLoading: authLoading } = useAuth();
 
   const course = useAsync((signal) => getCourse(slug, signal), [slug]);
   const courseId = course.data?.id;
 
-  // Only a signed-in non-admin can have an enrolment; guests and admins skip the request.
-  const canEnrol = isAuthenticated && !isAdmin;
+  // Only a signed-in non-admin who does not own the course can have an enrolment; others skip the request.
+  const isOwner = isAuthenticated && user?.id === course.data?.instructorId;
+  const canEnrol = isAuthenticated && !isAdmin && !isOwner;
   const enrolment = useAsync(
     (signal) =>
       courseId && canEnrol ? getEnrolment(courseId, signal) : Promise.resolve(null),
@@ -97,6 +98,19 @@ const CourseDetail = () => {
         >
           Log in to enrol
         </Link>
+      );
+    }
+    if (isOwner) {
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm font-semibold">You teach this course</p>
+          <Link
+            to={`/instructor/courses/${data.id}`}
+            className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          >
+            Edit course
+          </Link>
+        </div>
       );
     }
     if (isAdmin) {

@@ -9,7 +9,9 @@ import {
   listLearners,
   type EnrolmentStatus,
 } from "../../services/instructorService";
-import { enumLabel, formatDate, INPUT_CLASS, instructorErrorMessage, isForbidden } from "./helpers";
+import { plural } from "../../lib/format";
+import { ENROLMENT_STATUS_LABELS } from "../../lib/labels";
+import { formatDate, INPUT_CLASS, instructorErrorMessage, isForbidden } from "./helpers";
 
 const PAGE_SIZE = 20;
 
@@ -43,7 +45,7 @@ const LearnersTab = ({ courseId }: { courseId: string }) => {
           <option value="">All</option>
           {ENROLMENT_STATUSES.map((value) => (
             <option key={value} value={value}>
-              {enumLabel(value)}
+              {ENROLMENT_STATUS_LABELS[value]}
             </option>
           ))}
         </select>
@@ -74,7 +76,7 @@ const LearnersTab = ({ courseId }: { courseId: string }) => {
                   {learner.learnerName ?? "Unknown learner"}
                 </p>
                 <span className="rounded-full border border-gray-400 bg-gray-100 px-2.5 py-0.5 text-xs font-semibold">
-                  {enumLabel(learner.status)}
+                  {ENROLMENT_STATUS_LABELS[learner.status]}
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-3">
@@ -85,11 +87,11 @@ const LearnersTab = ({ courseId }: { courseId: string }) => {
                   aria-label={`Progress of ${learner.learnerName ?? "learner"}`}
                 />
                 <span className="text-sm text-gray-700">
-                  {learner.progressPercent}% ({learner.completedLessons}/{learner.totalLessons} lessons)
+                  {learner.progressPercent}% ({learner.completedLessons} of {plural(learner.totalLessons, "lesson")})
                 </span>
               </div>
               <p className="mt-1 text-xs text-gray-600">
-                Enrolled {formatDate(learner.enrolledAt)} - Last active {formatDate(learner.lastAccessedAt)}
+                Enrolled {formatDate(learner.enrolledAt)} - Last active {formatDate(learner.lastAccessedAt, "never")}
                 {learner.completedAt ? ` - Completed ${formatDate(learner.completedAt)}` : ""}
               </p>
             </li>

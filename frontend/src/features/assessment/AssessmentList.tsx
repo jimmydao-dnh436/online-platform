@@ -2,12 +2,15 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ClipboardList, Clock3, Play } from "lucide-react";
 import Button from "../../components/ui/Button";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import EmptyState from "../../components/ui/EmptyState";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { listAssessments, startAttempt } from "../../services/assessmentService";
+import { formatPoints, plural } from "../../lib/format";
+import { ASSESSMENT_MODE_LABELS } from "../../lib/labels";
+import { listAssessments, startAttempt, type AssessmentSummary } from "../../services/assessmentService";
 import { errorMessage } from "../../services/errors";
 import { getEnrolment } from "../../services/learningService";
 import { cachedAssessmentList, cachedPractice } from "../../services/offlineLearning";
@@ -21,6 +24,7 @@ const AssessmentList = () => {
   const [starting, setStarting] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState<AssessmentSummary | null>(null);
   const assessments = useAsync((signal) => user ? cachedAssessmentList(user.id, courseId, page, signal) : listAssessments(courseId, page, signal), [courseId, page, user?.id]);
 
   // Only enrolled learners may take or download assessments; course staff are never enrolled. If the check itself
@@ -28,12 +32,13 @@ const AssessmentList = () => {
   const enrolment = useAsync((signal) => getEnrolment(courseId, signal), [courseId, user?.id]);
   const notEnrolled = enrolment.data === null || enrolment.data?.status === "DROPPED";
 
-  const begin = async (id: string) => {
+  const begin = async (item: AssessmentSummary) => {
+    const { id } = item;
     setStarting(id);
     setActionError(null);
     try {
       const attempt = await startAttempt(id);
-      navigate(`/attempts/${attempt.attemptId}`);
+      navigate(`/attempts/${attempt.attemptId}`, { state: { courseId, title: item.title, maxAttempts: item.maxAttempts } });
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -48,7 +53,7 @@ const AssessmentList = () => {
           <Link to={`/learn/${courseId}`} className="text-sm font-medium text-blue-800 hover:underline">← Back to course</Link>
           <p className="mt-4 text-sm font-semibold uppercase tracking-widest text-blue-700">Practice and check your progress</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-950">Assessments</h1>
-          <p className="mt-2 max-w-2xl text-slate-600">Choose an activity when you are ready. A timed activity starts only after you select Start.</p>
+          <p className="mt-2 max-w-2xl text-slate-600">Choose an assessment when you are ready. A timed assessment starts only after you confirm.</p>
         </div>
         <div className="rounded-2xl bg-blue-50 p-3 text-blue-700"><ClipboardList aria-hidden="true" size={28} /></div>
       </div>
@@ -66,19 +71,19 @@ const AssessmentList = () => {
             <article key={item.id} className="surface-card flex flex-col gap-4 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${item.mode === "PRACTICE" ? "bg-teal-50 text-teal-800" : "bg-amber-50 text-amber-900"}`}>
-                  {item.mode === "PRACTICE" ? "Practice" : "Graded"}
+                  {ASSESSMENT_MODE_LABELS[item.mode]}
                 </span>
-                <span className="text-sm text-slate-600">{item.totalPoints} points</span>
+                <span className="text-sm text-slate-600">{formatPoints(item.totalPoints)}</span>
               </div>
               <div className="flex-1">
                 <h2 className="text-xl font-bold text-slate-950">{item.title}</h2>
                 {item.description && <p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p>}
               </div>
               <div className="flex flex-wrap gap-4 text-sm text-slate-600">
-                <span className="inline-flex items-center gap-1"><Clock3 size={16} aria-hidden="true" />{item.timeLimitMinutes ? `${item.timeLimitMinutes} minutes` : "No time limit"}</span>
-                <span>{item.maxAttempts ? `${item.maxAttempts} attempt${item.maxAttempts === 1 ? "" : "s"}` : "Unlimited attempts"}</span>
+                <span className="inline-flex items-center gap-1"><Clock3 size={16} aria-hidden="true" />{item.timeLimitMinutes ? plural(item.timeLimitMinutes, "minute") : "No time limit"}</span>
+                <span>{item.maxAttempts ? plural(item.maxAttempts, "attempt") : "Unlimited attempts"}</span>
               </div>
-              {!notEnrolled && <Button loading={starting === item.id} disabled={enrolment.loading} onClick={() => void begin(item.id)} className="w-full sm:w-auto">
+              {!notEnrolled && <Button loading={starting === item.id} disabled={enrolment.loading} onClick={() => { if (item.timeLimitMinutes || item.maxAttempts) setConfirming(item); else void begin(item); }} className="w-full sm:w-auto">
                 <Play size={16} aria-hidden="true" /> Start or resume
               </Button>}
               {!notEnrolled && item.mode === "PRACTICE" && user && <div className="flex flex-wrap items-center gap-3"><button type="button" className="text-sm font-semibold text-blue-800 underline hover:text-blue-950" onClick={() => { void import("./OfflinePracticePage"); /* Preload the lazy route chunk so the service worker caches it while online. */ void cachedPractice(user.id, item.id).then(() => setSaved((old) => [...old, item.id])).catch((error) => setActionError(errorMessage(error))); }}>Save practice offline</button><Link to={`/offline/practice/${item.id}`} className="text-sm font-semibold text-teal-800 underline hover:text-teal-950">Practise offline →</Link>{saved.includes(item.id) && <span role="status" className="text-sm text-teal-800">Saved on this device</span>}</div>}
@@ -88,6 +93,17 @@ const AssessmentList = () => {
       )}
       {assessments.data && assessments.data.page.totalPages > 1 && (
         <Pagination page={assessments.data.page} onChange={setPage} />
+      )}
+      {confirming && (
+        <ConfirmDialog open title={`Start “${confirming.title}”?`} confirmLabel="Start"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => { const item = confirming; setConfirming(null); void begin(item); }}>
+          <ul className="list-disc space-y-1 pl-5">
+            {confirming.timeLimitMinutes && <li>Time limit: {plural(confirming.timeLimitMinutes, "minute")}. The timer starts now and keeps running if you leave the page.</li>}
+            {confirming.maxAttempts && <li>Attempts allowed: {confirming.maxAttempts}.</li>}
+          </ul>
+          <p className="mt-2">If you already have an unfinished attempt, it reopens and no new attempt is used.</p>
+        </ConfirmDialog>
       )}
     </div>
   );

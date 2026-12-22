@@ -5,6 +5,7 @@ import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/useToast";
 import { useAsync } from "../../hooks/useAsync";
+import { ROLE_LABELS, labelFor } from "../../lib/labels";
 import { useAuth } from "../../useAuth";
 import {
   changeUserStatus,
@@ -158,7 +159,7 @@ const UserMgr = () => {
                       <th scope="row" className={`${TD_CLASS} text-left font-medium`}>{user.username}</th>
                       <td className={`${TD_CLASS} break-all`}>{user.email}</td>
                       <td className={TD_CLASS}>{user.displayName}</td>
-                      <td className={TD_CLASS}>{user.platformRole}</td>
+                      <td className={TD_CLASS}>{labelFor(ROLE_LABELS, user.platformRole)}</td>
                       <td className={TD_CLASS}><StatusBadge status={user.status} /></td>
                       <td className={`${TD_CLASS} whitespace-nowrap`}>{formatDateTime(user.createdAt)}</td>
                       <td className={TD_CLASS}>

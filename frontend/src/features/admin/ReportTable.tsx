@@ -31,8 +31,8 @@ const ReportTable = ({ reports, caption, selectedId, onSelect }: ReportTableProp
             <th scope="row" className={`${TD_CLASS} whitespace-nowrap text-left font-medium`}>
               {formatDateTime(report.createdAt)}
             </th>
-            <td className={`${TD_CLASS} max-w-xs break-words`}>{report.commentExcerpt ?? "-"}</td>
-            <td className={`${TD_CLASS} max-w-xs break-words`}>{report.reason ?? "-"}</td>
+            <td className={`${TD_CLASS} max-w-xs break-words`}>{report.commentExcerpt ?? "Not available"}</td>
+            <td className={`${TD_CLASS} max-w-xs break-words`}>{report.reason ?? "No reason given"}</td>
             <td className={TD_CLASS}><StatusBadge status={report.status} /></td>
             <td className={TD_CLASS}>
               <Button

@@ -34,12 +34,12 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
   test('1A. Browser UI: Register & Login (Learner and Admin)', async ({ page }) => {
     const uiLearner = uniqueAccount('e2e_ui');
     await page.goto('/auth/register');
-    await expect(page.getByRole('heading', { name: /create new account/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /create account/i })).toBeVisible();
     await page.locator('#username').fill(uiLearner.username);
     await page.locator('#displayname').fill(uiLearner.displayName);
     await page.locator('#email').fill(uiLearner.email);
     await page.locator('#password').fill(uiLearner.password);
-    await page.getByRole('button', { name: 'Register' }).click();
+    await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByText('Registration successful!')).toBeVisible();
 
     // Đăng nhập Learner -> Kiểm tra điều hướng đúng sang /learn (My learning) và lấy accessToken từ sessionStorage

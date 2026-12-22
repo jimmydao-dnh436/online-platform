@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import { useToast } from "../../components/ui/useToast";
 import {
@@ -38,6 +39,7 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
   const [conflict, setConflict] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const [confirmHide, setConfirmHide] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const visibility = useGuardedAction();
   // A visibility change returns a new course version, which remounts the form (key below) and would
   // silently drop unsaved edits. Rather than merge two sources of truth, the change is blocked
@@ -93,6 +95,7 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
         }
       } finally {
         setConfirmHide(false);
+        setConfirmPublish(false);
       }
     });
 
@@ -121,31 +124,32 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
         </div>
         <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm text-gray-700 sm:grid-cols-2">
           <div>
-            <dt className="inline font-medium">Address: </dt>
-            <dd className="inline break-all">{course.slug}</dd>
-          </div>
-          <div>
             <dt className="inline font-medium">Published: </dt>
-            <dd className="inline">{formatDateTime(course.publishedAt)}</dd>
+            <dd className="inline">{formatDateTime(course.publishedAt, "Not published yet")}</dd>
           </div>
         </dl>
+        {course.status === "PUBLISHED" && (
+          <Link to={`/courses/${course.slug}`} className="mt-2 inline-block text-sm font-semibold text-blue-800 underline">
+            View course page
+          </Link>
+        )}
 
         {course.status === "DRAFT" && (
           <p className="mt-3 text-sm text-gray-700">
             This course is a draft and is not visible to learners. Publishing needs at least one
-            chapter and one lesson with material. After publishing, chapters and lessons can no
+            module and one lesson with material. After publishing, modules and lessons can no
             longer be changed.
           </p>
         )}
         {course.status === "PUBLISHED" && (
           <p className="mt-3 text-sm text-gray-700">
-            This course is visible in the catalogue. Hiding it removes it from the catalogue;
-            enrolled learners keep their access.
+            This course is visible in the catalogue.
           </p>
         )}
         {course.status === "HIDDEN" && !course.hiddenByAdmin && (
           <p className="mt-3 text-sm text-gray-700">
-            You hid this course. It is not shown in the catalogue; enrolled learners keep access.
+            You hid this course. It is not in the catalogue, and there are no new enrolments, assessment
+            starts, offline downloads or announcements. Enrolled learners can still open its lessons.
           </p>
         )}
         {course.hiddenByAdmin && (
@@ -173,7 +177,7 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
 
         <div className="mt-4 flex flex-wrap gap-3">
           {(course.status === "DRAFT" || (course.status === "HIDDEN" && !course.hiddenByAdmin)) && (
-            <Button onClick={() => void setVisibility("PUBLISHED")} loading={visibility.busy} disabled={formDirty}>
+            <Button onClick={() => { if (course.status === "DRAFT") setConfirmPublish(true); else void setVisibility("PUBLISHED"); }} loading={visibility.busy} disabled={formDirty}>
               {course.status === "DRAFT" ? "Publish course" : "Publish again"}
             </Button>
           )}
@@ -218,7 +222,20 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
           onConfirm={() => void setVisibility("HIDDEN")}
           onCancel={() => setConfirmHide(false)}
         >
-          It will disappear from the catalogue. Enrolled learners keep their access.
+          <p>It will disappear from the catalogue. While it is hidden, nobody can enrol, start an assessment or
+          download it for offline use, and no announcements or reminders are sent.</p>
+          <p className="mt-2">Enrolled learners can still open its lessons.</p>
+        </ConfirmDialog>
+      )}
+      {confirmPublish && (
+        <ConfirmDialog open
+          title="Publish this course?"
+          confirmLabel="Publish"
+          busy={visibility.busy}
+          onConfirm={() => void setVisibility("PUBLISHED")}
+          onCancel={() => setConfirmPublish(false)}
+        >
+          Learners will be able to find it and enrol. After publishing, its modules and lessons can no longer be changed.
         </ConfirmDialog>
       )}
     </div>

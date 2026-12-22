@@ -1,32 +1,44 @@
 import { useState } from "react";
+import CopyableId from "../../components/ui/CopyableId";
 import EmptyState from "../../components/ui/EmptyState";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
+import { ACCOUNT_STATUS_LABELS, AUDIT_ACTION_LABELS, CATEGORY_STATUS_LABELS, COURSE_STATUS_LABELS, REPORT_STATUS_LABELS, labelFor } from "../../lib/labels";
 import { AUDIT_ACTIONS, searchAuditLog } from "../../services/adminService";
 import { AdminError, PageHeader, TableScroll } from "./AdminParts";
 import { formatDateTime } from "./format";
 import { usePageFor } from "./listState";
 import { FIELD_CLASS, TD_CLASS, TH_CLASS } from "./styles";
 import { useDebouncedValue } from "./useDebouncedValue";
+import { useAuth } from "../../useAuth";
 
 const PAGE_SIZE = 20;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const ACTION_LABELS: Record<string, string> = {
-  ACCOUNT_LOCKED: "Account locked",
-  ACCOUNT_UNLOCKED: "Account unlocked",
-  COURSE_HIDDEN: "Course hidden",
-  COURSE_RESTORED: "Course restored",
-  REPORT_RESOLVED: "Report resolved",
-  REPORT_DISMISSED: "Report dismissed",
-  CATEGORY_CREATED: "Category created",
-  CATEGORY_VISIBILITY_CHANGED: "Category visibility changed",
+const STATE_LABELS: Record<string, string> = {
+  ...ACCOUNT_STATUS_LABELS,
+  ...CATEGORY_STATUS_LABELS,
+  ...COURSE_STATUS_LABELS,
+  ...REPORT_STATUS_LABELS,
+};
+
+const TARGET_LABELS: Record<string, string> = { ACCOUNT: "Account", COURSE: "Course", CATEGORY: "Category", REPORT: "Report" };
+
+/** The recorded key/value pairs as one sentence; ids among them are left out. */
+const describeChange = (details: Record<string, string> | null): string => {
+  const word = (value: string) => labelFor(STATE_LABELS, value);
+  if (details?.before && details.after) return `Changed from ${word(details.before)} to ${word(details.after)}.`;
+  if (details?.from && details.to) return `Changed from ${word(details.from)} to ${word(details.to)}.`;
+  if (details?.title) return `“${details.title}” was created${details.status ? ` as ${word(details.status).toLowerCase()}` : ""}.`;
+  if (details?.after) return `Now: ${word(details.after)}.`;
+  return "No further details";
 };
 
 // Read-only on purpose. The endpoint filters by action and target id only: it has no date range
 // or target-type filter, so none is offered here.
 const AuditLog = () => {
+  const { user: me } = useAuth();
   const [action, setAction] = useState("");
   const [targetText, setTargetText] = useState("");
   const typed = useDebouncedValue(targetText.trim());
@@ -53,24 +65,24 @@ const AuditLog = () => {
           <select id="audit-action" value={action} onChange={(e) => setAction(e.target.value)} className={FIELD_CLASS}>
             <option value="">All actions</option>
             {AUDIT_ACTIONS.map((value) => (
-              <option key={value} value={value}>{ACTION_LABELS[value]}</option>
+              <option key={value} value={value}>{labelFor(AUDIT_ACTION_LABELS, value)}</option>
             ))}
           </select>
         </div>
         <div className="flex min-w-64 flex-1 flex-col gap-1">
-          <label htmlFor="audit-target" className="text-sm font-medium text-gray-800">Target id</label>
+          <label htmlFor="audit-target" className="text-sm font-medium text-gray-800">Record ID</label>
           <input
             id="audit-target"
             type="search"
             value={targetText}
             onChange={(e) => setTargetText(e.target.value)}
-            placeholder="Full UUID of the user, course, report or category"
+            placeholder="Paste the ID of an account, course, report or category"
             aria-invalid={invalidTarget}
             aria-describedby={invalidTarget ? "audit-target-hint" : undefined}
             className={FIELD_CLASS}
           />
           {invalidTarget && (
-            <p id="audit-target-hint" className="text-xs text-red-700">Enter a complete UUID to filter.</p>
+            <p id="audit-target-hint" className="text-xs text-red-700">Paste the complete ID (use Copy in the table).</p>
           )}
         </div>
       </form>
@@ -92,10 +104,10 @@ const AuditLog = () => {
                 <tr>
                   <th scope="col" className={TH_CLASS}>Time</th>
                   <th scope="col" className={TH_CLASS}>Action</th>
-                  <th scope="col" className={TH_CLASS}>Target</th>
-                  <th scope="col" className={TH_CLASS}>Actor</th>
+                  <th scope="col" className={TH_CLASS}>Record</th>
+                  <th scope="col" className={TH_CLASS}>Done by</th>
                   <th scope="col" className={TH_CLASS}>Reason</th>
-                  <th scope="col" className={TH_CLASS}>Details</th>
+                  <th scope="col" className={TH_CLASS}>What changed</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -104,20 +116,16 @@ const AuditLog = () => {
                     <th scope="row" className={`${TD_CLASS} whitespace-nowrap text-left font-medium`}>
                       <time dateTime={entry.occurredAt}>{formatDateTime(entry.occurredAt)}</time>
                     </th>
-                    <td className={`${TD_CLASS} whitespace-nowrap`}>{ACTION_LABELS[entry.action] ?? entry.action}</td>
-                    <td className={TD_CLASS}>
-                      {entry.targetType}
-                      <span className="block break-all text-xs text-gray-600">{entry.targetId}</span>
+                    <td className={TD_CLASS}>{labelFor(AUDIT_ACTION_LABELS, entry.action)}</td>
+                    <td className={`${TD_CLASS} whitespace-nowrap`}>
+                      {labelFor(TARGET_LABELS, entry.targetType)}
+                      <span className="block"><CopyableId id={entry.targetId} label="record ID" /></span>
                     </td>
-                    <td className={`${TD_CLASS} break-all text-xs`}>{entry.actorId ?? "-"}</td>
-                    <td className={`${TD_CLASS} max-w-xs break-words`}>{entry.reason ?? "-"}</td>
-                    <td className={TD_CLASS}>
-                      {entry.details && Object.keys(entry.details).length > 0
-                        ? Object.entries(entry.details).map(([key, value]) => (
-                            <span key={key} className="block">{key}: {value}</span>
-                          ))
-                        : "-"}
+                    <td className={`${TD_CLASS} whitespace-nowrap`}>
+                      {entry.actorId === null ? "System" : entry.actorId === me?.id ? "You" : <CopyableId id={entry.actorId} label="administrator ID" />}
                     </td>
+                    <td className={`${TD_CLASS} max-w-xs break-words`}>{entry.reason ?? "No reason given"}</td>
+                    <td className={`${TD_CLASS} max-w-xs break-words`}>{describeChange(entry.details)}</td>
                   </tr>
                 ))}
               </tbody>

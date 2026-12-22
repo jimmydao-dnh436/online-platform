@@ -7,7 +7,8 @@ import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { listMyCourses, type CourseStatus } from "../../services/instructorService";
 import { safeHttpUrl } from "../../lib/safeUrl";
-import { enumLabel, formatDate, INPUT_CLASS } from "./helpers";
+import { COURSE_LEVEL_LABELS, COURSE_STATUS_LABELS } from "../../lib/labels";
+import { formatDate, INPUT_CLASS } from "./helpers";
 import StatusBadge from "./StatusBadge";
 
 const PAGE_SIZE = 10;
@@ -56,7 +57,7 @@ const MyCourses = () => {
           <option value="">All</option>
           {STATUSES.map((value) => (
             <option key={value} value={value}>
-              {enumLabel(value)}
+              {COURSE_STATUS_LABELS[value]}
             </option>
           ))}
         </select>
@@ -69,7 +70,7 @@ const MyCourses = () => {
           <EmptyState
             title={status ? "No courses with this status" : "You have no courses yet"}
             description={
-              status ? undefined : "Create your first course and add chapters and lessons to it."
+              status ? undefined : "Create your first course and add modules and lessons to it."
             }
             action={status ? undefined : newCourseLink}
           />
@@ -109,7 +110,7 @@ const MyCourses = () => {
                     </Link>
                   </h2>
                   <p className="mt-1 text-sm text-gray-600">
-                    {enumLabel(course.level)}
+                    {COURSE_LEVEL_LABELS[course.level]}
                     {course.categoryName ? ` - ${course.categoryName}` : ""} - Updated{" "}
                     {formatDate(course.updatedAt)}
                   </p>

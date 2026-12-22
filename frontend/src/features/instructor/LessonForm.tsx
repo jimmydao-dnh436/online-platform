@@ -7,7 +7,8 @@ import {
 } from "../../services/instructorService";
 import FormField from "./FormField";
 import { safeHttpUrl } from "../../lib/safeUrl";
-import { enumLabel, INPUT_CLASS } from "./helpers";
+import { CONTENT_TYPE_LABELS, labelFor } from "../../lib/labels";
+import { INPUT_CLASS } from "./helpers";
 
 export interface LessonValues {
   title: string;
@@ -39,11 +40,11 @@ const validate = (v: LessonValues): Record<string, string> => {
     else if (url.length > 500) errors.contentUrl = "Link must be at most 500 characters";
     else if (!safeHttpUrl(url)) errors.contentUrl = "Enter a full http or https link without a username";
   }
-  if (v.contentType === "TEXT" && !v.content.trim()) errors.content = "Text is required for a text lesson";
+  if (v.contentType === "TEXT" && !v.content.trim()) errors.content = "Text is required for a reading lesson";
   if (v.content.length > 100000) errors.content = "Text must be at most 100000 characters";
   if (v.contentType === "VIDEO") {
     const seconds = Number(v.durationSeconds);
-    if (!Number.isInteger(seconds) || seconds < 1) errors.durationSeconds = "Enter the length in whole seconds (at least 1)";
+    if (!Number.isInteger(seconds) || seconds < 1) errors.durationSeconds = "Enter the length in whole minutes and seconds (at least 1 second)";
   }
   return errors;
 };
@@ -59,6 +60,11 @@ const LessonForm = ({ lesson, busy, onSubmit, onCancel }: LessonFormProps) => {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const prefix = `lesson-${lesson?.id ?? "new"}`;
+  // The API stores one number of seconds; people type minutes and seconds.
+  const [length, setLength] = useState(() => {
+    const total = lesson?.durationSeconds ?? 0;
+    return { minutes: total ? String(Math.floor(total / 60)) : "", seconds: total ? String(total % 60) : "" };
+  });
   const set = <K extends keyof LessonValues>(key: K, value: LessonValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
 
@@ -67,6 +73,12 @@ const LessonForm = ({ lesson, busy, onSubmit, onCancel }: LessonFormProps) => {
     const found = validate(values);
     setErrors(found);
     if (Object.keys(found).length === 0) onSubmit(values);
+  };
+
+  const setLengthPart = (part: "minutes" | "seconds", value: string) => {
+    const next = { ...length, [part]: value };
+    setLength(next);
+    set("durationSeconds", next.minutes || next.seconds ? String(Number(next.minutes || 0) * 60 + Number(next.seconds || 0)) : "");
   };
 
   const type = values.contentType;
@@ -79,7 +91,7 @@ const LessonForm = ({ lesson, busy, onSubmit, onCancel }: LessonFormProps) => {
       <FormField id={`${prefix}-type`} label="Type" hint={lesson ? "The type cannot be changed after creation." : undefined}>
         <select id={`${prefix}-type`} className={INPUT_CLASS} value={type} disabled={busy || !!lesson}
           aria-describedby={`${prefix}-type-msg`} onChange={(e) => set("contentType", e.target.value as ContentType)}>
-          {CONTENT_TYPES.map((t) => <option key={t} value={t}>{enumLabel(t)}</option>)}
+          {CONTENT_TYPES.map((t) => <option key={t} value={t}>{labelFor(CONTENT_TYPE_LABELS, t)}</option>)}
         </select>
       </FormField>
       {needsUrl(type) && (
@@ -89,10 +101,16 @@ const LessonForm = ({ lesson, busy, onSubmit, onCancel }: LessonFormProps) => {
         </FormField>
       )}
       {type === "VIDEO" && (
-        <FormField id={`${prefix}-duration`} label="Length (seconds)" required error={errors.durationSeconds}>
-          <input id={`${prefix}-duration`} type="number" min={1} step={1} className={INPUT_CLASS} value={values.durationSeconds}
-            disabled={busy} aria-describedby={`${prefix}-duration-msg`} onChange={(e) => set("durationSeconds", e.target.value)} />
-        </FormField>
+        <div className="grid grid-cols-2 gap-3">
+          <FormField id={`${prefix}-duration`} label="Length: minutes" required error={errors.durationSeconds}>
+            <input id={`${prefix}-duration`} type="number" min={0} step={1} className={INPUT_CLASS} value={length.minutes}
+              disabled={busy} aria-describedby={`${prefix}-duration-msg`} onChange={(e) => setLengthPart("minutes", e.target.value)} />
+          </FormField>
+          <FormField id={`${prefix}-seconds`} label="Seconds">
+            <input id={`${prefix}-seconds`} type="number" min={0} max={59} step={1} className={INPUT_CLASS} value={length.seconds}
+              disabled={busy} onChange={(e) => setLengthPart("seconds", e.target.value)} />
+          </FormField>
+        </div>
       )}
       {type === "TEXT" && (
         <FormField id={`${prefix}-content`} label="Text" required error={errors.content} hint="Up to 100000 characters.">
