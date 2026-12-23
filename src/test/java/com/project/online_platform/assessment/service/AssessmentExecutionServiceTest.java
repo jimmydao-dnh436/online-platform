@@ -46,6 +46,7 @@ import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.error.ApiException;
 import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
+import com.project.online_platform.user.UserApi;
 
 @ExtendWith(MockitoExtension.class)
 class AssessmentExecutionServiceTest {
@@ -65,6 +66,8 @@ class AssessmentExecutionServiceTest {
     @Mock
     private LearningApi learningApi;
     @Mock
+    private UserApi userApi;
+    @Mock
     private AttemptDraftService drafts;
 
     private AssessmentExecutionService service;
@@ -83,6 +86,7 @@ class AssessmentExecutionServiceTest {
                 answers,
                 courseApi,
                 learningApi,
+                userApi,
                 RbacTestPolicies.seededPolicy(),
                 new AttemptScorer(answers, attempts),
                 drafts,
@@ -103,6 +107,8 @@ class AssessmentExecutionServiceTest {
         gradedExam.setMaxAttempts(1);
         gradedExam.setTotalPoints(BigDecimal.TEN);
 
+        lenient().when(assessments.findCourseIdById(assessmentId)).thenReturn(Optional.of(courseId));
+        lenient().when(courseApi.isAvailableToLearners(courseId)).thenReturn(true);
         lenient().when(courseApi.courseRolesOf(courseId, studentId)).thenReturn(CourseRoles.NONE);
         lenient().when(learningApi.isEnrolled(studentId, courseId)).thenReturn(true);
         lenient().when(courseApi.courseRolesOf(courseId, instructorId)).thenReturn(CourseRoles.courseAdmin());
@@ -136,7 +142,6 @@ class AssessmentExecutionServiceTest {
     @Test
     void startAttemptRejectsUnenrolledUser() {
         UUID outsiderId = UUID.randomUUID();
-        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(courseApi.courseRolesOf(courseId, outsiderId)).thenReturn(CourseRoles.NONE);
         when(learningApi.isEnrolled(outsiderId, courseId)).thenReturn(false);
 
@@ -145,6 +150,8 @@ class AssessmentExecutionServiceTest {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(e.getCode()).isEqualTo("ASSESSMENT_FORBIDDEN");
                 });
+        // Refused on permission alone: the assessment row was never locked.
+        verify(assessments, never()).findByIdForUpdate(assessmentId);
     }
 
     @Test
@@ -174,6 +181,7 @@ class AssessmentExecutionServiceTest {
 
         when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
         when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findStudentIdById(attemptId)).thenReturn(Optional.of(studentId));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());
 
@@ -201,6 +209,7 @@ class AssessmentExecutionServiceTest {
 
         when(attempts.findAssessmentIdById(attemptId)).thenReturn(Optional.of(assessmentId));
         when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt));
+        when(attempts.findStudentIdById(attemptId)).thenReturn(Optional.of(studentId));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q1, q2));
         // The rows the scorer stored (the repository is a mock, so they are listed here).
@@ -270,7 +279,7 @@ class AssessmentExecutionServiceTest {
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
 
         assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, studentId,
-                new GradeEssayRequest(List.of(new GradeEssayRequest.QuestionGrade(q2Id, BigDecimal.TEN, "Self grade")))))
+                new GradeEssayRequest(0L, List.of(new GradeEssayRequest.QuestionGrade(q2Id, BigDecimal.TEN, "Self grade")))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(e.getCode()).isEqualTo("ASSESSMENT_FORBIDDEN");
@@ -304,7 +313,7 @@ class AssessmentExecutionServiceTest {
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of(ans2));
 
-        service.gradeEssayQuestions(attemptId, taId, new GradeEssayRequest(List.of(
+        service.gradeEssayQuestions(attemptId, taId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("4.00"), "Nice work"))));
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.GRADED);
     }
@@ -338,7 +347,7 @@ class AssessmentExecutionServiceTest {
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2, q3));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of(ans2, ans3));
 
-        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("4.00"), "Part 1 graded"))));
 
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
@@ -379,7 +388,7 @@ class AssessmentExecutionServiceTest {
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q1, q2));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of(ans1, ans2));
 
-        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("4.50"), "Good explanation"))));
 
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.GRADED);
@@ -414,7 +423,7 @@ class AssessmentExecutionServiceTest {
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of(q2));
 
-        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("6.00"), "Too high")))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -431,7 +440,7 @@ class AssessmentExecutionServiceTest {
 
         // A caller without the grading right is refused (403) before the attempt row is locked, so it can never make a
         // legitimate grader fail with 409.
-        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, studentId, new GradeEssayRequest(List.of(
+        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, studentId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(UUID.randomUUID(), BigDecimal.ONE, null)))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
@@ -464,7 +473,7 @@ class AssessmentExecutionServiceTest {
                 .thenReturn(List.of(essayQuestion(q2Id, new BigDecimal("5.00"))));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of(ans));
 
-        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("4.00"), "Good"))));
 
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.GRADED);
@@ -493,7 +502,7 @@ class AssessmentExecutionServiceTest {
         when(assessments.findById(assessmentId)).thenReturn(Optional.of(gradedExam));
         when(attempts.findByIdForGrading(attemptId)).thenReturn(Optional.of(offline));
 
-        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(UUID.randomUUID(), BigDecimal.ONE, null)))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
@@ -530,7 +539,7 @@ class AssessmentExecutionServiceTest {
                 .thenReturn(List.of(essayQuestion(q2Id, new BigDecimal("5.00"))));
         when(answers.findByAttemptId(attemptId)).thenReturn(List.of(ans));
 
-        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(q2Id, new BigDecimal("5.00"), "Revised"))));
 
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.GRADED);
@@ -671,7 +680,7 @@ class AssessmentExecutionServiceTest {
         when(attempts.findByIdForGrading(attemptId))
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("row is locked"));
 
-        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(List.of(
+        assertThatThrownBy(() -> service.gradeEssayQuestions(attemptId, instructorId, new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(UUID.randomUUID(), BigDecimal.ONE, null)))))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);

@@ -78,6 +78,7 @@ import com.project.online_platform.assessment.service.AssessmentDraftEditingServ
 import com.project.online_platform.assessment.service.AssessmentExecutionService;
 import com.project.online_platform.assessment.service.AttemptDeadlinePolicy;
 import com.project.online_platform.assessment.service.AttemptDraftService;
+import com.project.online_platform.assessment.service.AttemptHistoryService;
 import com.project.online_platform.assessment.service.AttemptScorer;
 import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.course.CourseRef;
@@ -192,6 +193,7 @@ import com.project.online_platform.user.UserApi;
         // Real Assessment and Offline services (repositories and the Course/Learning/User APIs are mocks).
         AssessmentAuthoringService.class, AssessmentExecutionService.class, AssessmentApiAdapter.class,
         AssessmentAccess.class, AssessmentDraftEditingService.class, AttemptDraftService.class, AttemptScorer.class, AttemptDeadlinePolicy.class,
+        AttemptHistoryService.class,
         OfflineGuardService.class })
 @TestPropertySource(properties = {
         // Fixed test-only key (32 bytes of Base64); never used outside tests.
@@ -435,6 +437,7 @@ class ApiPermissionMatrixMvcTest {
         for (AssessmentEntity quiz : List.of(graded, practice, otherCourseQuiz)) {
             when(assessments.findById(quiz.getId())).thenReturn(Optional.of(quiz));
             when(assessments.findByIdForUpdate(quiz.getId())).thenReturn(Optional.of(quiz));
+            when(assessments.findCourseIdById(quiz.getId())).thenReturn(Optional.of(quiz.getCourseId()));
         }
         AssessmentAttemptEntity attempt = new AssessmentAttemptEntity();
         attempt.setId(GRADED_ATTEMPT);
@@ -444,6 +447,7 @@ class ApiPermissionMatrixMvcTest {
         attempt.setScore(BigDecimal.TEN);
         when(attempts.findById(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
         when(attempts.findAssessmentIdById(GRADED_ATTEMPT)).thenReturn(Optional.of(GRADED_QUIZ));
+        when(attempts.findStudentIdById(GRADED_ATTEMPT)).thenReturn(Optional.of(student));
         when(attempts.findByIdForGrading(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
         when(attempts.findByIdForUpdate(GRADED_ATTEMPT)).thenReturn(Optional.of(attempt));
         when(attempts.save(any())).thenAnswer(call -> call.getArgument(0));
@@ -500,6 +504,8 @@ class ApiPermissionMatrixMvcTest {
         when(assessments.findByCourseIdAndLessonIdAndStatus(any(), any(), any(), any())).thenReturn(Page.empty());
         when(attempts.findByAssessmentId(any(), any())).thenReturn(Page.empty());
         when(attempts.findByAssessmentIdAndStatus(any(), any(), any())).thenReturn(Page.empty());
+        when(attempts.findHistory(any(), any())).thenReturn(Page.empty());
+        when(courseApi.isAvailableToLearners(any())).thenReturn(true);
 
         // Mocked services whose answer the controller dereferences.
         when(userAdministrationService.search(any(), any(), any())).thenReturn(Page.empty());
@@ -600,7 +606,7 @@ class ApiPermissionMatrixMvcTest {
     private static final String QUESTION_PATCH_BODY = "{\"points\":2.00}";
     private static final String SUBMIT_BODY = "{\"answers\":[]}";
     private static final String AUTOSAVE_BODY = "{\"revision\":0,\"answers\":[]}";
-    private static final String GRADE_BODY = "{\"grades\":[{\"questionId\":\"" + ANY + "\",\"earnedPoints\":1}]}";
+    private static final String GRADE_BODY = "{\"expectedVersion\":0,\"grades\":[{\"questionId\":\"" + ANY + "\",\"earnedPoints\":1}]}";
     private static final String OFFLINE_BODY = "{\"items\":[{\"localAttemptId\":\"" + ANY + "\",\"assessmentId\":\""
             + PRACTICE_QUIZ + "\",\"score\":1,\"startedAt\":\"2026-01-01T10:00:00Z\","
             + "\"completedAt\":\"2026-01-01T10:10:00Z\"}]}";
@@ -772,6 +778,10 @@ class ApiPermissionMatrixMvcTest {
         rows.add(row("GET", "/api/v1/attempts/{attemptId}/result", null, Layer.SERVICE_REAL,
                 "the attempt must belong to the caller (FORBIDDEN_ATTEMPT) and the caller must hold assessment:take",
                 only(Caller.STUDENT)));
+
+        rows.add(row("GET", "/api/v1/me/attempts", null, Layer.SERVICE_REAL,
+                "signed-in only; the rows are filtered by the token subject (AssessmentReviewFixesPostgresTest)",
+                anySignedIn()));
 
         // ----- Offline (real guard and Assessment adapter)
         rows.add(rowWith(Map.of("assessmentId", PRACTICE_QUIZ.toString()), "GET",

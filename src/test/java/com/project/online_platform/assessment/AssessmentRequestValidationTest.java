@@ -83,13 +83,13 @@ class AssessmentRequestValidationTest {
     @Test
     void gradingFeedbackAndPointsAreBounded() {
         UUID question = UUID.randomUUID();
-        GradeEssayRequest ok = new GradeEssayRequest(List.of(
+        GradeEssayRequest ok = new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(question, new BigDecimal("9999.99"), "f".repeat(5000))));
-        GradeEssayRequest longFeedback = new GradeEssayRequest(List.of(
+        GradeEssayRequest longFeedback = new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(question, BigDecimal.ONE, "f".repeat(5001))));
-        GradeEssayRequest tooPrecise = new GradeEssayRequest(List.of(
+        GradeEssayRequest tooPrecise = new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(question, new BigDecimal("1.234"), null)));
-        GradeEssayRequest tooBig = new GradeEssayRequest(List.of(
+        GradeEssayRequest tooBig = new GradeEssayRequest(0L, List.of(
                 new GradeEssayRequest.QuestionGrade(question, new BigDecimal("10000"), null)));
 
         assertThat(invalidPaths(ok)).isEmpty();

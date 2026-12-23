@@ -29,6 +29,13 @@ public interface AssessmentRepository extends JpaRepository<AssessmentEntity, UU
     Page<AssessmentEntity> findByCourseIdAndLessonIdAndStatus(
             UUID courseId, UUID lessonId, AssessmentStatus status, Pageable pageable);
 
+    /**
+     * The course of an assessment, read without loading or locking the assessment: permission is checked with it BEFORE
+     * the row lock, and the locked read that follows is then the first load of the entity.
+     */
+    @Query("SELECT a.courseId FROM AssessmentEntity a WHERE a.id = :id")
+    Optional<UUID> findCourseIdById(@Param("id") UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM AssessmentEntity a WHERE a.id = :id")
     Optional<AssessmentEntity> findByIdForUpdate(@Param("id") UUID id);

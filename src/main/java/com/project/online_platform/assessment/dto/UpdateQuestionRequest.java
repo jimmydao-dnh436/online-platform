@@ -17,7 +17,8 @@ import jakarta.validation.constraints.Positive;
 public record UpdateQuestionRequest(
         @Positive Integer questionOrder,
         QuestionType questionType,
-        @Pattern(regexp = ".*\\S.*", message = "must not be blank") String content,
+        // DOTALL: without it "." stops at a line break and multi-line content is refused.
+        @Pattern(regexp = ".*\\S.*", flags = Pattern.Flag.DOTALL, message = "must not be blank") String content,
         String optionsJson,
         String correctAnswer,
         String explanation,

@@ -7,11 +7,18 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-public record GradeEssayRequest(@NotEmpty @Valid List<QuestionGrade> grades) {
+/**
+ * @param expectedVersion the attempt {@code version} the grader was looking at; a different current version means
+ *                        somebody else changed the attempt in between, and the request is refused
+ */
+public record GradeEssayRequest(
+        @NotNull @Min(0) Long expectedVersion,
+        @NotEmpty List<@NotNull @Valid QuestionGrade> grades) {
 
     public record QuestionGrade(
             @NotNull UUID questionId,

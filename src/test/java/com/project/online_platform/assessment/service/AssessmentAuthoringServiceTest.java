@@ -119,6 +119,7 @@ class AssessmentAuthoringServiceTest {
         q2.setQuestionOrder(2);
         q2.setPoints(new BigDecimal("6.00"));
 
+        when(assessments.findCourseIdById(assessmentId)).thenReturn(Optional.of(assessment.getCourseId()));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(assessment));
         when(courseApi.courseRolesOf(courseId, callerId)).thenReturn(CourseRoles.courseAdmin());
         when(questions.save(any(AssessmentQuestionEntity.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -137,6 +138,7 @@ class AssessmentAuthoringServiceTest {
         assessment.setId(assessmentId);
         assessment.setCourseId(courseId);
         assessment.setStatus(AssessmentStatus.DRAFT);
+        when(assessments.findCourseIdById(assessmentId)).thenReturn(Optional.of(assessment.getCourseId()));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(assessment));
         when(courseApi.courseRolesOf(courseId, callerId)).thenReturn(CourseRoles.courseAdmin());
         return assessment;
@@ -209,6 +211,7 @@ class AssessmentAuthoringServiceTest {
         assessment.setCourseId(courseId);
         assessment.setStatus(AssessmentStatus.DRAFT);
 
+        when(assessments.findCourseIdById(assessmentId)).thenReturn(Optional.of(assessment.getCourseId()));
         when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.of(assessment));
         when(courseApi.courseRolesOf(courseId, callerId)).thenReturn(CourseRoles.courseAdmin());
         when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId)).thenReturn(List.of());

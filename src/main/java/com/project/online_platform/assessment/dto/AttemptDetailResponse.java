@@ -11,6 +11,8 @@ import com.project.online_platform.assessment.model.QuestionType;
 public record AttemptDetailResponse(
         UUID attemptId,
         UUID assessmentId,
+        String assessmentTitle,
+        UUID courseId,
         AttemptStatus status,
         Instant startedAt,
         Instant deadlineAt,

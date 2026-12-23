@@ -20,7 +20,15 @@ import com.project.online_platform.assessment.model.AttemptStatus;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 
-public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAttemptEntity, UUID> {
+public interface AssessmentAttemptRepository
+        extends JpaRepository<AssessmentAttemptEntity, UUID>, AttemptVersioning {
+
+    String HISTORY_ROWS = "select new com.project.online_platform.assessment.repository.AttemptHistoryRow("
+            + "a.id, s.id, s.title, s.courseId, s.mode, a.status, a.offlineSync, a.score, s.totalPoints, a.startedAt, "
+            + "a.submittedAt, s.maxAttempts, a.deadlineAt) "
+            + "from AssessmentAttemptEntity a join AssessmentEntity s on s.id = a.assessmentId";
+
+    String HISTORY_ORDER = " order by a.startedAt desc, a.id desc";
 
     /**
      * The attempt for grading, locked {@code FOR NO KEY UPDATE NOWAIT}. A second grader who arrives while another
@@ -35,12 +43,27 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
     Optional<AssessmentAttemptEntity> findByIdForGrading(@Param("id") UUID id);
 
     /**
-     * The assessment an attempt belongs to, read without loading or locking the attempt. Grading uses it to check the
-     * caller's permission BEFORE it takes the row lock, so an account with no grading right cannot hold the lock and
-     * make a legitimate grader fail with 409.
+     * The assessment an attempt belongs to, read without loading or locking the attempt. Submit and grading use it to
+     * check the caller's permission BEFORE they take a row lock, so an account with no right never holds one.
      */
     @Query("select a.assessmentId from AssessmentAttemptEntity a where a.id = :id")
     Optional<UUID> findAssessmentIdById(@Param("id") UUID id);
+
+    /** The learner who made an attempt, read without loading or locking it (same purpose as above). */
+    @Query("select a.studentId from AssessmentAttemptEntity a where a.id = :id")
+    Optional<UUID> findStudentIdById(@Param("id") UUID id);
+
+    /** A learner's own attempts with their assessment, newest first, in one query. */
+    @Query(value = HISTORY_ROWS + " where a.studentId = :studentId" + HISTORY_ORDER,
+            countQuery = "select count(a) from AssessmentAttemptEntity a where a.studentId = :studentId")
+    Page<AttemptHistoryRow> findHistory(@Param("studentId") UUID studentId, Pageable pageable);
+
+    /** {@link #findHistory} limited to the assessments of one course. */
+    @Query(value = HISTORY_ROWS + " where a.studentId = :studentId and s.courseId = :courseId" + HISTORY_ORDER,
+            countQuery = "select count(a) from AssessmentAttemptEntity a join AssessmentEntity s "
+                    + "on s.id = a.assessmentId where a.studentId = :studentId and s.courseId = :courseId")
+    Page<AttemptHistoryRow> findHistoryOfCourse(@Param("studentId") UUID studentId, @Param("courseId") UUID courseId,
+                                                Pageable pageable);
 
     /**
      * The attempt locked {@code FOR NO KEY UPDATE}, waiting if needed. Callers take it AFTER the assessment row lock

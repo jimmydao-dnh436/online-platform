@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -44,13 +45,7 @@ public class OfflineGuardService {
         List<OfflineSyncResponse.ItemResult> results = new ArrayList<>();
 
         for (OfflineSyncRequest.SyncItem item : request.items()) {
-            OfflinePracticeOutcome outcome = assessmentApi.recordOfflinePractice(
-                    userId,
-                    item.assessmentId(),
-                    item.localAttemptId(),
-                    item.score(),
-                    item.startedAt(),
-                    item.completedAt());
+            OfflinePracticeOutcome outcome = record(userId, item);
 
             if (outcome.rejectionCode() != null) {
                 results.add(new OfflineSyncResponse.ItemResult(
@@ -81,6 +76,29 @@ public class OfflineGuardService {
         }
 
         return new OfflineSyncResponse(syncedIds.size(), syncedIds, results);
+    }
+
+    /**
+     * Each call is its own transaction. When the same item arrives twice at once, both find no record and the unique key
+     * refuses the second insert: asking again then finds the stored record and answers DUPLICATE, so one racing item
+     * does not fail the whole batch. A violation with another cause fails again and is reported as before.
+     */
+    private OfflinePracticeOutcome record(UUID userId, OfflineSyncRequest.SyncItem item) {
+        try {
+            return recordOnce(userId, item);
+        } catch (DataIntegrityViolationException e) {
+            return recordOnce(userId, item);
+        }
+    }
+
+    private OfflinePracticeOutcome recordOnce(UUID userId, OfflineSyncRequest.SyncItem item) {
+        return assessmentApi.recordOfflinePractice(
+                userId,
+                item.assessmentId(),
+                item.localAttemptId(),
+                item.score(),
+                item.startedAt(),
+                item.completedAt());
     }
 
     private void verifyActiveUser(UUID userId) {

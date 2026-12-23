@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UuidGenerator;
 
 import jakarta.persistence.Column;
@@ -13,6 +12,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.Getter;
@@ -50,7 +50,7 @@ public class AssessmentAttemptEntity {
     @Column(name = "score", precision = 6, scale = 2)
     private BigDecimal score;
 
-    @CreationTimestamp
+    /** When the attempt began. An offline practice record carries the time reported by the device. */
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
@@ -78,4 +78,12 @@ public class AssessmentAttemptEntity {
     @Version
     @Column(name = "version", nullable = false)
     private long version;
+
+    /** Not {@code @CreationTimestamp}: that one overwrites a value the caller has set. */
+    @PrePersist
+    void startNowUnlessSet() {
+        if (startedAt == null) {
+            startedAt = Instant.now();
+        }
+    }
 }

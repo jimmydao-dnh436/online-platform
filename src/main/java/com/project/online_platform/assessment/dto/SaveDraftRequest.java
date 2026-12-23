@@ -13,5 +13,5 @@ import jakarta.validation.constraints.Size;
  */
 public record SaveDraftRequest(
         @NotNull @Min(0) Integer revision,
-        @NotNull @Size(max = 500) @Valid List<SubmitAttemptRequest.AnswerItem> answers) {
+        @NotNull @Size(max = 500) List<SubmitAttemptRequest.@NotNull @Valid AnswerItem> answers) {
 }

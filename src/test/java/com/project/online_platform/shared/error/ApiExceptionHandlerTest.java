@@ -91,7 +91,7 @@ class ApiExceptionHandlerTest {
     void assessmentBusinessErrorIsProblemDetailsWithCode() throws Exception {
         UUID assessmentId = UUID.randomUUID();
         authenticateAs(UUID.randomUUID());
-        when(assessments.findByIdForUpdate(assessmentId)).thenReturn(Optional.empty());
+        when(assessments.findCourseIdById(assessmentId)).thenReturn(Optional.empty());
 
         mvc.perform(post("/api/v1/assessments/{id}/publish", assessmentId))
                 .andExpect(status().isNotFound())
@@ -107,7 +107,7 @@ class ApiExceptionHandlerTest {
     void assessmentDataIntegrityViolationIsConflictConcurrentUpdate() throws Exception {
         UUID assessmentId = UUID.randomUUID();
         authenticateAs(UUID.randomUUID());
-        when(assessments.findByIdForUpdate(assessmentId))
+        when(assessments.findCourseIdById(assessmentId))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
         mvc.perform(post("/api/v1/assessments/{id}/publish", assessmentId))

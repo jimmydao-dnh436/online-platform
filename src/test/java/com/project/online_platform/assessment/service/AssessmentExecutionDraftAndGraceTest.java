@@ -3,6 +3,7 @@ package com.project.online_platform.assessment.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,7 @@ import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.RbacTestPolicies;
+import com.project.online_platform.user.UserApi;
 
 /** Draft fallback, grace period, resume and start/resume behaviour of {@link AssessmentExecutionService}. */
 @ExtendWith(MockitoExtension.class)
@@ -64,6 +67,8 @@ class AssessmentExecutionDraftAndGraceTest {
     @Mock
     private LearningApi learningApi;
     @Mock
+    private UserApi userApi;
+    @Mock
     private AttemptDraftService drafts;
 
     private AssessmentExecutionService service;
@@ -77,6 +82,7 @@ class AssessmentExecutionDraftAndGraceTest {
     @BeforeEach
     void setUp() {
         service = new AssessmentExecutionService(assessments, questions, attempts, answers, courseApi, learningApi,
+                userApi,
                 RbacTestPolicies.seededPolicy(), new AttemptScorer(answers, attempts), drafts,
                 new AttemptDeadlinePolicy(30), Clock.fixed(NOW, ZoneOffset.UTC));
         exam = new AssessmentEntity();
@@ -97,6 +103,8 @@ class AssessmentExecutionDraftAndGraceTest {
         lenient().when(learningApi.isEnrolled(studentId, courseId)).thenReturn(true);
         lenient().when(assessments.findById(exam.getId())).thenReturn(Optional.of(exam));
         lenient().when(assessments.findByIdForUpdate(exam.getId())).thenReturn(Optional.of(exam));
+        lenient().when(assessments.findCourseIdById(exam.getId())).thenReturn(Optional.of(courseId));
+        lenient().when(attempts.findStudentIdById(attempt.getId())).thenReturn(Optional.of(studentId));
         lenient().when(attempts.findById(attempt.getId())).thenReturn(Optional.of(attempt));
         lenient().when(attempts.findByIdForUpdate(attempt.getId())).thenReturn(Optional.of(attempt));
         lenient().when(attempts.findAssessmentIdById(attempt.getId())).thenReturn(Optional.of(exam.getId()));
@@ -177,5 +185,27 @@ class AssessmentExecutionDraftAndGraceTest {
         Sort.Order submitted = pageable.getValue().getSort().getOrderFor("submittedAt");
         assertThat(submitted.getDirection()).isEqualTo(Sort.Direction.DESC);
         assertThat(submitted.getNullHandling()).isEqualTo(Sort.NullHandling.NULLS_LAST);
+    }
+
+    @Test
+    void aSubmitThatArrivedInTimeIsAcceptedHoweverLongItWaitedForTheRowLocks() {
+        attempt.setDeadlineAt(NOW.minusSeconds(10));
+        AtomicReference<Instant> time = new AtomicReference<>(NOW);
+        Clock movingClock = mock(Clock.class);
+        when(movingClock.instant()).thenAnswer(call -> time.get());
+        service = new AssessmentExecutionService(assessments, questions, attempts, answers, courseApi, learningApi,
+                userApi,
+                RbacTestPolicies.seededPolicy(), new AttemptScorer(answers, attempts), drafts,
+                new AttemptDeadlinePolicy(30), movingClock);
+        // Waiting for the lock takes a minute, well past the grace period.
+        when(assessments.findByIdForUpdate(exam.getId())).thenAnswer(call -> {
+            time.set(NOW.plusSeconds(60));
+            return Optional.of(exam);
+        });
+
+        service.submitAttempt(attempt.getId(), studentId, new SubmitAttemptRequest(List.of()));
+
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(attempt.getSubmittedAt()).isEqualTo(NOW);
     }
 }

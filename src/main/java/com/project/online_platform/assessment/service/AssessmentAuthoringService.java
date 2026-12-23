@@ -129,9 +129,9 @@ public class AssessmentAuthoringService {
 
     @Transactional
     public AssessmentResponse addQuestion(UUID assessmentId, UUID callerId, CreateQuestionRequest req) {
+        requirePermission(courseOf(assessmentId), callerId, Permission.ASSESSMENT_UPDATE);
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_UPDATE);
 
         if (assessment.getStatus() != AssessmentStatus.DRAFT) {
             throw new ApiException(HttpStatus.CONFLICT, "ASSESSMENT_LOCKED",
@@ -141,6 +141,10 @@ public class AssessmentAuthoringService {
         QuestionValidator.validate(req.questionType(), req.optionsJson(), req.correctAnswer());
 
         List<AssessmentQuestionEntity> existing = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
+        if (existing.size() >= QuestionValidator.MAX_QUESTIONS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_QUESTIONS",
+                    "An assessment cannot have more than " + QuestionValidator.MAX_QUESTIONS + " questions");
+        }
         boolean orderExists = existing.stream().anyMatch(q -> q.getQuestionOrder() == req.questionOrder());
         if (orderExists) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_QUESTION_ORDER",
@@ -178,9 +182,9 @@ public class AssessmentAuthoringService {
 
     @Transactional
     public AssessmentResponse publishAssessment(UUID assessmentId, UUID callerId) {
+        requirePermission(courseOf(assessmentId), callerId, Permission.ASSESSMENT_PUBLISH);
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        requirePermission(assessment.getCourseId(), callerId, Permission.ASSESSMENT_PUBLISH);
 
         List<AssessmentQuestionEntity> allQuestions = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
         if (assessment.getStatus() == AssessmentStatus.PUBLISHED) {
@@ -196,6 +200,12 @@ public class AssessmentAuthoringService {
         assessments.save(assessment);
         return AssessmentResponse.from(assessment,
                 allQuestions.stream().map(AssessmentResponse.QuestionDto::withAnswer).toList());
+    }
+
+    /** Read without a lock, so that the permission is decided before the assessment row is locked. */
+    private UUID courseOf(UUID assessmentId) {
+        return assessments.findCourseIdById(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
     }
 
     private void requirePermission(UUID courseId, UUID userId, Permission permission) {

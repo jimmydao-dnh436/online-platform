@@ -22,6 +22,9 @@ final class QuestionValidator {
     /** Largest value of {@code total_points}, which is NUMERIC(6,2). */
     static final BigDecimal MAX_TOTAL_POINTS = new BigDecimal("9999.99");
 
+    /** A submission carries at most this many answers (see SubmitAttemptRequest), so no quiz may ask more. */
+    static final int MAX_QUESTIONS = 500;
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private QuestionValidator() {
@@ -42,13 +45,17 @@ final class QuestionValidator {
             // could not be told apart by the key.
             Set<String> seen = new HashSet<>();
             for (String opt : options) {
-                if (opt != null && !seen.add(opt.trim().toLowerCase(Locale.ROOT))) {
+                if (opt == null || opt.isBlank()) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION_OPTIONS",
+                            "Options must not be null or blank");
+                }
+                if (!seen.add(opt.trim().toLowerCase(Locale.ROOT))) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUESTION_OPTIONS",
                             "Options must be distinct, ignoring case and surrounding spaces");
                 }
             }
             boolean matched = options.stream()
-                    .anyMatch(opt -> opt != null && opt.trim().equalsIgnoreCase(correctAnswer.trim()));
+                    .anyMatch(opt -> opt.trim().equalsIgnoreCase(correctAnswer.trim()));
             if (!matched) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CORRECT_ANSWER",
                         "correctAnswer must match one of the options in optionsJson");

@@ -1,9 +1,12 @@
 package com.project.online_platform.assessment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -93,6 +96,24 @@ abstract class AssessmentHttpTestBase extends HttpPostgresTestBase {
             return task.call();
         } catch (Exception e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** Locks the row and keeps it locked until {@code connection} commits or rolls back. */
+    static void lock(Connection connection, String sql, UUID id) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, id);
+            statement.executeQuery().close();
+        }
+    }
+
+    /** Waits until at least {@code waiters} database sessions are stopped by a lock (no guessing with sleeps). */
+    void awaitLockWaiters(int waiters) throws InterruptedException {
+        long end = System.nanoTime() + TIMEOUT.toNanos();
+        while (count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                + "AND wait_event_type = 'Lock'") < waiters) {
+            assertThat(System.nanoTime()).as("%s request(s) never reached the lock", waiters).isLessThan(end);
+            Thread.sleep(20);
         }
     }
 }

@@ -37,6 +37,7 @@ import com.project.online_platform.assessment.model.QuestionType;
 import com.project.online_platform.assessment.repository.AssessmentAttemptRepository;
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
+import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.error.ApiException;
 
@@ -51,6 +52,8 @@ class AssessmentApiAdapterTest {
     private AssessmentAttemptRepository attempts;
     @Mock
     private LearningApi learningApi;
+    @Mock
+    private CourseApi courseApi;
 
     private static final Instant NOW = Instant.parse("2026-12-03T12:00:00Z");
 
@@ -61,10 +64,11 @@ class AssessmentApiAdapterTest {
 
     @BeforeEach
     void setUp() {
-        adapter = new AssessmentApiAdapter(assessments, questions, attempts, learningApi,
+        adapter = new AssessmentApiAdapter(assessments, questions, attempts, learningApi, courseApi,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         studentId = UUID.randomUUID();
         courseId = UUID.randomUUID();
+        lenient().when(courseApi.isAvailableToLearners(courseId)).thenReturn(true);
     }
 
     @Test

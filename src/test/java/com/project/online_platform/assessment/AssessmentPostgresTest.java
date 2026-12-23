@@ -70,8 +70,10 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
     }
 
     private Reply grade(UUID attempt, UUID grader, UUID question, String points) throws Exception {
+        // A grader who has just reloaded the attempt: the version sent is the current one.
+        Long version = jdbc.queryForObject("SELECT version FROM assessment_attempts WHERE id = ?", Long.class, attempt);
         return call(put("/api/v1/attempts/{id}/grade", attempt).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"grades\":[{\"questionId\":\"" + question + "\",\"earnedPoints\":" + points
+                .content("{\"expectedVersion\":" + version + ",\"grades\":[{\"questionId\":\"" + question + "\",\"earnedPoints\":" + points
                         + ",\"instructorFeedback\":\"by " + points + "\"}]}"), grader);
     }
 
@@ -139,13 +141,8 @@ class AssessmentPostgresTest extends HttpPostgresTestBase {
                 () -> submit(attempt, student, answer(question, "A")), TIMEOUT);
 
         outcomes.forEach(o -> assertThat(o.succeeded()).as("submit: %s", o.error()).isTrue());
-        // One request wins. The other either reads the already submitted attempt (200) or loses the race on the
-        // unique answer key or the attempt version (409 CONCURRENT_UPDATE); never a 500 and never a second scoring.
-        assertThat(outcomes.stream().map(o -> o.value().status()).toList())
-                .allSatisfy(status -> assertThat(status).isIn(200, 409));
-        assertThat(outcomes.stream().filter(o -> o.value().status() == 200).count()).isGreaterThanOrEqualTo(1);
-        outcomes.stream().filter(o -> o.value().status() == 409)
-                .forEach(o -> assertThat(o.value().code()).isEqualTo("CONCURRENT_UPDATE"));
+        // The second request waits for the row lock of the first one and then reads the submitted attempt.
+        assertThat(outcomes.stream().map(o -> o.value().status()).toList()).containsExactly(200, 200);
 
         assertThat(count("SELECT count(*) FROM attempt_answers WHERE attempt_id = ?", attempt)).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT status, score FROM assessment_attempts WHERE id = ?", attempt))

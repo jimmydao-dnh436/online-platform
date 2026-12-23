@@ -51,6 +51,8 @@ import com.project.online_platform.shared.security.rbac.CourseRoles;
 import com.project.online_platform.shared.security.rbac.Permission;
 import com.project.online_platform.shared.security.rbac.RoleCode;
 import com.project.online_platform.shared.web.Pages;
+import com.project.online_platform.user.UserApi;
+import com.project.online_platform.user.UserSummary;
 
 @Service
 public class AssessmentExecutionService {
@@ -63,6 +65,7 @@ public class AssessmentExecutionService {
     private final AttemptAnswerRepository answers;
     private final CourseApi courseApi;
     private final LearningApi learningApi;
+    private final UserApi userApi;
     private final AccessPolicy accessPolicy;
     private final AttemptScorer scorer;
     private final AttemptDraftService drafts;
@@ -75,6 +78,7 @@ public class AssessmentExecutionService {
                                       AttemptAnswerRepository answers,
                                       CourseApi courseApi,
                                       LearningApi learningApi,
+                                      UserApi userApi,
                                       AccessPolicy accessPolicy,
                                       AttemptScorer scorer,
                                       AttemptDraftService drafts,
@@ -86,6 +90,7 @@ public class AssessmentExecutionService {
         this.answers = answers;
         this.courseApi = courseApi;
         this.learningApi = learningApi;
+        this.userApi = userApi;
         this.accessPolicy = accessPolicy;
         this.scorer = scorer;
         this.drafts = drafts;
@@ -95,12 +100,13 @@ public class AssessmentExecutionService {
 
     @Transactional
     public StartAttemptResult startAttempt(UUID assessmentId, UUID studentId) {
+        // Permission first, without a lock: a caller with no right must not queue behind (or hold up) the learners.
+        requireStudentPermission(courseOf(assessmentId), studentId, Permission.ASSESSMENT_TAKE);
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
         }
-        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
 
         Instant now = Instant.now(clock);
         Optional<AssessmentAttemptEntity> activeOpt = attempts
@@ -108,9 +114,15 @@ public class AssessmentExecutionService {
                         assessmentId, studentId, AttemptStatus.IN_PROGRESS);
         if (activeOpt.isPresent()) {
             AssessmentAttemptEntity active = activeOpt.get();
-            if (active.getDeadlineAt() == null || !now.isAfter(active.getDeadlineAt())) {
+            // The grace period counts here too: an attempt that submit would still accept is the one to resume.
+            if (!deadlines.isExpired(active, now)) {
                 return new StartAttemptResult(AttemptResponse.from(active, loadQuestionDtos(assessment)), false);
             }
+        }
+
+        // Only a new attempt needs an available course; an open one (above) can still be finished.
+        if (!courseApi.isAvailableToLearners(assessment.getCourseId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "COURSE_NOT_AVAILABLE", "This course is not available right now");
         }
 
         if (assessment.getMaxAttempts() != null) {
@@ -168,6 +180,8 @@ public class AssessmentExecutionService {
         return new AttemptDetailResponse(
                 attempt.getId(),
                 attempt.getAssessmentId(),
+                assessment.getTitle(),
+                assessment.getCourseId(),
                 attempt.getStatus(),
                 attempt.getStartedAt(),
                 attempt.getDeadlineAt(),
@@ -197,7 +211,10 @@ public class AssessmentExecutionService {
                 ? attempts.findByAssessmentIdAndStatus(assessmentId, status, pageable)
                 : attempts.findByAssessmentId(assessmentId, pageable);
 
-        return PageResponse.from(attemptPage.map(AttemptSummaryResponse::from));
+        // One lookup for the whole page.
+        Map<UUID, UserSummary> students = userApi.summaries(
+                attemptPage.stream().map(AssessmentAttemptEntity::getStudentId).collect(Collectors.toSet()));
+        return PageResponse.from(attemptPage.map(a -> AttemptSummaryResponse.from(a, students.get(a.getStudentId()))));
     }
 
     @Transactional(readOnly = true)
@@ -207,18 +224,27 @@ public class AssessmentExecutionService {
         AssessmentEntity assessment = assessments.findById(attempt.getAssessmentId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
+        requireNotOwnAttempt(attempt.getStudentId(), graderId);
 
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
-        return buildResultInternal(assessment, attempt, questionList, true, true);
+        return buildGradingView(assessment, attempt, questionList);
     }
 
     @Transactional
     public AttemptResultResponse submitAttempt(UUID attemptId, UUID studentId, SubmitAttemptRequest req) {
-        // Only the assessment id is read before the lock: loading the attempt first would cache a status that a
-        // concurrent submit may be about to change. Locking the assessment row (same order as startAttempt and the
-        // expiry job, so no deadlock) serialises this submit against them, then the attempt is read fresh.
+        // The time the request arrived: waiting for the row locks below must not turn a submit that was in time into
+        // a late one.
+        Instant now = Instant.now(clock);
+        // Only ids are read before the lock: loading the attempt first would cache a status that a concurrent submit
+        // may be about to change. Ownership and permission are decided here, so a caller with no right takes no lock.
         UUID assessmentId = attempts.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
+        if (!attempts.findStudentIdById(attemptId).map(studentId::equals).orElse(false)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_ATTEMPT", "This attempt belongs to another student");
+        }
+        requireStudentPermission(courseOf(assessmentId), studentId, Permission.ASSESSMENT_TAKE);
+        // Locking the assessment row (same order as startAttempt and the expiry job, so no deadlock) serialises this
+        // submit against them.
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         // The attempt is locked too (after the assessment, the usual order) and loaded only now: an autosave that is
@@ -226,14 +252,9 @@ public class AssessmentExecutionService {
         AssessmentAttemptEntity attempt = attempts.findByIdForUpdate(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
 
-        if (!attempt.getStudentId().equals(studentId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_ATTEMPT", "This attempt belongs to another student");
-        }
-
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
         }
-        requireStudentPermission(assessment.getCourseId(), studentId, Permission.ASSESSMENT_TAKE);
 
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
 
@@ -241,7 +262,6 @@ public class AssessmentExecutionService {
             return buildResult(assessment, attempt, questionList);
         }
 
-        Instant now = Instant.now(clock);
         // A submit a few seconds after the deadline (latency, slow device) is still accepted; see AttemptDeadlinePolicy.
         if (deadlines.isExpired(attempt, now)) {
             throw new ApiException(HttpStatus.CONFLICT, "ATTEMPT_EXPIRED",
@@ -272,13 +292,14 @@ public class AssessmentExecutionService {
 
     @Transactional
     public AttemptResultResponse gradeEssayQuestions(UUID attemptId, UUID graderId, GradeEssayRequest req) {
-        // 1. Permission first, from rows read without any lock: only a caller who may grade this attempt can ever take
-        //    the grading lock, so nobody else can hold it and turn a legitimate grader's request into a 409.
+        // 1. Permission first, from rows read without any lock, so a caller with no grading right never holds the
+        //    grading lock. Another grader, a submit or the expiry job can still hold it, hence the 409 below.
         UUID assessmentId = attempts.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ATTEMPT_NOT_FOUND", "Attempt not found"));
         AssessmentEntity assessment = assessments.findById(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
         requireCoursePermission(assessment.getCourseId(), graderId, Permission.ASSESSMENT_GRADE);
+        requireNotOwnAttempt(attempts.findStudentIdById(attemptId).orElse(null), graderId);
 
         // 2. Then lock the attempt without waiting (see the repository): a concurrent grader is answered 409 instead
         //    of being queued. The attempt is loaded here for the first time, so its status is the locked, current one.
@@ -291,6 +312,12 @@ public class AssessmentExecutionService {
         }
         if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ATTEMPT_NOT_SUBMITTED", "Cannot grade an in-progress attempt");
+        }
+        // Checked under the lock: the grader must have seen the grades that this request is about to replace.
+        if (req.expectedVersion() != attempt.getVersion()) {
+            throw new ApiException(HttpStatus.CONFLICT, "GRADE_VERSION_CONFLICT",
+                    "The attempt was changed since you opened it; reload it and grade again",
+                    Map.of("currentVersion", attempt.getVersion()));
         }
 
         List<AssessmentQuestionEntity> questionList = questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
@@ -328,11 +355,13 @@ public class AssessmentExecutionService {
                 .filter(p -> p != null)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        attempts.forceVersionIncrement(attempt);
         attempt.setScore(recalculatedTotal);
         attempt.setStatus(allGraded ? AttemptStatus.GRADED : AttemptStatus.SUBMITTED);
-        attempts.save(attempt);
+        // Flushed so that the version in the response is the one the database now holds.
+        attempts.saveAndFlush(attempt);
 
-        return buildResultInternal(assessment, attempt, questionList, true, true);
+        return buildGradingView(assessment, attempt, questionList);
     }
 
     @Transactional(readOnly = true)
@@ -379,6 +408,18 @@ public class AssessmentExecutionService {
         return roles;
     }
 
+    private UUID courseOf(UUID assessmentId) {
+        return assessments.findCourseIdById(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+    }
+
+    /** Nobody marks their own work, whatever course role they hold. */
+    private static void requireNotOwnAttempt(UUID studentId, UUID graderId) {
+        if (graderId.equals(studentId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "CANNOT_GRADE_OWN_ATTEMPT", "You cannot grade your own attempt");
+        }
+    }
+
     private void requireStudentPermission(UUID courseId, UUID userId, Permission permission) {
         CourseRoles roles = courseApi.courseRolesOf(courseId, userId);
         Set<RoleCode> extraRoles = learningApi.isEnrolled(userId, courseId)
@@ -401,14 +442,22 @@ public class AssessmentExecutionService {
                                               List<AssessmentQuestionEntity> questionList) {
         boolean submitted = attempt.getStatus() != AttemptStatus.IN_PROGRESS;
         return buildResultInternal(assessment, attempt, questionList, submitted,
-                submitted && assessment.getMode() == AssessmentMode.PRACTICE);
+                submitted && assessment.getMode() == AssessmentMode.PRACTICE, false);
+    }
+
+    /** The grader's view: everything, plus who the student is and the version to send back with a grade. */
+    private AttemptResultResponse buildGradingView(AssessmentEntity assessment,
+                                                   AssessmentAttemptEntity attempt,
+                                                   List<AssessmentQuestionEntity> questionList) {
+        return buildResultInternal(assessment, attempt, questionList, true, true, true);
     }
 
     private AttemptResultResponse buildResultInternal(AssessmentEntity assessment,
                                                       AssessmentAttemptEntity attempt,
                                                       List<AssessmentQuestionEntity> questionList,
                                                       boolean showScore,
-                                                      boolean showKey) {
+                                                      boolean showKey,
+                                                      boolean forGrader) {
         Map<UUID, AttemptAnswerEntity> ansMap = answers.findByAttemptId(attempt.getId()).stream()
                 .collect(Collectors.toMap(AttemptAnswerEntity::getQuestionId, Function.identity()));
 
@@ -428,13 +477,22 @@ public class AssessmentExecutionService {
                     showScore && ans != null ? ans.getInstructorFeedback() : null));
         }
 
+        UserSummary student = forGrader
+                ? userApi.summaries(Set.of(attempt.getStudentId())).get(attempt.getStudentId())
+                : null;
         return new AttemptResultResponse(
                 attempt.getId(),
                 assessment.getId(),
+                assessment.getTitle(),
+                assessment.getCourseId(),
                 attempt.getStatus(),
                 showScore ? attempt.getScore() : null,
                 assessment.getTotalPoints(),
                 attempt.getSubmittedAt(),
-                detailDtos);
+                detailDtos,
+                forGrader ? attempt.getStudentId() : null,
+                student == null ? null : student.displayName(),
+                student == null ? null : student.username(),
+                forGrader ? attempt.getVersion() : null);
     }
 }

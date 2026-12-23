@@ -144,11 +144,13 @@ public class AssessmentDraftEditingService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
     }
 
-    /** Locks the assessment, checks the author's permission, and refuses anything but a DRAFT. */
+    /** Checks the author's permission, then locks the assessment and refuses anything but a DRAFT. */
     private AssessmentEntity lockDraft(UUID assessmentId, UUID callerId) {
+        UUID courseId = assessments.findCourseIdById(assessmentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
+        access.requireCourse(courseId, callerId, Permission.ASSESSMENT_UPDATE);
         AssessmentEntity assessment = assessments.findByIdForUpdate(assessmentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSESSMENT_NOT_FOUND", "Assessment not found"));
-        access.requireCourse(assessment.getCourseId(), callerId, Permission.ASSESSMENT_UPDATE);
         if (assessment.getStatus() != AssessmentStatus.DRAFT) {
             throw new ApiException(HttpStatus.CONFLICT, "ASSESSMENT_LOCKED",
                     "Cannot modify a published assessment");

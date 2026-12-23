@@ -69,6 +69,7 @@ class AssessmentDraftEditingServiceTest {
         mcq.setCorrectAnswer("A");
         essay = question(2, QuestionType.ESSAY, "3.00");
         lenient().when(assessments.findByIdForUpdate(assessment.getId())).thenReturn(Optional.of(assessment));
+        lenient().when(assessments.findCourseIdById(assessment.getId())).thenReturn(Optional.of(courseId));
         lenient().when(courseApi.courseRolesOf(courseId, ownerId)).thenReturn(CourseRoles.courseAdmin());
         lenient().when(questions.findByAssessmentIdOrderByQuestionOrderAsc(assessment.getId()))
                 .thenReturn(List.of(mcq, essay));

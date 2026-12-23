@@ -21,12 +21,14 @@ import com.project.online_platform.assessment.dto.AttemptResultResponse;
 import com.project.online_platform.assessment.dto.AttemptSummaryResponse;
 import com.project.online_platform.assessment.dto.DraftSavedResponse;
 import com.project.online_platform.assessment.dto.GradeEssayRequest;
+import com.project.online_platform.assessment.dto.MyAttemptResponse;
 import com.project.online_platform.assessment.dto.PageResponse;
 import com.project.online_platform.assessment.dto.SaveDraftRequest;
 import com.project.online_platform.assessment.dto.SubmitAttemptRequest;
 import com.project.online_platform.assessment.model.AttemptStatus;
 import com.project.online_platform.assessment.service.AssessmentExecutionService;
 import com.project.online_platform.assessment.service.AttemptDraftService;
+import com.project.online_platform.assessment.service.AttemptHistoryService;
 import com.project.online_platform.assessment.service.StartAttemptResult;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,11 +44,24 @@ public class AssessmentExecutionController {
 
     private final AssessmentExecutionService executionService;
     private final AttemptDraftService draftService;
+    private final AttemptHistoryService historyService;
 
     public AssessmentExecutionController(AssessmentExecutionService executionService,
-                                         AttemptDraftService draftService) {
+                                         AttemptDraftService draftService,
+                                         AttemptHistoryService historyService) {
         this.executionService = executionService;
         this.draftService = draftService;
+        this.historyService = historyService;
+    }
+
+    @GetMapping("/me/attempts")
+    @Operation(summary = "The signed-in learner's own attempts, newest first, optionally of one course")
+    public PageResponse<MyAttemptResponse> listMyAttempts(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) UUID courseId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return historyService.listOwn(UUID.fromString(jwt.getSubject()), courseId, page, size);
     }
 
     @PostMapping("/assessments/{assessmentId}/attempts")

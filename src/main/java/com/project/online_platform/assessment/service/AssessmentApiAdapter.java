@@ -24,6 +24,7 @@ import com.project.online_platform.assessment.model.AttemptStatus;
 import com.project.online_platform.assessment.repository.AssessmentAttemptRepository;
 import com.project.online_platform.assessment.repository.AssessmentQuestionRepository;
 import com.project.online_platform.assessment.repository.AssessmentRepository;
+import com.project.online_platform.course.CourseApi;
 import com.project.online_platform.learning.LearningApi;
 import com.project.online_platform.shared.error.ApiException;
 
@@ -37,17 +38,20 @@ public class AssessmentApiAdapter implements AssessmentApi {
     private final AssessmentQuestionRepository questions;
     private final AssessmentAttemptRepository attempts;
     private final LearningApi learningApi;
+    private final CourseApi courseApi;
     private final Clock clock;
 
     public AssessmentApiAdapter(AssessmentRepository assessments,
                                 AssessmentQuestionRepository questions,
                                 AssessmentAttemptRepository attempts,
                                 LearningApi learningApi,
+                                CourseApi courseApi,
                                 Clock clock) {
         this.assessments = assessments;
         this.questions = questions;
         this.attempts = attempts;
         this.learningApi = learningApi;
+        this.courseApi = courseApi;
         this.clock = clock;
     }
 
@@ -60,6 +64,9 @@ public class AssessmentApiAdapter implements AssessmentApi {
         if (!learningApi.isEnrolled(studentId, assessment.getCourseId())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ENROLLED",
                     "You must be enrolled in this course to download practice packages");
+        }
+        if (!courseApi.isAvailableToLearners(assessment.getCourseId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "COURSE_NOT_AVAILABLE", "This course is not available right now");
         }
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSESSMENT_NOT_PUBLISHED", "Assessment is not published");
@@ -124,6 +131,10 @@ public class AssessmentApiAdapter implements AssessmentApi {
             return OfflinePracticeOutcome.rejected("NOT_ENROLLED",
                     "Student is not enrolled in course for assessment: " + assessmentId);
         }
+        if (!courseApi.isAvailableToLearners(assessment.getCourseId())) {
+            // Nothing is stored, so the device may send the item again once the course is back.
+            return OfflinePracticeOutcome.rejected("COURSE_NOT_AVAILABLE", "This course is not available right now");
+        }
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             return OfflinePracticeOutcome.rejected("ASSESSMENT_NOT_PUBLISHED",
                     "Assessment is not published: " + assessmentId);
@@ -151,6 +162,7 @@ public class AssessmentApiAdapter implements AssessmentApi {
         attempt.setLocalAttemptId(localAttemptId);
         // D9: server records practice history without trusting client self-reported score as official grade
         attempt.setScore(null);
+        attempt.setStartedAt(startedAt);
         attempt.setSubmittedAt(completedAt);
 
         AssessmentAttemptEntity saved = attempts.save(attempt);
