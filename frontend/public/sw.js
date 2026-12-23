@@ -1,12 +1,16 @@
-const SHELL = 'learn-anywhere-shell-v3';
+const SHELL = 'learn-anywhere-shell-v4';
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then(async (cache) => {
     const response = await fetch('/');
     if (!response.ok) throw new Error('App shell unavailable');
-    const html = await response.clone().text();
     await cache.put('/', response);
-    const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)].map((match) => match[1]);
-    await cache.addAll(['/favicon.svg', '/manifest.webmanifest', ...assets]);
+    // Cache every chunk, not only those index.html names: lazy screens (offline practice among them) may already
+    // have loaded before this worker took control, and must still open after a reload without a network.
+    const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).json();
+    const assets = Object.values(manifest)
+      .flatMap((entry) => [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])])
+      .map((file) => `/${file}`);
+    await cache.addAll([...new Set(['/favicon.svg', '/manifest.webmanifest', ...assets])]);
   }));
   self.skipWaiting();
 });

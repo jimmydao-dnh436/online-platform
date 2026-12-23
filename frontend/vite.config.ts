@@ -17,5 +17,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // public/sw.js reads this list to cache every chunk, including lazy ones, when it installs.
+    build: { manifest: 'asset-manifest.json' },
   }
 })

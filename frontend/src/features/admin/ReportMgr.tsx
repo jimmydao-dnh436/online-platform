@@ -124,7 +124,7 @@ const ReportMgr = () => {
           onCancel={() => setPending(null)}
         >
           {pending.decision === "REMOVE_CONTENT"
-            ? "The reported comment will be removed for everyone. This cannot be undone from here."
+            ? "The reported comment will be removed for everyone, with its replies if it started a thread. This cannot be undone from here."
             : "The comment stays visible and the report is closed as no violation."}
         </ConfirmDialog>
       )}
