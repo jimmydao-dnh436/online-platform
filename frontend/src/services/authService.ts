@@ -7,6 +7,7 @@ const AUTH_URL = `${API_BASE_URL}/auth`;
 const ACCESS_TOKEN_KEY = "accessToken";
 const REFRESH_TOKEN_KEY = "refreshToken";
 const PROFILE_KEY = "offlineProfile";
+const LOGOUT_WAIT_MS = 3000;
 // localStorage: survives closing the app, so content downloaded on this device stays readable offline.
 const DEVICE_PROFILE_KEY = "deviceProfile";
 
@@ -162,7 +163,8 @@ export const refreshToken = async (): Promise<AuthResponse> => {
   }
 
   const data = (await response.json()) as AuthResponse;
-  storeTokens(data);
+  // A logout may have ended the session while this request was in flight; do not bring it back.
+  if (sessionStorage.getItem(REFRESH_TOKEN_KEY) === currentRefreshToken) storeTokens(data);
   return data;
 };
 
@@ -170,15 +172,15 @@ export const refreshToken = async (): Promise<AuthResponse> => {
 export const logout = async (): Promise<void> => {
   const currentRefreshToken = sessionStorage.getItem(REFRESH_TOKEN_KEY);
 
-  try {
-    if (currentRefreshToken) {
-      await postJson("/logout", { refreshToken: currentRefreshToken });
-    }
-  } catch {
-    // Ignored on purpose: the user wants out regardless of the network state.
-  } finally {
-    clearTokens();
-  }
+  // Forget the session first, so a slow or hanging server cannot leave this tab signed in.
+  clearTokens();
+  if (!currentRefreshToken) return;
+
+  // Bounded wait; a failure is ignored on purpose, the user wants out regardless of the network state.
+  await Promise.race([
+    postJson("/logout", { refreshToken: currentRefreshToken }).catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS)),
+  ]);
 };
 
 /**

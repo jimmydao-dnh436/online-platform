@@ -156,8 +156,8 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     const insEnrol = await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
       headers: authHeaders(instructor.accessToken),
     });
-    expect(insEnrol.status()).toBe(403);
-    expect((await insEnrol.json()).code).toBe('ENROLMENT_FORBIDDEN');
+    expect(insEnrol.status()).toBe(409);
+    expect((await insEnrol.json()).code).toBe('COURSE_TEAM_CANNOT_ENROL');
 
     // 6. Learner B chưa ghi danh -> cố truy cập nội dung bài học bị chặn (403 NOT_ENROLLED)
     const notEnrolled = await request.get(
@@ -314,12 +314,12 @@ test.describe('E2E Authorization & Negative Cases (Wrong Account / Wrong Role)',
     );
     expect(selfElevate.status()).toBe(403);
 
-    // 4. TA thuộc ban giảng huấn của khóa học nên không được tự ghi danh làm học viên -> 403 ENROLMENT_FORBIDDEN
+    // 4. TA thuộc ban giảng huấn của khóa học nên không được tự ghi danh làm học viên -> 409 COURSE_TEAM_CANNOT_ENROL
     const taEnrol = await request.post(`${API_BASE}/learning/courses/${course.id}/enrolment`, {
       headers: authHeaders(ta.accessToken),
     });
-    expect(taEnrol.status()).toBe(403);
-    expect((await taEnrol.json()).code).toBe('ENROLMENT_FORBIDDEN');
+    expect(taEnrol.status()).toBe(409);
+    expect((await taEnrol.json()).code).toBe('COURSE_TEAM_CANNOT_ENROL');
 
     // 5. TA được phép xem danh sách học viên của khóa (200), còn người ngoài bị chặn (403)
     const taLearners = await request.get(`${API_BASE}/learning/courses/${course.id}/learners`, {

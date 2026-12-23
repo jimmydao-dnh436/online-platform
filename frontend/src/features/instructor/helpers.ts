@@ -25,7 +25,8 @@ const INSTRUCTOR_MESSAGES: Record<string, string> = {
   CANNOT_REMOVE_OWNER: "The course owner cannot be removed from the team.",
   CANNOT_CHANGE_OWNER_PERMISSION: "The course owner always has grading permission.",
   COURSE_TEAM_LIMIT_REACHED: "The team has reached the maximum number of teaching assistants.",
-  TEAM_USER_NOT_AVAILABLE: "No active account matches this email or username.",
+  TEAM_USER_NOT_AVAILABLE:
+    "No active account matches this email or username. An email must match exactly, including capital letters.",
   TEAM_USER_ENROLLED:
     "A learner of this course, including one who completed it, cannot be added as an assistant.",
   CATEGORY_NOT_FOUND: "The selected category is not available. Pick another one.",
