@@ -83,7 +83,7 @@ public final class CourseErrors {
     /** A learner of the course cannot also be its assistant: assistants see answers and may grade. */
     public static ApiException teamUserEnrolled() {
         return new ApiException(HttpStatus.CONFLICT, "TEAM_USER_ENROLLED",
-                "This user is enrolled in the course; they must leave it before they can assist");
+                "A learner of this course, including one who completed it, cannot be added as an assistant");
     }
 
     public static ApiException sectionNotFound(UUID id) {
