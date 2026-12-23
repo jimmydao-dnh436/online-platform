@@ -8,15 +8,15 @@
 
 ## 1. Verification Summary
 
-| Test Layer | Scope / Tooling | Total Cases | Result (12 Dec 2026) | Environment |
+| Test Layer | Scope / Tooling | Total Cases | Result (23 Dec 2026) | Environment |
 | :--- | :--- | :---: | :---: | :--- |
-| **Backend Automated Suite** | JUnit 5, MockMvc, Spring Modulith (`ModularityTests`), RBAC Matrix (`ApiPermissionMatrixMvcTest`), PostgreSQL 17 concurrency & migration tests | 1,244 | **1,244 Passed** (0 failed, 0 skipped) | Local throwaway PostgreSQL 17 (`mvnw clean test`) |
-| **Frontend E2E (Core)** | Playwright (`01-happy-path`, `02-authz-negative`, `03-offline-sync`, `04-a11y-responsive`) | 11 | **11 Passed** | Rebuilt backend + PostgreSQL 17 + Chromium |
-| **Frontend UI (Assessment & Offline Practice)** | Playwright (`04-assessment-ui.spec.ts`) | 3 | **3 Passed** | Vite dev server (port 5174, mocked API) |
-| **Frontend PWA Shell** | Playwright (`05-pwa-shell.spec.ts`) | 1 | **1 Passed** | Production build (`vite preview`, port 5176) |
-| **Static Quality Checks** | `eslint`, `tsc -b`, `vite build` | — | **Clean** | Node / Vite 8 |
+| **Backend Automated Suite** | JUnit 5, MockMvc, Spring Modulith (`ModularityTests`), RBAC Matrix (`ApiPermissionMatrixMvcTest`), PostgreSQL 17 concurrency & migration tests | 1,327 | **1,327 Passed** (0 failed, 0 skipped) | Fresh PostgreSQL 17 (`clean verify`) |
+| **Frontend E2E (Core)** | Playwright (`01-happy-path`, `02-authz-negative`, `03-offline-sync`, `04-a11y-responsive`) | 11 | **11 Passed** | Real backend + fresh PostgreSQL 17 |
+| **Frontend UI (mocked API)** | Playwright (`04-assessment-ui`, `06-offline-session`, `07-community`, `08-teaching`) | 21 | **21 Passed** | Vite dev server (port 5174, mocked API) |
+| **Frontend PWA Shell** | Playwright (`05-pwa-shell.spec.ts`) | 2 | **2 Passed** | Production build (`vite preview`, port 5176) |
+| **HTTP spot checks** | Selected requests against the running backend | 51 | **51 Passed** | Real backend |
 
-Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted branch `chore/readme-and-fixes`): **1,255 tests, 0 failures, 0 errors, 0 skipped**. A backend `clean verify` on PostgreSQL 17 in December 2026 (Flyway V1–V25) ran **1,327 tests, 0 failures, 0 errors, 0 skipped**. The table above keeps the 12 December results; the Playwright layers were not rerun. See the [Test Report](TEST_REPORT.md).
+Results were reported by the team on 23 December 2026. Not verified: upgrading a database that already holds data to V25, building and running the Docker images, the password reset flow end to end and deadline reminders end to end. `04-a11y-responsive` writes screenshots into the tracked folder `docs/qa/evidence/`. Older runs are in the [Test Report](TEST_REPORT.md).
 
 ---
 
@@ -27,7 +27,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | TC-ID | Req | Scenario | Preconditions | Steps | Expected Result | Layer & Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **TC-ACC-01** | FR-ACC-01 | Register new user account | Unique username & email | `POST /api/v1/auth/register` with valid payload (password 8–72 ASCII chars). | `201 Created` with `ProfileResponse` (`platformRole: USER`, `status: ACTIVE`); no token issued. | BE + E2E (`01-happy-path`) — **PASS** |
-| **TC-ACC-02** | FR-ACC-01 | Reject duplicate email / username (case-insensitive) | Existing active user | Register again with same email or differently cased username. | `409 EMAIL_ALREADY_EXISTS` or `409 USERNAME_ALREADY_EXISTS` (RFC 9457 Problem Details). | BE (`RegisterServiceTest`) — **PASS** |
+| **TC-ACC-02** | FR-ACC-01 | Reject duplicate email / username (username case-insensitive) | Existing active user | Register again with same email or differently cased username. | `409 EMAIL_ALREADY_EXISTS` or `409 USERNAME_ALREADY_EXISTS` (RFC 9457 Problem Details). | BE (`RegisterServiceTest`) — **PASS** |
 | **TC-ACC-03** | FR-ACC-02 | Login, token refresh rotation & reuse detection | Registered active user | 1. `POST /auth/login` -> get pair 1.<br>2. `POST /auth/refresh` -> get pair 2.<br>3. Replay refresh token 1. | Step 1–2: `200 OK`. Step 3: `401 INVALID_REFRESH_TOKEN` and all active refresh tokens of the user are revoked. | BE (`AuthFlowIntegrationTest`) — **PASS** |
 | **TC-ACC-04** | FR-ACC-03 | Immediate JWT revocation on password change / reset / lock | Logged-in user holding valid access token | 1. Change password (`PUT /auth/me/password`) or Admin locks account.<br>2. Call `GET /auth/me` with old access token. | `users.auth_version` increments; step 2 fails immediately with `401 TOKEN_REVOKED` (or `ACCOUNT_LOCKED`). | BE (`AccountStateFilter`) — **PASS** |
 | **TC-ACC-05** | FR-ACC-05 | Rate limiting on public auth endpoints | Fresh rate-limit window | Send 6 consecutive `POST /auth/login` requests for the same IP + identifier within 1 minute. | First 5 processed normally; 6th rejected with `429 RATE_LIMIT_EXCEEDED`. | BE (`RateLimitFilter`) — **PASS** |
@@ -43,7 +43,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | **TC-CRS-02** | FR-CRS-03 | Publish validation & optimistic version conflict | Owner has a `DRAFT` course | 1. Attempt publish with 0 lessons.<br>2. Add section + valid lesson, publish with `expectedVersion`.<br>3. Submit metadata `PATCH` with stale `expectedVersion`. | Step 1: `409 COURSE_NOT_READY_TO_PUBLISH`.<br>Step 2: `200 OK`, status `PUBLISHED`.<br>Step 3: `409 COURSE_VERSION_CONFLICT`. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-CRS-03** | FR-CRS-04 | Content structure lock after publish | `PUBLISHED` course | Owner attempts to add/edit/delete/reorder a section or lesson. | Rejected with `409 COURSE_CONTENT_LOCKED`. | BE (`CourseContentLockPostgresTest`) — **PASS** |
 | **TC-CRS-04** | FR-CRS-04 | Reject unsafe lesson/thumbnail URLs | Owner editing `DRAFT` course | Submit `thumbnailUrl` or `contentUrl` with `javascript:alert(1)` scheme. | Rejected with `400 VALIDATION_ERROR`. | BE (`HttpUrls` validation) — **PASS** |
-| **TC-CRS-05** | FR-CRS-05 | Course team management & concurrency cap | Owner of a course; active user | Add TA (`canGrade: true`), toggle `canGrade`, attempt to add owner or exceed `max-members` concurrently. | Valid add returns `201`; owner add returns `409 CANNOT_ADD_OWNER`; adding a learner of the course returns `409 TEAM_USER_ENROLLED`; concurrent adds serialized via `FOR UPDATE` without exceeding limit. | BE (`CourseTeamService`) — **PASS** |
+| **TC-CRS-05** | FR-CRS-05 | Course team management & concurrency cap | Owner of a course; active user | Add TA by account id, e-mail (case-sensitive) or username (`canGrade: true`), toggle `canGrade`, attempt to add owner or exceed `max-members` concurrently. | Valid add returns `201`; owner add returns `409 CANNOT_ADD_OWNER`; adding a learner of the course returns `409 TEAM_USER_ENROLLED`; concurrent adds serialized via `FOR UPDATE` without exceeding limit. | BE (`CourseTeamService`) — **PASS** |
 
 ---
 
@@ -62,7 +62,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 
 | TC-ID | Req | Scenario | Preconditions | Steps | Expected Result | Layer & Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **TC-ASM-01** | FR-ASM-01 | Author & publish assessment (MC + Essay) | Course owner | Create `DRAFT` `GRADED` assessment -> add MC & Essay questions -> `POST .../publish`. | `totalPoints` recomputed; publish succeeds (`200`); subsequent edits fail with `409 ASSESSMENT_LOCKED`. | BE + E2E (`01-happy-path`) — **PASS** |
+| **TC-ASM-01** | FR-ASM-01 | Author & publish assessment (MC + Essay) | Course owner | Create `DRAFT` `GRADED` assessment as the course owner (a teaching assistant is refused) -> add MC & Essay questions -> `POST .../publish`. | `totalPoints` recomputed; publish succeeds (`200`); subsequent edits fail with `409 ASSESSMENT_LOCKED`. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-ASM-02** | FR-ASM-02 | Concurrent `startAttempt` respects `maxAttempts` | Published assessment with `maxAttempts = 1` | Fire concurrent `POST /assessments/{id}/attempts` requests for the same student. | Serialized via `FOR UPDATE` on assessment row; only 1 attempt created (`201`), concurrent/subsequent call resumes (`200`) or returns `403 MAX_ATTEMPTS_EXCEEDED`. | BE (`AssessmentPostgresTest`) — **PASS** |
 | **TC-ASM-03** | FR-ASM-02, 03 | Autosave draft concurrency & deadline auto-expiry | Open timed attempt | 1. `PUT /attempts/{id}/answers` with `revision: 0` then stale `revision: 0`.<br>2. Advance clock past `deadlineAt + grace` and run `AttemptExpiryService`. | Stale autosave returns `409 DRAFT_REVISION_CONFLICT`; expiry job submits saved draft with `auto_submitted = true`. | BE (`AssessmentPostgresTest`) — **PASS** |
 | **TC-ASM-04** | FR-ASM-04 | Partial essay grading, `NOWAIT` lock & result visibility | `SUBMITTED` `GRADED` attempt with 1 MC + 1 Essay | 1. Student calls `GET /attempts/{id}/result` while the essay is ungraded.<br>2. Owner/TA (`can_grade=true`) reads `GET .../grading` and grades the essay (`PUT .../grade` with its `version` as `expectedVersion`).<br>3. Student calls `GET .../result` again. | Step 1: status `SUBMITTED`, partial `totalScore` (MC points), essay `earnedPoints` null, keys hidden.<br>Step 2: status becomes `GRADED`.<br>Step 3: full score and feedback shown; keys stay hidden for `GRADED`. (Updated for owner decision 21/12/2026: no publish step; the earlier PASS refers to the old flow, so the E2E and UI specs must be rerun.) | BE + E2E (`01-happy-path`) + UI (`04-assessment-ui`) — **Needs rerun** |
@@ -75,7 +75,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **TC-OFF-01** | FR-OFF-01 | Download `PRACTICE` package vs block `GRADED` | Enrolled student; 1 `PRACTICE` & 1 `GRADED` published assessment | 1. `GET /offline/practice-packages/{practiceId}`.<br>2. `GET /offline/practice-packages/{gradedId}`. | Step 1: `200 OK` with questions, `correctAnswer` & `explanation`.<br>Step 2: `403 OFFLINE_GRADED_DOWNLOAD_FORBIDDEN`. | BE (`OfflineSyncPostgresTest`) + E2E (`03-offline-sync`) — **PASS** |
 | **TC-OFF-02** | FR-OFF-02 | Sync offline practice attempts & deduplication | Enrolled student | 1. `POST /offline/sync` with valid `PRACTICE` item (`localAttemptId: L1`, `score: 8`) + 1 `GRADED` item.<br>2. Resend `L1`. | Step 1: `PRACTICE` -> `APPLIED` (stored with `score = NULL`), `GRADED` -> `REJECTED` (`OFFLINE_GRADED_SUBMISSION_FORBIDDEN`).<br>Step 2: `L1` -> `DUPLICATE`. | BE (`OfflineSyncPostgresTest`) + E2E (`03-offline-sync`) — **PASS** |
-| **TC-PWA-01** | FR-PWA-01 | Production app shell offline reload | Built frontend served via `vite preview` | Load app online (SW registers & caches shell) -> switch browser offline -> reload page. | App shell renders cleanly without browser network error page; connectivity banner reflects offline state. | FE PWA (`05-pwa-shell.spec.ts`) — **PASS (Prod Build)** |
+| **TC-PWA-01** | FR-PWA-01 | Production app shell offline reload | Built frontend served via `vite preview` | Load app online (SW registers & caches shell) -> switch browser offline -> reload page. | App shell renders cleanly without browser network error page; every build chunk is served from the cache; connectivity banner reflects offline state. | FE PWA (`05-pwa-shell.spec.ts`) — **PASS (Prod Build)** |
 | **TC-PWA-02** | FR-PWA-01 | Offline practice flow & reconnect sync in browser | Learner on `/learn/:courseId/assessments` | Save practice offline -> go offline -> open `/offline/practice/:id` -> answer -> reconnect. | Practice loads from IndexedDB while offline; queued result syncs automatically upon reconnection. | FE UI (`04-assessment-ui.spec.ts`) — **PASS (Mocked API)** |
 | **TC-PWA-03** | FR-PWA-01 | Real-backend offline TEXT lesson + multi-account isolation + install prompt | Deployed HTTPS build with 2 accounts | 1. Install PWA.<br>2. Account A caches text lesson, studies offline, reconnects.<br>3. Log out, log in as Account B offline. | Lesson opens offline, syncs once to PostgreSQL; Account B cannot view or sync Account A's cached lesson/queue. | **PENDING (Deployed / Manual)** |
 
@@ -101,12 +101,12 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 
 ---
 
-### 2.8 Accessibility (`accessibility` + Frontend WCAG)
+### 2.8 Accessibility (`accessibility` + Frontend)
 
 | TC-ID | Req | Scenario | Preconditions | Steps | Expected Result | Layer & Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **TC-A11Y-01** | FR-A11Y-01 | Concurrent preferences read/upsert & revision conflict | New authenticated user | 1. Concurrent `GET /me/preferences`.<br>2. `PUT` with `fontScale: 120, theme: DARK, highContrast: true, expectedRevision: 0`.<br>3. Repeat `PUT` with stale `expectedRevision: 0`.<br>4. `POST /me/preferences/reset`. | Step 1: `200` defaults (`revision: 0`), no 500 race.<br>Step 2: `200` (`revision: 1`).<br>Step 3: `409 PREFERENCES_REVISION_CONFLICT` (`currentRevision: 1`).<br>Step 4: reset to defaults (`revision: 2`). | BE (`PreferencePostgresTest`) + E2E (`04-a11y-responsive`) — **PASS** |
-| **TC-A11Y-02** | FR-A11Y-02 | Keyboard-only navigation, responsive viewports & 200% zoom | Running frontend | Run `04-a11y-responsive.spec.ts` on login, catalogue, account preferences across mobile/desktop viewports and 200% text scale. | Controls reachable via `Tab`/`Enter`, semantic labels & main landmark present, no horizontal layout breakage. | FE E2E (`04-a11y-responsive`) — **PASS** |
+| **TC-A11Y-02** | FR-A11Y-02 | Keyboard-only navigation, responsive viewports & 200% zoom | Running frontend | Run `04-a11y-responsive.spec.ts` on the public auth and catalogue pages and `/admin` across mobile/desktop viewports and 200% text scale. | Controls reachable via `Tab`/`Enter`, semantic labels & main landmark present, no horizontal layout breakage. | FE E2E (`04-a11y-responsive`) — **PASS** |
 | **TC-A11Y-03** | FR-A11Y-02 | Screen reader & fresh Lighthouse audit on deployed build | Deployed HTTPS build | Run NVDA/VoiceOver walkthrough + fresh Lighthouse Accessibility/PWA audit on production URL. | Screen reader announces roles/errors accurately; Lighthouse Accessibility score recorded. | **PENDING (Deployed / Manual)** |
 
 ---
@@ -124,7 +124,7 @@ npm run lint
 npm run build
 
 # 3. Frontend Automated Browser Suites
-npm run test:ui    # 04-assessment-ui.spec.ts (mocked API)
+npm run test:ui    # 04-assessment-ui, 06-offline-session, 07-community, 08-teaching (mocked API)
 npm run test:pwa   # 05-pwa-shell.spec.ts (production build)
 
 # 4. Core Full-Stack E2E (requires backend on :8080, frontend on :5173, throwaway ADMIN credentials)

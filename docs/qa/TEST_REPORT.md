@@ -1,16 +1,22 @@
 # Verification report — current working tree
 
-**Date:** 12 December 2026 (ICT). **Source:** local `feat/fix-backend`, HEAD `ec34b89` plus uncommitted code and UI changes. The previous report's 303-test, 10/11-Playwright and 2026-12-05 performance figures belong to an earlier source state and are **not current results**. No source code was changed for this documentation review.
+**Latest results:** 23 December 2026, first section below. The later sections are kept as history; the first of them dates from 12 December 2026 (local `feat/fix-backend`, HEAD `ec34b89` plus uncommitted changes). The 303-test, 10/11-Playwright and 5 December performance figures belong to an earlier source state and are **not current results**.
 
-## Latest verified run (December 2026, after the account, course and assessment review fixes)
+## Latest verified run (23 December 2026)
 
-Backend only, on branch `chore/readme-and-fixes` (Flyway V1–V25). The result was reported by the team and was not rerun while the documents were updated on 23 December 2026.
+Branch `chore/readme-and-fixes` (Flyway V1–V25), against a real backend on a fresh PostgreSQL 17 database. The results were reported by the team and were not rerun while the documents were updated.
 
 | Check | Observed result | What it proves / does not prove |
 |---|---|---|
-| Maven `clean verify` with PostgreSQL 17 | **1,327 tests, 0 failures, 0 errors, 0 skipped** | The backend suite passed, including the PostgreSQL integration tests. It says nothing about the frontend, Playwright, Docker or deployment. |
+| Maven `clean verify` with PostgreSQL 17 | **1,327 tests, 0 failures, 0 errors, 0 skipped** | The backend suite passed, including the PostgreSQL integration tests. |
+| Playwright core specs `01-happy-path`, `02-authz-negative`, `03-offline-sync`, `04-a11y-responsive` | **11/11 passed** | Learner, authorization-negative, offline sync API and keyboard/viewport flows against the real backend. |
+| PWA spec `05-pwa-shell` (production build) | **2/2 passed** | The installed shell opens after network loss and every build chunk is available offline after the first visit. |
+| Mocked-API UI specs `04-assessment-ui`, `06-offline-session`, `07-community`, `08-teaching` | **21/21 passed** | Screen behaviour only; no backend is involved. |
+| HTTP spot checks | **51/51 passed** | Selected requests against the running backend. |
 
-`frontend/e2e/01-happy-path.spec.ts` was updated on 23 December 2026 for the current grading flow (`expectedVersion`, no `publish-grades` call). It has not been run since.
+**Not verified:** upgrading a database that already holds data to V25, building and running the Docker images, the password reset flow end to end and deadline reminders end to end.
+
+`04-a11y-responsive` writes its screenshots into the tracked folder `docs/qa/evidence/`, so running it changes files in the working tree; review or discard them before committing.
 
 ## Earlier verified run (21 December 2026, after the publish-grades removal)
 

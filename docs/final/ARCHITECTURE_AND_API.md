@@ -128,7 +128,7 @@ Notable current behavior: there is **no category DELETE endpoint** (categories s
 
 `frontend/src/router.tsx` mounts these routes. Public: `/`, `/courses`, `/courses/:slug`, `/explore` (redirect) and `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`. Authenticated: `/account` (profile, password, display/accessibility settings), `/learn` and `/learn/:courseId` (player), `/learn/:courseId/assessments`, `/attempts/:attemptId` and `/attempts/:attemptId/result`, `/offline/practice/:assessmentId`, `/notifications`, `/notifications/settings`, `/courses/:courseId/announcements` (the course team manages announcements and deadline reminders in tabs of the course editor), `/courses/:courseId/lessons/:lessonId/discussion`, and instructor routes `/instructor`, `/instructor/courses/new`, `/instructor/courses/:id`, `/instructor/courses/:courseId/assessments`, `/instructor/assessments/:assessmentId` (editor) `/instructor/courses/:courseId/assessments/:assessmentId/grading` (submissions queue), `/instructor/attempts/:attemptId/grade`, `/instructor/assisted` and `/instructor/assisted/:courseId` (teaching assistant); learners also have `/results` (own attempts). Administrator only: `/admin/users`, `/admin/courses`, `/admin/categories`, `/admin/reports`, `/admin/audit-log`. Unknown paths render a not-found page.
 
-PWA pieces in `frontend/`: `public/manifest.webmanifest`, `public/sw.js` (app-shell cache, registered only in production builds), a connectivity banner, and `src/services/offlineLearning.ts` (IndexedDB, account-scoped lesson/practice storage plus progress and practice queues). Verified on 12 December 2026 against a rebuilt backend and throwaway PostgreSQL 17: core Playwright specs 01-04 (11 passed), `04-assessment-ui.spec.ts` (3 passed, mocked API) and `05-pwa-shell.spec.ts` (1 passed, production build). The discussion, announcement and notification pages were added later with mocked-API specs (`06-offline-session.spec.ts`, `07-community.spec.ts`), which are not part of that run. Remaining gaps: install-prompt evidence and a real-backend offline lesson run are not recorded; see KI-FINAL-01 and KI-FINAL-02.
+PWA pieces in `frontend/`: `public/manifest.webmanifest`, `public/sw.js` (registered only in production builds; on install it caches the app shell and every build chunk listed in `asset-manifest.json`, which `vite.config.ts` emits with `build.manifest`), a connectivity banner, and `src/services/offlineLearning.ts` (IndexedDB, account-scoped lesson/practice storage plus progress and practice queues). Verified on 23 December 2026 against a real backend on a fresh PostgreSQL 17 database: core specs 01-04 (11/11), `05-pwa-shell` (2/2, production build) and the mocked-API specs `04-assessment-ui`, `06-offline-session`, `07-community` and `08-teaching` (21/21). Remaining gaps: install-prompt evidence and a real-backend offline lesson run are not recorded; see KI-FINAL-01 and KI-FINAL-02.
 
 ## Deployment view (Docker Compose)
 
@@ -138,7 +138,7 @@ The repository provides a single-host three-container setup (`docker-compose.pro
 flowchart TB
   subgraph Client["User Device (Browser / Installed PWA)"]
     SPA["React 19 SPA (Vite 8 bundle)"]
-    SW["Service Worker (sw.js)<br/>App-shell Cache"]
+    SW["Service Worker (sw.js)<br/>App shell and all build chunks"]
     IDB[("IndexedDB<br/>Account-scoped lessons, practice & queues")]
     SPA <--> SW
     SPA <--> IDB

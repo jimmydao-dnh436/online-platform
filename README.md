@@ -145,7 +145,7 @@ Open `http://localhost:5173`. Docker deployment and production notes are in the 
 cd frontend
 npm run lint
 npm run build
-npm run test:ui     # assessment, offline-session and community screens against a mocked API
+npm run test:ui     # assessment, offline-session, community and teaching screens against a mocked API
 npm run test:pwa    # offline shell; run npm run build first
 ```
 

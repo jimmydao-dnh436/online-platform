@@ -444,7 +444,7 @@ Token sai, hết hạn hoặc thiếu thì dừng ở filter 7 hoặc 13 với `
 - 401 do Security (thiếu/sai/hết hạn token) vẫn trả body rỗng. 403 từ `@PreAuthorize` có body `ACCESS_DENIED`. 401 `TOKEN_REVOKED`/`ACCOUNT_LOCKED` và 429 `RATE_LIMIT_EXCEEDED` do filter tự ghi Problem Details.
 - CORS đã cấu hình (`corsConfigurationSource`, origin từ `app.cors.allowed-origins`, mặc định `http://localhost:5173`).
 - Rate limit trong bộ nhớ của một instance (`KeyedRateLimiter`): login, register, forgot-password, reset-password (5 lần/phút theo IP + identity, 60 lần/phút theo IP); đổi mật khẩu 5 lần/phút theo user. Chạy nhiều instance cần kho dùng chung.
-- Logout chỉ thu hồi một refresh token; access token vẫn sống đến khi hết hạn. Đổi mật khẩu, reset mật khẩu và admin khóa tài khoản tăng `auth_version` nên access token cũ bị từ chối ngay.
+- Logout chỉ thu hồi một refresh token; access token vẫn sống đến khi hết hạn. Web client xóa phiên trên trình duyệt trước, rồi mới gọi server (chờ tối đa 3 giây, lỗi bị bỏ qua), nên server treo không giữ tab ở trạng thái đăng nhập. Đổi mật khẩu, reset mật khẩu và admin khóa tài khoản tăng `auth_version` nên access token cũ bị từ chối ngay.
 - Chữ ký `JwtUtils.generateAccessToken` nhận `(userId, email, roles, authVersion)`.
 
 ## 9. Các luồng auth khác (tóm tắt)

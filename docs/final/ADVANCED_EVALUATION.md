@@ -1,6 +1,6 @@
 # Hướng 7 advanced-component evaluation
 
-**Status:** evaluation protocol and evidence audit, 12 December 2026. This is not a claim of a completed PWA evaluation.
+**Status:** evaluation protocol and evidence audit, 12 December 2026, with the results of 23 December 2026 added under "Source evidence and limits". This is not a claim of a completed PWA evaluation.
 
 ## Proposed demonstration and measurements
 
@@ -24,6 +24,8 @@ The project brief's Hướng 7 requires installation as a PWA, offline lesson ac
 The frontend now saves PRACTICE packages to IndexedDB, lets a learner answer locally and queues a result for `POST /offline/sync`. A mocked browser test (`04-assessment-ui.spec.ts`, 3 passed on 12 Dec 2026 after preloading the offline practice route chunk) passed the offline/reconnect path. The final report should still distinguish that check from a browser run against the real backend and PostgreSQL.
 
 ## Source evidence and limits
+
+- 23 December 2026 (reported by the team, real backend on a fresh PostgreSQL 17 database): backend `clean verify` 1,327 tests with 0 failures; core specs 01-04 11/11; `05-pwa-shell` 2/2 (shell reload and every build chunk offline); mocked-API specs 21/21. The service worker now caches every chunk listed in `asset-manifest.json`. Not measured: install prompt, screen reader, Lighthouse and a real-backend offline lesson run in the browser.
 
 - `learning` owns `/learning/sync`, a receipt key scoped to account and operation payload, and per-operation handling.
 - `offline` restricts practice package/sync behavior and does not make a GRADED assessment an offline exam.
