@@ -4,13 +4,14 @@
 
 [![CI](https://github.com/jimmydao-dnh436/online-platform/actions/workflows/ci.yaml/badge.svg)](https://github.com/jimmydao-dnh436/online-platform/actions/workflows/ci.yaml)
 
-Online learning platform with offline practice and accessibility support: a Spring Boot API, a React PWA and PostgreSQL.
+Online learning platform with offline practice: a Spring Boot API, a React PWA and PostgreSQL.
 
 LearnAnywhere lets learners find and study courses, lets course owners author and publish content, and lets administrators keep the catalogue safe. It is a team project of Group 13 for the course CO3103 at Ho Chi Minh City University of Technology (HCMUT).
 
 ## Table of contents
 
 - [Background](#background)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Built with](#built-with)
 - [Architecture](#architecture)
@@ -31,13 +32,24 @@ LearnAnywhere lets learners find and study courses, lets course owners author an
 
 Many learners study on unreliable connections and with different accessibility needs. The project explores a platform where a lesson can be opened again where the learner stopped, practice assessments can be answered without a connection and synced later, and display preferences follow the account. The backend is a modular monolith so the modules can be developed by separate people and still be deployed as one service.
 
+## Screenshots
+
+| Lesson player | Assessment attempt |
+|---|---|
+| ![Lesson player with course outline and offline download](docs/images/lesson-player.jpg) | ![Practice assessment with autosaved multiple-choice answers](docs/images/assessment-attempt.jpg) |
+| **Essay grading** | **Teaching assistant view** |
+| ![Grading screen with the learner answer, points and feedback](docs/images/grading.jpg) | ![Read-only course content with a grading tab](docs/images/assistant-course.jpg) |
+
+The screenshots use the fictional accounts of the [sample data](scripts/seed-demo/README.md).
+
 ## Features
 
 - **Catalogue:** public course search by category and level, and course detail pages.
 - **Authoring:** courses, sections and lessons (video, text, document and slide links), a DRAFT to PUBLISHED lifecycle, and a course team of teaching assistants who can read the course content and, with a per-person permission, grade. Any active account becomes the owner of a course by creating it; `ADMIN` is a separate platform role.
 - **Learning:** enrolment, a lesson player, saved position, completion, progress and resume.
-- **Assessments:** PRACTICE and GRADED modes, multiple-choice questions scored automatically, essays graded by hand, answer autosave, time limits with a short grace period, and automatic closing of expired attempts. A student sees the score as soon as the attempt is submitted; the correct answers of a GRADED assessment stay hidden.
+- **Assessments:** PRACTICE and GRADED modes, multiple-choice questions scored automatically, essays graded by hand, answer autosave, time limits with a short grace period, and automatic closing of expired attempts. A learner sees the score as soon as the attempt is submitted and finds past attempts under **My results**; the correct answers of a GRADED assessment stay hidden.
 - **Offline:** an installable PWA shell; practice assessments can be saved on the device, answered offline and synced later without being counted twice.
+- **Teaching:** course owners add assistants by email or username; assistants get a read-only view of the course and, if permitted, a grading queue.
 - **Interaction:** lesson discussion with content reports, course announcements, deadline reminders and in-app notifications.
 - **Accessibility:** per-account display preferences.
 - **Administration:** moderation of users, courses and categories, report resolution, a dashboard and an audit log.
@@ -189,7 +201,10 @@ online-platform/
 - No file storage: lesson media and thumbnails are referenced by `http` or `https` URL, and there is no upload endpoint.
 - Email sending is a stub; there is no SMTP integration.
 - The rate limiter keeps its counters in memory, so it protects a single instance only.
-- A GRADED assessment can be retaken several times, and the per-question points a student sees can reveal which multiple-choice answer was right, even though the correct answer itself is hidden. This is accepted: repeated attempts are meant for revision (owner decision 21/12/2026).
+- A GRADED assessment can be retaken several times, and the per-question points a student sees can reveal which multiple-choice answer was right, even though the correct answer itself is hidden. This is accepted, because repeated attempts are meant for revision.
+- Videos have no captions or transcripts, and no screen-reader or WCAG audit has been done.
+- Multiple-choice questions have a single correct answer, and assessments have no pass mark.
+- Adding a teaching assistant by email reveals the display name of that account, and the endpoint is not rate limited.
 - The Docker images are provided but have not been built and run end to end.
 - The full list is in [known issues](docs/qa/KNOWN_ISSUES.md).
 
