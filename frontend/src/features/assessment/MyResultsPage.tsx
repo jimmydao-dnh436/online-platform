@@ -7,29 +7,14 @@ import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { formatDateTime, formatScore, plural } from "../../lib/format";
+import { formatDateTime, plural } from "../../lib/format";
 import { ASSESSMENT_MODE_LABELS, ATTEMPT_STATUS_LABELS } from "../../lib/labels";
 import { listMyAttempts, startAttempt, type MyAttempt } from "../../services/assessmentService";
+import { allAttempts } from "./allAttempts";
+import { attemptScoreText } from "./attemptScore";
 
 const PAGE_SIZE = 20;
 const LINK = "rounded text-sm font-semibold text-blue-800 underline hover:text-blue-950";
-
-/** Every attempt of the learner (optionally of one course), needed to count the attempts used across pages. */
-const allAttempts = async (courseId: string | undefined, signal: AbortSignal): Promise<MyAttempt[]> => {
-  const all: MyAttempt[] = [];
-  for (let page = 0; ; page++) {
-    const result = await listMyAttempts({ courseId, page, size: 50 }, signal);
-    all.push(...result.content);
-    if (page + 1 >= result.page.totalPages) return all;
-  }
-};
-
-const scoreText = (item: MyAttempt): string => {
-  if (item.offlineSync) return "No official score";
-  if (item.status === "IN_PROGRESS" || item.score === null) return "No score yet";
-  const score = formatScore(item.score, item.maxPoints);
-  return item.status === "SUBMITTED" ? `${score} so far` : score;
-};
 
 const MyResultsPage = () => {
   const navigate = useNavigate();
@@ -97,7 +82,7 @@ const MyResultsPage = () => {
                     <h2 className="text-lg font-bold text-slate-950 break-words">{item.assessmentTitle}</h2>
                     <Link to={`/results?courseId=${encodeURIComponent(item.courseId)}`} className="text-sm text-slate-600 hover:underline">{course}</Link>
                   </div>
-                  <p className="font-semibold text-slate-900">{scoreText(item)}</p>
+                  <p className="font-semibold text-slate-900">{attemptScoreText(item)}</p>
                 </div>
                 <p className="text-sm text-slate-600">
                   {ASSESSMENT_MODE_LABELS[item.type]} · {item.offlineSync ? "Practised offline" : ATTEMPT_STATUS_LABELS[item.status]}
