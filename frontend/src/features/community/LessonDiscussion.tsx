@@ -7,6 +7,7 @@ import { useOnline } from "../../hooks/useOnline";
 import { plural } from "../../lib/format";
 import { listComments, postComment, type Comment } from "../../services/communityService";
 import { listLearners } from "../../services/instructorService";
+import { getEnrolment } from "../../services/learningService";
 import { useAuth } from "../../useAuth";
 import CommentForm from "./CommentForm";
 import CommentItem from "./CommentItem";
@@ -18,10 +19,17 @@ const Threads = ({ courseId, lessonId, userId, isAdmin }: { courseId: string; le
   const [page, setPage] = useState(0);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const comments = useAsync((signal) => listComments(lessonId, { page, size: PAGE_SIZE }, signal), [lessonId, page], { keepPreviousData: true });
-  // The comment answers carry no permissions. Only the course team may read the learner list, so a
-  // successful read is how the app knows to offer moderation. The server checks every delete again.
+  // The comment answers carry no permissions. Only the course team may read the learner list, so a successful read
+  // is how the app knows to offer moderation. Course staff are never enrolled, so enrolled learners are not asked.
+  // The server checks every delete again.
   const team = useAsync(
-    (signal) => (isAdmin ? Promise.resolve(true) : listLearners(courseId, { page: 0, size: 1 }, signal).then(() => true)),
+    async (signal) => {
+      if (isAdmin) return true;
+      const enrolment = await getEnrolment(courseId, signal);
+      if (enrolment && enrolment.status !== "DROPPED") return false;
+      await listLearners(courseId, { page: 0, size: 1 }, signal);
+      return true;
+    },
     [courseId, isAdmin],
   );
   const moderator = team.data === true;

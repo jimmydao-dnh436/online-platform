@@ -41,7 +41,7 @@ const AssistedCourses = () => {
                 </p>
                 <p className="mt-1 text-sm text-gray-700">{course.canGrade ? "You can grade submissions" : "View only, no grading"}</p>
               </div>
-              <StatusBadge status={course.status} />
+              <span className="self-start sm:self-auto"><StatusBadge status={course.status} /></span>
             </li>
           ))}
         </ul>

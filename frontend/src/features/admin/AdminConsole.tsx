@@ -17,15 +17,15 @@ const items = [
   { label: "Audit Log", path: "/admin/audit-log", icon: History },
 ];
 
-// Full-width above the content on phones, fixed-width side menu from `lg` up. Colours are explicit
-// palette values because the theme defines no `primary` / `foreground` tokens.
+// A wrapping row of links above the content on small screens, so the page content stays near the top; a side menu
+// from `lg` up. Colours are explicit palette values because the theme defines no `primary` / `foreground` tokens.
 const AdminConsole = () => {
   return (
-    <aside className="w-full shrink-0 rounded-xl border border-gray-200 bg-white p-4 lg:w-60">
-      <h2 className="mb-4 text-lg font-semibold text-gray-900">ADMIN CONSOLE</h2>
+    <aside className="w-full shrink-0 rounded-xl border border-gray-200 bg-white p-3 lg:w-60 lg:p-4">
+      <h2 className="sr-only text-lg font-semibold text-gray-900 lg:not-sr-only lg:mb-4">ADMIN CONSOLE</h2>
 
       <nav aria-label="Admin sections">
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-wrap gap-2 lg:flex-col">
           {items.map(({ label, path, icon: Icon, end }) => (
             <li key={path}>
               <NavLink

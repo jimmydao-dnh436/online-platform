@@ -17,7 +17,7 @@ interface OutlineSidebarProps {
 
 const OutlineSidebar = ({ outline, activeLessonId }: OutlineSidebarProps) => (
   <nav aria-label="Course outline">
-    <h2 className="text-lg font-semibold text-gray-900">Course content</h2>
+    <h2 className="text-lg font-semibold text-gray-900 max-lg:sr-only">Course content</h2>
     <ol className="mt-3 flex flex-col gap-4">
       {outline.chapters.map((chapter) => (
         <li key={chapter.chapterId}>

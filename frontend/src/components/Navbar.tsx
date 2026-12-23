@@ -22,6 +22,9 @@ const Navbar = () => {
   const menuOpen = openKey === location.key;
   const toggleRef = useRef<HTMLButtonElement>(null);
 
+  // Announcements and discussions live under /courses/... but belong to a course the person is in, not to Explore.
+  const inCourse = /^\/courses\/[^/]+\/(announcements|lessons\/)/.test(location.pathname);
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (menuOpen && event.key === "Escape") {
       setOpenKey(null);
@@ -65,13 +68,13 @@ const Navbar = () => {
           id={MENU_ID}
           className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-3 pb-4 lg:flex lg:w-auto lg:min-w-0 lg:flex-1 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-2 lg:gap-y-2 lg:py-2 xl:gap-x-7`}
         >
-          <NavLink to="/courses" className={linkStyle}>
+          <NavLink to="/courses" aria-current={inCourse ? "false" : "page"} className={({ isActive }) => linkStyle({ isActive: isActive && !inCourse })}>
             Explore
           </NavLink>
 
           {isAuthenticated && (
             <>
-              <NavLink to="/learn" className={linkStyle}><GraduationCap size={18} aria-hidden="true" />My learning</NavLink>
+              <NavLink to="/learn" className={({ isActive }) => linkStyle({ isActive: isActive || inCourse })}><GraduationCap size={18} aria-hidden="true" />My learning</NavLink>
               <NavLink to="/instructor" className={linkStyle}><BookOpen size={18} aria-hidden="true" />Instructor</NavLink>
             </>
           )}

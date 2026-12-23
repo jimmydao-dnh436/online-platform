@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import EmptyState from "../../components/ui/EmptyState";
@@ -20,6 +21,8 @@ import LessonPane from "./LessonPane";
 import OutlineSidebar from "./OutlineSidebar";
 import ProgressBar from "./ProgressBar";
 
+const HEADER_LINK = "rounded text-sm font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700";
+
 // The route has no lesson segment, so the open lesson lives in `?lesson=<id>`. Without it the
 // player asks GET .../resume where to continue.
 const Player = () => {
@@ -29,6 +32,9 @@ const Player = () => {
   const lessonParam = params.get("lesson");
   const [live, setLive] = useState<Progress | null>(null);
   const [downloadState, setDownloadState] = useState("");
+  // On small screens the outline is a panel above the lesson. It remembers which lesson it was opened on, so
+  // choosing another lesson closes it without an effect.
+  const [outlineOpenFor, setOutlineOpenFor] = useState<string | null>(null);
 
   const outline = useAsync<SavedOutline>((signal) => user ? cachedOutline(user.id, courseId, signal) : getOutline(courseId, signal), [courseId, user?.id]);
   const resume = useAsync(
@@ -74,6 +80,7 @@ const Player = () => {
 
   const pending = new Set(data.pendingLessonIds);
   const navigate = (lessonId: string) => setParams({ lesson: lessonId });
+  const outlineOpen = activeId !== undefined && outlineOpenFor === activeId;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
@@ -81,17 +88,20 @@ const Player = () => {
         <Link to="/learn" className="underline">My learning</Link>
       </nav>
       <h1 className="mt-2 text-2xl font-bold text-gray-900 break-words">{data.courseTitle}</h1>
-      <Link to={`/learn/${courseId}/assessments`} className="mt-3 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">View assessments →</Link>
-      <Link to={`/courses/${courseId}/announcements`} className="ml-3 mt-3 inline-flex rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">Announcements</Link>
-      {user && <button type="button" className="ml-3 mt-3 rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" onClick={() => { setDownloadState("Saving reading lessons…"); void downloadCourse(user.id, courseId).then((count) => setDownloadState(`${plural(count, "reading lesson")} available offline on this device. Video and external files need a connection.`)).catch(() => setDownloadState("Could not save every reading lesson. Check your connection and try again.")); }}>Save reading lessons offline</button>}
-      {downloadState && <p role="status" className="mt-2 text-sm text-slate-700">{downloadState}</p>}
-      <div className="mt-3 max-w-md">
-        <ProgressBar percent={progress.percent} label={`Progress in ${data.courseTitle}`} />
-        <p className="mt-1 text-sm text-gray-700" aria-live="polite">
-          {progress.completedLessons} of {plural(progress.totalLessons, "lesson")} · {progress.percent}%
-          {pending.size > 0 && ` · ${pending.size} waiting to sync`}
-        </p>
+      {/* One compact row, all secondary: the lesson below carries the only primary button of the page. */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex w-full items-center gap-3 sm:w-80">
+          <ProgressBar percent={progress.percent} label={`Progress in ${data.courseTitle}`} />
+          <p className="shrink-0 text-sm text-gray-700" aria-live="polite">
+            {progress.completedLessons} of {plural(progress.totalLessons, "lesson")} · {progress.percent}%
+            {pending.size > 0 && ` · ${pending.size} waiting to sync`}
+          </p>
+        </div>
+        <Link to={`/learn/${courseId}/assessments`} className={HEADER_LINK}>Assessments</Link>
+        <Link to={`/courses/${courseId}/announcements`} className={HEADER_LINK}>Announcements</Link>
+        {user && <button type="button" className={HEADER_LINK} onClick={() => { setDownloadState("Saving reading lessons…"); void downloadCourse(user.id, courseId).then((count) => setDownloadState(`${plural(count, "reading lesson")} available offline on this device. Video and external files need a connection.`)).catch(() => setDownloadState("Could not save every reading lesson. Check your connection and try again.")); }}>Save reading lessons offline</button>}
       </div>
+      {downloadState && <p role="status" className="mt-2 text-sm text-slate-700">{downloadState}</p>}
 
       <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-label="Lesson" className="min-w-0" aria-busy={resume.loading}>
@@ -120,8 +130,20 @@ const Player = () => {
             </div>
           )}
         </section>
-        <aside className="min-w-0">
-          <OutlineSidebar outline={data} activeLessonId={activeId} />
+        <aside className="order-first min-w-0 lg:order-none">
+          <button
+            type="button"
+            aria-expanded={outlineOpen}
+            aria-controls="course-outline"
+            onClick={() => setOutlineOpenFor(outlineOpen ? null : (activeId ?? null))}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-4 py-3 font-semibold text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-700 lg:hidden"
+          >
+            Course content
+            <ChevronDown size={18} aria-hidden="true" className={`transition-transform ${outlineOpen ? "rotate-180" : ""}`} />
+          </button>
+          <div id="course-outline" className={`${outlineOpen ? "mt-3" : "hidden"} lg:mt-0 lg:block`}>
+            <OutlineSidebar outline={data} activeLessonId={activeId} />
+          </div>
         </aside>
       </div>
     </div>

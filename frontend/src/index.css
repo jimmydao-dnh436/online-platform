@@ -18,6 +18,17 @@
   .surface-card { background: white; border: 1px solid #dce5ef; border-radius: 1.25rem; box-shadow: 0 10px 30px -24px #31476955; }
 }
 
+/* Admin tables on phones: every row becomes a card with each value under its column heading, so no action is
+   off screen. Unlayered on purpose, to win over the cell utilities (alignment, nowrap, max width). */
+@media (max-width: 639px) {
+  .stack-table table, .stack-table tbody { display: block; }
+  .stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0.5rem 0; }
+  .stack-table tbody :is(th, td) { display: block; min-width: 0; max-width: none; padding: 0.375rem 1rem; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .stack-table tbody th { grid-column: 1 / -1; }
+  .stack-table tbody [data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; opacity: 0.75; }
+}
+
 html[data-theme="DARK"] { color-scheme: dark; }
 html[data-theme="DARK"] body, html[data-theme="DARK"] main.bg-background { background: #0c182b; color: #edf4ff; }
 html[data-theme="DARK"] .bg-white, html[data-theme="DARK"] .surface-card { background: #1a2a41; color: #edf4ff; border-color: #49637e; }

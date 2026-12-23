@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import Button from "../../components/ui/Button";
 import { ACCOUNT_STATUS_LABELS, CATEGORY_STATUS_LABELS, COURSE_STATUS_LABELS, REPORT_STATUS_LABELS, labelFor } from "../../lib/labels";
 import { ApiError } from "../../services/errors";
@@ -49,8 +49,8 @@ export const AdminError = ({
 };
 
 /**
- * Horizontal scroll container for wide tables, so a table never widens the page (375px phones,
- * 200% text zoom). `tabIndex=0` plus a label lets keyboard users scroll it.
+ * Container for the admin tables. Wide tables scroll inside it, so they never widen the page; on phones the
+ * `stack-table` styles (index.css) turn every row into a card. `tabIndex=0` plus a label lets keyboard users scroll it.
  */
 export const TableScroll = ({
   label,
@@ -58,16 +58,39 @@ export const TableScroll = ({
 }: {
   label: string;
   children: ReactNode;
-}) => (
-  <div
-    role="region"
-    aria-label={label}
-    tabIndex={0}
-    className="overflow-x-auto rounded-xl border border-gray-200 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-  >
-    {children}
-  </div>
-);
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  // Copies each column heading onto its cells for the card layout, so the labels cannot drift from the headings.
+  // The roles are set explicitly because browsers drop table semantics once the CSS display of a table changes.
+  useLayoutEffect(() => {
+    const table = ref.current?.querySelector("table");
+    if (!table) return;
+    table.setAttribute("role", "table");
+    table.querySelectorAll("thead, tbody").forEach((group) => group.setAttribute("role", "rowgroup"));
+    table.querySelectorAll("tr").forEach((row) => row.setAttribute("role", "row"));
+    const headings = [...table.querySelectorAll("thead th")].map((cell) => {
+      cell.setAttribute("role", "columnheader");
+      return cell.textContent ?? "";
+    });
+    table.querySelectorAll("tbody tr").forEach((row) =>
+      [...row.children].forEach((cell, index) => {
+        cell.setAttribute("role", cell.tagName === "TH" ? "rowheader" : "cell");
+        cell.setAttribute("data-label", headings[index] ?? "");
+      }),
+    );
+  });
+  return (
+    <div
+      ref={ref}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="stack-table overflow-x-auto rounded-xl border border-gray-200 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+    >
+      {children}
+    </div>
+  );
+};
 
 const BADGE_TONES = {
   green: "bg-green-100 text-green-900",

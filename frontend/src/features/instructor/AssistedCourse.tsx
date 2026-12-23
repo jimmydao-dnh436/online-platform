@@ -37,7 +37,7 @@ const View = ({ course }: { course: Membership }) => {
         You are a teaching assistant. Owner: {course.ownerName ?? "Deleted account"}. Only the owner can change the course
         {course.canGrade ? "; you can grade submissions." : ", and you do not have grading permission."}
       </p>
-      <nav aria-label="Course sections" className="mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-300">
+      <nav aria-label="Course sections" className="mt-6 flex flex-wrap gap-1 border-b border-gray-300">
         {tabs.map((item) => (
           <button
             key={item.key}

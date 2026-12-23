@@ -6,7 +6,7 @@ import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { listMyCourses, type CourseStatus } from "../../services/instructorService";
-import { safeHttpUrl } from "../../lib/safeUrl";
+import Thumbnail from "../catalog/Thumbnail";
 import { COURSE_LEVEL_LABELS, COURSE_STATUS_LABELS } from "../../lib/labels";
 import { formatDate, INPUT_CLASS } from "./helpers";
 import StatusBadge from "./StatusBadge";
@@ -83,26 +83,12 @@ const MyCourses = () => {
       {data && data.content.length > 0 && (
         <ul className="mt-2 space-y-3">
           {data.content.map((course) => {
-            const thumbnail = safeHttpUrl(course.thumbnailUrl);
             return (
               <li
                 key={course.id}
                 className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center"
               >
-                {thumbnail ? (
-                  <img
-                    src={thumbnail}
-                    alt=""
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="h-24 w-full rounded-lg object-cover sm:h-16 sm:w-28"
-                  />
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="hidden h-16 w-28 shrink-0 rounded-lg bg-gray-100 sm:block"
-                  />
-                )}
+                <Thumbnail url={course.thumbnailUrl} alt="" seed={course.title} className="h-24 w-full rounded-lg sm:h-16 sm:w-28 sm:shrink-0" />
                 <div className="min-w-0 flex-1">
                   <h2 className="break-words text-lg font-semibold">
                     <Link
@@ -118,7 +104,7 @@ const MyCourses = () => {
                     {formatDate(course.updatedAt)}
                   </p>
                 </div>
-                <StatusBadge status={course.status} />
+                <span className="self-start sm:self-auto"><StatusBadge status={course.status} /></span>
               </li>
             );
           })}

@@ -32,7 +32,7 @@ const Home = () => {
           {/* Search box in the hero: submits to the catalogue, which reads ?search= (same parameter the navbar uses). */}
           <form role="search" aria-label="Search courses" onSubmit={onSearch} className="mt-7 flex max-w-xl overflow-hidden rounded-xl bg-white shadow-lg focus-within:ring-4 focus-within:ring-white/40">
             <label htmlFor="hero-search" className="sr-only">What do you want to learn?</label>
-            <input id="hero-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} placeholder="What do you want to learn?" className="min-w-0 flex-1 px-4 py-3 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none" />
+            <input id="hero-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} placeholder="Try “SQL”" className="min-w-0 flex-1 px-4 py-3 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none" />
             <button type="submit" className="m-1.5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900"><Search size={18} aria-hidden="true" />Search</button>
           </form>
           <div className="mt-8 flex flex-wrap gap-3">

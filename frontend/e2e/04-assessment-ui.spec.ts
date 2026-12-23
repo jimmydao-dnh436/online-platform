@@ -202,3 +202,30 @@ test("a fast device clock does not submit early, and the form locks only when th
   await expect(page.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
   expect(submits).toBe(0);
 });
+
+test("assessment list offers only what the used attempts still allow", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("accessToken", "test-token"));
+  const assessment = (id: string, title: string, maxAttempts: number | null) => ({ id, courseId: "course-1", lessonId: null, title, description: null, mode: "GRADED", status: "PUBLISHED", timeLimitMinutes: null, maxAttempts, totalPoints: 10, createdAt: "2026-12-01T00:00:00Z" });
+  const attempt = (assessmentId: string, status: string, score: number | null, maxAttempts: number | null) => ({ attemptId: `attempt-${assessmentId}`, assessmentId, assessmentTitle: assessmentId, courseId: "course-1", courseTitle: "Web basics", type: "GRADED", status, offlineSync: false, score, maxPoints: 10, startedAt: "2026-12-01T00:00:00Z", submittedAt: status === "IN_PROGRESS" ? null : "2026-12-01T00:05:00Z", maxAttempts, deadlineAt: null });
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    let body: unknown;
+    if (path.endsWith("/auth/me")) body = profile;
+    else if (path.endsWith("/courses/course-1/assessments")) body = { content: [assessment("used", "Used up", 1), assessment("open", "Half done", 2), assessment("fresh", "Never tried", 2)], page: { ...pageInfo, totalElements: 3 } };
+    else if (path.endsWith("/me/attempts")) body = { content: [attempt("used", "GRADED", 7, 1), attempt("open", "IN_PROGRESS", null, 2)], page: { ...pageInfo, totalElements: 2 } };
+    else return route.fulfill({ status: 404, headers: cors, body: "{}" });
+    return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
+  });
+
+  await page.goto("/learn/course-1/assessments");
+  const card = (title: string) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: title }) });
+  await expect(card("Used up").getByText("No attempts left")).toBeVisible();
+  await expect(card("Used up").getByText("Latest: 7 / 10 points")).toBeVisible();
+  await expect(card("Used up").getByRole("link", { name: "View result of Used up" })).toBeVisible();
+  await expect(card("Used up").getByRole("button")).toHaveCount(0);
+  await expect(card("Half done").getByRole("button", { name: "Resume: Half done" })).toBeVisible();
+  await expect(card("Never tried").getByRole("button", { name: "Start: Never tried" })).toBeVisible();
+  await expect(card("Never tried").getByText("0 of 2 attempts used")).toBeVisible();
+});

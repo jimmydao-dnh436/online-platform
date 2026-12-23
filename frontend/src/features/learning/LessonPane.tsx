@@ -160,7 +160,8 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
           <Button loading={completing} onClick={() => void markComplete()}>Mark complete</Button>
         )}
         <Button
-          variant="secondary"
+          // Once this lesson is done, moving on becomes the primary action.
+          variant={isCompleted && view.nextLessonId && !nextLocked ? "primary" : "secondary"}
           disabled={!view.nextLessonId || nextLocked}
           onClick={() => view.nextLessonId && onNavigate(view.nextLessonId)}
         >

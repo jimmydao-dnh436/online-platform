@@ -74,9 +74,8 @@ const ResultPage = () => {
           );
         })}
       </div>
-      <Link to={assessmentsPath} className="inline-block font-semibold text-blue-800 underline">
-        {state.maxAttempts === null ? "Try again" : "Back to assessments"}
-      </Link>
+      {/* The way back is already at the top; only an unlimited assessment adds a retake link here. */}
+      {state.maxAttempts === null && <Link to={assessmentsPath} className="inline-block font-semibold text-blue-800 underline">Try again</Link>}
     </div>
   );
 };
