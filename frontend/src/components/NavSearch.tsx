@@ -17,7 +17,7 @@ const NavSearch = () => {
   return (
     // From `lg` the row may wrap (very large text, many links) instead of squeezing the box to
     // nothing or overflowing the page; `lg:min-w-40` is what triggers that wrap.
-    <form onSubmit={handleSubmit} role="search" className="w-full min-w-0 lg:min-w-40 lg:flex-1">
+    <form onSubmit={handleSubmit} role="search" className="w-full min-w-0 lg:min-w-28 lg:flex-1 xl:min-w-40">
       <div className="flex items-center bg-gray-100 rounded-lg px-3 py-2 border border-transparent focus-within:border-blue-500 focus-within:bg-white transition-colors">
         <Search size={19} className="text-gray-600 shrink-0" aria-hidden="true" />
         {/* placeholder-gray-600 on gray-100 is roughly 6.9:1, above the 4.5:1 AA minimum. */}

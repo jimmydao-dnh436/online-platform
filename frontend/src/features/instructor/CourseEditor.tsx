@@ -118,7 +118,7 @@ const CourseEditor = () => {
       <div
         role="tablist"
         aria-label="Course sections"
-        className="mt-6 flex gap-1 overflow-x-auto border-b border-gray-300"
+        className="mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-300"
       >
         {TABS.map((item, index) => (
           <button

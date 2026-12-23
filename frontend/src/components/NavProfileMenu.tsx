@@ -51,7 +51,7 @@ const NavProfileMenu = () => {
         className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
       >
         <UserCircle size={28} className="text-gray-600" aria-hidden="true" />
-        <span className="text-sm font-medium text-gray-700 max-w-28 truncate">
+        <span className="max-w-28 truncate text-sm font-medium text-gray-700 lg:sr-only xl:not-sr-only">
           {user?.displayName || "Account"}
         </span>
         <ChevronDown

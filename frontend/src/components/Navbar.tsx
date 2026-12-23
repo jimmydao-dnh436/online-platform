@@ -41,7 +41,7 @@ const Navbar = () => {
       <nav
         aria-label="Main"
         onKeyDown={onKeyDown}
-        className="flex flex-wrap items-center gap-x-7 px-4 sm:px-8 lg:min-h-20"
+        className="flex flex-wrap items-center gap-x-4 px-4 sm:px-8 lg:min-h-20 xl:gap-x-7"
       >
         <div className="flex h-16 shrink-0 items-center lg:h-auto">
           <NavLink to="/" aria-label="LearnAnywhere home">
@@ -63,7 +63,7 @@ const Navbar = () => {
 
         <div
           id={MENU_ID}
-          className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-3 pb-4 lg:flex lg:w-auto lg:min-w-0 lg:flex-1 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-7 lg:gap-y-2 lg:py-2`}
+          className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-3 pb-4 lg:flex lg:w-auto lg:min-w-0 lg:flex-1 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-2 lg:gap-y-2 lg:py-2 xl:gap-x-7`}
         >
           <NavLink to="/courses" className={linkStyle}>
             Explore
@@ -81,7 +81,7 @@ const Navbar = () => {
 
           <NavSearch />
 
-          <div className="flex flex-wrap items-center gap-4 lg:shrink-0">
+          <div className="flex flex-wrap items-center gap-4 lg:shrink-0 lg:gap-2 xl:gap-4">
             {isLoading ? (
               <span className="text-gray-600 text-sm">Loading...</span>
             ) : isAuthenticated ? (

@@ -125,8 +125,8 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
         {data.questions.map((q, index) => {
           const options = parseOptions(q.optionsJson);
           return (
-            <fieldset key={q.id} className="surface-card p-5 sm:p-6" disabled={closed !== null || submitting}>
-              <legend className="px-1 text-base font-bold text-slate-950">{index + 1}. {q.content} <span className="font-normal text-slate-500">({formatPoints(q.points)})</span></legend>
+            <fieldset key={q.id} className="surface-card p-5 sm:p-6 [&>legend+*]:clear-both" disabled={closed !== null || submitting}>
+              <legend className="float-left mb-4 w-full text-base font-bold text-slate-950">{index + 1}. {q.content} <span className="font-normal text-slate-500">({formatPoints(q.points)})</span></legend>
               {q.questionType === "MULTIPLE_CHOICE" ? (
                 <div className="mt-4 space-y-2">
                   {options.map((option, optionIndex) => (
