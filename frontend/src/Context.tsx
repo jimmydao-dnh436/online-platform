@@ -115,10 +115,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const clearSessionEnd = useCallback(() => setSessionEnd(null), []);
 
-  const login = useCallback(async (identifier: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string, options?: { adminOnly?: boolean }) => {
     try {
       await loginRequest(identifier, password);
       const profile = await apiJson<ProfileResponse>("/auth/me");
+      if (options?.adminOnly && profile.platformRole !== "ADMIN") {
+        await logoutRequest();
+        throw new ApiError({ status: 403, code: "NOT_ADMIN_ACCOUNT", detail: "This account is not an administrator." });
+      }
       cacheProfile(profile);
       sessionUserId.current = profile.id;
       setUser(profile);
@@ -127,8 +131,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return profile;
     } catch (error) {
       clearTokens();
-      // A network failure says nothing about who is using the device; keep an offline session.
-      if (!(error instanceof ApiError && error.status === 0)) setUser(null);
+      // A network failure or a refused administrator sign-in says nothing about who is using the device; keep
+      // an offline session.
+      if (!(error instanceof ApiError && (error.status === 0 || error.code === "NOT_ADMIN_ACCOUNT"))) setUser(null);
       throw error;
     }
   }, []);

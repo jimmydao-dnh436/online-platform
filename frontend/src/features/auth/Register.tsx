@@ -52,9 +52,9 @@ const Register = () => {
             <div className="mx-auto mt-16 w-full max-w-md pb-10 sm:mt-40">
                 <AuthCard title="Create account">
                     <form className="mt-6 flex flex-col gap-4" onSubmit={(e)=>{e.preventDefault(); void submit();}}>
-                        <AuthField id="username" label="Username" type="text" autoComplete="username" placeholder="JohnDoe2006"
+                        <AuthField id="username" label="Username" type="text" autoComplete="username" placeholder="e.g. jordan.lee"
                             value={username} onChange={(e) => setUsername(e.target.value)} error={errors.username} />
-                        <AuthField id="displayname" label="Display name" type="text" autoComplete="name" placeholder="John Doe"
+                        <AuthField id="displayname" label="Display name" type="text" autoComplete="name" placeholder="e.g. Jordan Lee"
                             value={displayName} onChange={(e) => setDisplayName(e.target.value)} error={errors.displayName} />
                         <AuthField id="email" label="Email" type="email" autoComplete="email" placeholder="name@example.com"
                             value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
@@ -66,12 +66,12 @@ const Register = () => {
                         {successMessage ? (
                             <div className="flex flex-col gap-3 mt-3">
                                 <p role="status" className="text-green-700 text-center">{successMessage}</p>
-                                <NavLink to="/auth/login" className="bg-blue-600 text-white rounded-lg p-3 text-center cursor-pointer">
+                                <NavLink to="/auth/login" className="bg-blue-700 text-white rounded-lg p-3 text-center cursor-pointer hover:bg-blue-800">
                                     Go to log in
                                 </NavLink>
                             </div>
                         ) : (
-                            <button type="submit" disabled={submitting} className="bg-blue-600 text-white rounded-lg p-3 mt-3 cursor-pointer hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60">
+                            <button type="submit" disabled={submitting} className="bg-blue-700 text-white rounded-lg p-3 mt-3 cursor-pointer hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60">
                                 Create account
                             </button>
                         )}

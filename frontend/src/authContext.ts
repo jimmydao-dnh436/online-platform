@@ -22,7 +22,8 @@ export interface AuthContextType {
    * clears tokens and the user, and lets RequireAuth send the visitor to the login page with that reason.
    */
   terminateSession: (reason: SessionEndReason) => Promise<void>;
-  login: (identifier: string, password: string) => Promise<ProfileResponse>;
+  /** With `adminOnly`, an account without the ADMIN role is signed out again and NOT_ADMIN_ACCOUNT is thrown. */
+  login: (identifier: string, password: string, options?: { adminOnly?: boolean }) => Promise<ProfileResponse>;
   /** `beforeSignOut` runs once the logout can no longer be cancelled, while the user is still signed in. */
   logout: (beforeSignOut?: () => void) => Promise<void>;
 }

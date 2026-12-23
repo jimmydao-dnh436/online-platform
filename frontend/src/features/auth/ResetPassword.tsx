@@ -83,7 +83,7 @@ const ResetPassword = () => {
         <button
           type="submit"
           disabled={submitting}
-          className="bg-blue-600 text-white rounded-lg p-3 mt-3 hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60"
+          className="bg-blue-700 text-white rounded-lg p-3 mt-3 hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-60"
         >
           Reset password
         </button>

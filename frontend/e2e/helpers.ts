@@ -123,7 +123,7 @@ export async function loginViaUi(
     // previous session first. sessionStorage is only reachable from a page of the app's origin.
     await page.goto('/');
     await page.evaluate(() => sessionStorage.clear());
-    await page.goto('/auth/login');
+    await page.goto(`/auth/login?as=${expectedUrlPattern.source.includes('admin') ? 'admin' : 'learner'}`);
     await page.locator('#identifier').fill(identifier);
     await page.locator('#password').fill(password);
 

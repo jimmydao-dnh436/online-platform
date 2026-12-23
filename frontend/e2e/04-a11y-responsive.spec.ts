@@ -63,7 +63,10 @@ test.describe('Accessibility, Keyboard, Responsive & 200% Zoom', () => {
     // 1. Đăng nhập thuần bàn phím (Tab + Enter) tại /auth/login, tự chờ 62s nếu gặp 429
     for (let attempt = 0; attempt < 3; attempt++) {
       await page.goto('/auth/login');
-      await page.locator('#identifier').focus();
+      // The first screen offers the two ways in; choosing one moves focus to the first field.
+      await page.getByRole('button', { name: /^Learner/ }).focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#identifier')).toBeFocused();
       await page.keyboard.type(learner.username);
       await page.keyboard.press('Tab');
       await page.keyboard.type(learner.password);

@@ -105,6 +105,7 @@ const MESSAGES: Record<string, string> = {
   // Account and session
   ACCESS_DENIED: "You do not have permission to do this.",
   ADMIN_ONLY: "Only an administrator can do this.",
+  NOT_ADMIN_ACCOUNT: "This account is not an administrator. Go back and choose Learner.",
   UNAUTHENTICATED: "Please log in to continue.",
   INVALID_CREDENTIALS: "The username, email or password is incorrect.",
   INVALID_REFRESH_TOKEN: "Your session has ended. Please log in again.",
