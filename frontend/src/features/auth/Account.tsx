@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-import CopyableId from "../../components/ui/CopyableId";
 import { formatDate } from "../../lib/format";
 import { ACCOUNT_STATUS_LABELS, ROLE_LABELS, labelFor } from "../../lib/labels";
 import { useAuth } from "../../useAuth";
@@ -12,15 +10,13 @@ const Account = () => {
   const { user, isOfflineSession } = useAuth();
   if (!user) return null;
 
-  const rows: Array<[label: string, value: ReactNode]> = [
+  const rows: Array<[label: string, value: string]> = [
     ["Username", user.username],
     ["Display name", user.displayName],
     ["Email", user.email],
     ["Role", labelFor(ROLE_LABELS, user.platformRole)],
     ["Status", labelFor(ACCOUNT_STATUS_LABELS, user.status)],
     ["Member since", formatDate(user.createdAt)],
-    // The one id a person needs: a course owner asks for it to add a teaching assistant.
-    ["Account ID", <CopyableId id={user.id} label="account ID" full />],
   ];
 
   return (

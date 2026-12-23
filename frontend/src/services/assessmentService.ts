@@ -49,6 +49,8 @@ export interface Attempt {
 export interface AttemptDetail {
   attemptId: string;
   assessmentId: string;
+  assessmentTitle: string;
+  courseId: string;
   status: AttemptStatus;
   startedAt: string;
   deadlineAt: string | null;
@@ -74,6 +76,8 @@ export interface QuestionResult {
 export interface AttemptResult {
   attemptId: string;
   assessmentId: string;
+  assessmentTitle: string;
+  courseId: string;
   status: AttemptStatus;
   totalScore: number | null;
   maxPoints: number;
@@ -81,10 +85,21 @@ export interface AttemptResult {
   details: QuestionResult[];
 }
 
+/** What a grader sees: the learner, and the version to send back with a grade. The learner's own views omit these. */
+export interface GradingView extends AttemptResult {
+  studentId: string;
+  studentName: string | null;
+  studentUsername: string | null;
+  version: number;
+}
+
 export interface AttemptSummary {
   attemptId: string;
   assessmentId: string;
   studentId: string;
+  /** Null, like `studentUsername`, when the account was deleted. */
+  studentName: string | null;
+  studentUsername: string | null;
   status: AttemptStatus;
   offlineSync: boolean;
   score: number | null;
@@ -103,8 +118,18 @@ export const parseOptions = (raw: string | null): string[] => {
   }
 };
 
-export const listAssessments = (courseId: string, page = 0, signal?: AbortSignal) =>
-  apiJson<Page<AssessmentSummary>>(`/courses/${encodeURIComponent(courseId)}/assessments${toQuery({ page, size: 20 })}`, { signal });
+export const listAssessments = (courseId: string, page = 0, signal?: AbortSignal, size = 20) =>
+  apiJson<Page<AssessmentSummary>>(`/courses/${encodeURIComponent(courseId)}/assessments${toQuery({ page, size })}`, { signal });
+
+/** Every assessment of a course the caller may see; a course has few, so all pages are read. */
+export const listAllAssessments = async (courseId: string, signal?: AbortSignal): Promise<AssessmentSummary[]> => {
+  const all: AssessmentSummary[] = [];
+  for (let page = 0; ; page++) {
+    const result = await listAssessments(courseId, page, signal, 50);
+    all.push(...result.content);
+    if (page + 1 >= result.page.totalPages) return all;
+  }
+};
 
 export const createAssessment = (courseId: string, body: { title: string; description: string; mode: AssessmentMode; timeLimitMinutes: number | null; maxAttempts: number | null }) =>
   apiJson<Assessment>(`/courses/${encodeURIComponent(courseId)}/assessments`, { method: "POST", json: body });
@@ -150,11 +175,33 @@ export const submitAttempt = (id: string, answers: Array<{ questionId: string; a
 export const getResult = (id: string, signal?: AbortSignal) =>
   apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/result`, { signal });
 
-export const listAttempts = (id: string, page = 0, signal?: AbortSignal) =>
-  apiJson<Page<AttemptSummary>>(`/assessments/${encodeURIComponent(id)}/attempts${toQuery({ page, size: 20 })}`, { signal });
+export const listAttempts = (id: string, page = 0, signal?: AbortSignal, status?: AttemptStatus) =>
+  apiJson<Page<AttemptSummary>>(`/assessments/${encodeURIComponent(id)}/attempts${toQuery({ page, size: 20, status })}`, { signal });
 
 export const getGrading = (id: string, signal?: AbortSignal) =>
-  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/grading`, { signal });
+  apiJson<GradingView>(`/attempts/${encodeURIComponent(id)}/grading`, { signal });
 
-export const gradeAttempt = (id: string, grades: Array<{ questionId: string; earnedPoints: number; instructorFeedback: string }>) =>
-  apiJson<AttemptResult>(`/attempts/${encodeURIComponent(id)}/grade`, { method: "PUT", json: { grades } });
+/** `expectedVersion` is the version of the view the grader typed against (409 GRADE_VERSION_CONFLICT when stale). */
+export const gradeAttempt = (id: string, expectedVersion: number, grades: Array<{ questionId: string; earnedPoints: number; instructorFeedback: string }>) =>
+  apiJson<GradingView>(`/attempts/${encodeURIComponent(id)}/grade`, { method: "PUT", json: { expectedVersion, grades } });
+
+/** One row of the learner's own history. `score` is null while in progress and for offline practice records. */
+export interface MyAttempt {
+  attemptId: string;
+  assessmentId: string;
+  assessmentTitle: string;
+  courseId: string;
+  courseTitle: string | null;
+  type: AssessmentMode;
+  status: AttemptStatus;
+  offlineSync: boolean;
+  score: number | null;
+  maxPoints: number;
+  startedAt: string;
+  submittedAt: string | null;
+  maxAttempts: number | null;
+  deadlineAt: string | null;
+}
+
+export const listMyAttempts = (params: { courseId?: string; page: number; size: number }, signal?: AbortSignal) =>
+  apiJson<Page<MyAttempt>>(`/me/attempts${toQuery({ ...params })}`, { signal });

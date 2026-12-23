@@ -87,6 +87,8 @@ export interface AdminCourse {
   ownerId: string;
   ownerName: string | null;
   thumbnailUrl: string | null;
+  /** True when an administrator hid it: only those can be restored here. */
+  hiddenByAdmin: boolean;
 }
 
 export interface CourseSearchParams extends PageParams {

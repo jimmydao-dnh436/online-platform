@@ -153,7 +153,7 @@ const CourseMgr = () => {
                           Hide
                         </Button>
                       )}
-                      {course.status === "HIDDEN" && (
+                      {course.status === "HIDDEN" && course.hiddenByAdmin && (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -162,6 +162,9 @@ const CourseMgr = () => {
                         >
                           Restore
                         </Button>
+                      )}
+                      {course.status === "HIDDEN" && !course.hiddenByAdmin && (
+                        <span className="text-sm text-gray-600">Hidden by its owner</span>
                       )}
                       {course.status === "DRAFT" && (
                         <span className="text-sm text-gray-600">Not published</span>
@@ -200,8 +203,7 @@ const CourseMgr = () => {
             </>
           ) : (
             <p>
-              &quot;{pending.course.title}&quot; will be published again. Only courses hidden by an
-              administrator can be restored here; a course its owner hid stays hidden.
+              &quot;{pending.course.title}&quot; will be published again. Its owner can hide it again.
             </p>
           )}
         </ConfirmDialog>

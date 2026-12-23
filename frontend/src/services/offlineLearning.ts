@@ -164,6 +164,32 @@ export const queueCompletion = (userId: string, courseId: string, lessonId: stri
 export const countUnsynced = async (userId: string): Promise<number> =>
   (await ownPending(userId)).length + (await ownPractice(userId)).length;
 
+// Saves that have not finished: each may still end up in the queue, so logout waits for them before it counts
+// what would be lost (Go: a WaitGroup with a timeout). `wipes` stops a save that outlived the wait from writing
+// the account's data back onto the device.
+const openSaves = new Set<Promise<unknown>>();
+let wipes = 0;
+
+/** Sends a study write and queues it when the server cannot be reached. Resolves to null when it was queued. */
+export const saveOrQueue = <T>(userId: string | undefined, send: Promise<T>, queue: () => Promise<unknown>): Promise<T | null> => {
+  const startedAt = wipes;
+  const save = send.catch(async (error: unknown) => {
+    if (!userId || !isUnreachable(error)) throw error;
+    if (startedAt === wipes) await queue();
+    return null;
+  });
+  openSaves.add(save);
+  const done = () => { openSaves.delete(save); };
+  save.then(done, done);
+  return save;
+};
+
+export const settleSaves = async (timeoutMs = 5_000): Promise<void> => {
+  let timer: number | undefined;
+  await Promise.race([Promise.allSettled([...openSaves]), new Promise((resolve) => { timer = window.setTimeout(resolve, timeoutMs); })]);
+  window.clearTimeout(timer);
+};
+
 // One run at a time per queue, so two triggers cannot report or count the same item twice. A later
 // caller runs after the earlier one (instead of joining it) to include items queued in between.
 const queues = new Map<string, Promise<number>>();
@@ -231,16 +257,23 @@ export const syncOffline = (userId: string): Promise<number> => serialized(`lear
 // Refused records are removed from the queue; remembered here so the practice screen does not call them synced.
 const refusedPractice = new Set<string>();
 
+// Records the server is not taking yet because their course is unavailable; they stay queued.
+const heldPractice = new Set<string>();
+
+export type PracticeRecordState = "waiting" | "held" | "synced" | "refused";
+
 /** What became of one practice record saved on this device. */
-export const practiceRecordState = async (userId: string, localAttemptId: string): Promise<"waiting" | "synced" | "refused"> => {
+export const practiceRecordState = async (userId: string, localAttemptId: string): Promise<PracticeRecordState> => {
   if (refusedPractice.has(localAttemptId)) return "refused";
-  return (await ownPractice(userId)).some((item) => item.localAttemptId === localAttemptId) ? "waiting" : "synced";
+  if (!(await ownPractice(userId)).some((item) => item.localAttemptId === localAttemptId)) return "synced";
+  return heldPractice.has(localAttemptId) ? "held" : "waiting";
 };
 
 export const syncPractice = (userId: string): Promise<number> => serialized(`practice:${userId}`, async () => {
   const own = await ownPractice(userId);
   let synced = 0;
   let removed = 0;
+  let held = false;
   for (let index = 0; index < own.length && canSendAs(userId); index += 100) {
     const batch = own.slice(index, index + 100);
     try {
@@ -249,6 +282,10 @@ export const syncPractice = (userId: string): Promise<number> => serialized(`pra
         const item = batch.find((entry) => entry.localAttemptId === result.localAttemptId);
         if (item?.id === undefined) continue;
         const rejected = result.status === "REJECTED";
+        if (result.code === "COURSE_NOT_AVAILABLE") {
+          heldPractice.add(item.localAttemptId);
+          held = true;
+        }
         if (rejected && RETRY_LATER.has(result.code ?? "")) continue;
         const id = item.id;
         if (rejected) {
@@ -261,7 +298,7 @@ export const syncPractice = (userId: string): Promise<number> => serialized(`pra
       }
     } catch (error) { if (isUnreachable(error)) break; }
   }
-  if (removed > 0) emitChange();
+  if (removed > 0 || held) emitChange();
   return synced;
 });
 
@@ -279,6 +316,7 @@ export const downloadCourse = async (userId: string, courseId: string): Promise<
 };
 
 export const clearOfflineAccount = async (userId: string): Promise<void> => {
+  wipes++;
   localStorage.removeItem(noticeKey(userId));
   const database = await db();
   try {

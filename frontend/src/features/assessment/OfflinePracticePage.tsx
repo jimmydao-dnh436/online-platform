@@ -6,7 +6,7 @@ import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { formatScore } from "../../lib/format";
 import { parseOptions } from "../../services/assessmentService";
-import { cachedPractice, isUnreachable, onOfflineChange, practiceRecordState, queuePractice, syncPractice } from "../../services/offlineLearning";
+import { cachedPractice, isUnreachable, onOfflineChange, practiceRecordState, queuePractice, syncPractice, type PracticeRecordState } from "../../services/offlineLearning";
 import { errorMessage } from "../../services/errors";
 import { useAuth } from "../../useAuth";
 
@@ -22,7 +22,7 @@ const OfflinePracticePage = () => {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [finished, setFinished] = useState(false);
   const [recordId, setRecordId] = useState<string | null>(null);
-  const [record, setRecord] = useState<"waiting" | "synced" | "refused">("waiting");
+  const [record, setRecord] = useState<PracticeRecordState>("waiting");
   const [score, setScore] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,7 +64,7 @@ const OfflinePracticePage = () => {
     {!startedAt && <section className="surface-card p-6"><p className="mb-4 text-slate-700">Ready to begin? You can work without a connection after saving this activity.</p><Button onClick={() => setStartedAt(new Date().toISOString())}>Start practice</Button></section>}
     {startedAt && <div className="space-y-4">{data.questions.map((q, index) => <fieldset key={q.id} className="surface-card p-5" disabled={finished}><legend className="px-1 font-bold">{index + 1}. {q.content}</legend>{q.questionType === "MULTIPLE_CHOICE" ? <div className="mt-3 space-y-2">{parseOptions(q.optionsJson).map((option) => <label key={option} className="flex gap-3 rounded-xl border border-slate-200 p-3 hover:bg-blue-50"><input type="radio" name={q.id} value={option} checked={answers[q.id] === option} onChange={() => setAnswers((old) => ({ ...old, [q.id]: option }))} /><span>{option}</span></label>)}</div> : <textarea className="mt-3 w-full rounded-xl border border-slate-300 p-3" rows={5} aria-label={`Answer to question ${index + 1}`} value={answers[q.id] ?? ""} onChange={(event) => setAnswers((old) => ({ ...old, [q.id]: event.target.value }))} />}{finished && <div className="mt-4 rounded-xl bg-teal-50 p-3 text-sm text-teal-950"><strong>Suggested answer:</strong> {q.correctAnswer ?? "Review with your instructor"}{q.explanation && <p className="mt-1">{q.explanation}</p>}</div>}</fieldset>)}</div>}
     {startedAt && !finished && <Button onClick={() => void submit()}>Finish and save practice</Button>}
-    {finished && <div role="status" className="rounded-xl border border-teal-200 bg-teal-50 p-5 text-teal-950"><p className="font-bold">{score === null ? "Practice finished. Compare your essay answers with the suggestions above." : `Score: ${formatScore(score, data.questions.reduce((sum, q) => sum + q.points, 0))}`}</p><p className="mt-1 text-sm">{record === "synced" ? "Your practice record is synced to your account. No official grade was recorded." : record === "refused" ? "Your practice record was not accepted, so it is not on your account. The notice at the bottom of the page says why." : "Your practice record is saved on this device and will sync when you reconnect. No official grade is recorded."}</p></div>}
+    {finished && <div role="status" className="rounded-xl border border-teal-200 bg-teal-50 p-5 text-teal-950"><p className="font-bold">{score === null ? "Practice finished. Compare your essay answers with the suggestions above." : `Score: ${formatScore(score, data.questions.reduce((sum, q) => sum + q.points, 0))}`}</p><p className="mt-1 text-sm">{record === "synced" ? "Your practice record is synced to your account. No official grade was recorded." : record === "held" ? "This course is not available right now. Your practice record stays on this device and will be sent later." : record === "refused" ? "Your practice record was not accepted, so it is not on your account. The notice at the bottom of the page says why." : "Your practice record is saved on this device and will sync when you reconnect. No official grade is recorded."}</p></div>}
   </div>;
 };
 

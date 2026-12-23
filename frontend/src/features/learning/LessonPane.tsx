@@ -13,10 +13,11 @@ import {
   type LessonState,
   type Progress,
 } from "../../services/learningService";
+import { ApiError } from "../../services/errors";
 import { CONTENT_TYPE_LABELS, formatDuration } from "../catalog/format";
 import LessonMaterial from "./LessonMaterial";
 import { usePositionSaver } from "./usePositionSaver";
-import { cachedLesson, isUnreachable, onOfflineChange, queueCompletion, queuePosition } from "../../services/offlineLearning";
+import { cachedLesson, onOfflineChange, queueCompletion, queuePosition, saveOrQueue } from "../../services/offlineLearning";
 import { useAuth } from "../../useAuth";
 
 interface LessonPaneProps {
@@ -78,23 +79,19 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
   const markComplete = async () => {
     setCompleting(true);
     try {
-      const result = await completeLesson(courseId, lessonId);
+      const result = await saveOrQueue(user?.id, completeLesson(courseId, lessonId), () => queueCompletion(user!.id, courseId, lessonId));
+      if (!result) {
+        setQueued(true);
+        onQueued();
+        toast.show("Completion saved on this device. It will sync when you reconnect.", "success");
+        return;
+      }
       setCompleted(true);
       onProgress(result.courseProgress, true);
       toast.show("Lesson marked as complete.", "success");
     } catch (err) {
-      if (user && isUnreachable(err)) {
-        try {
-          await queueCompletion(user.id, courseId, lessonId);
-          setQueued(true);
-          onQueued();
-          toast.show("Completion saved on this device. It will sync when you reconnect.", "success");
-        } catch {
-          toast.show("Could not save the completion on this device. Try again when you are connected.", "error");
-        }
-        return;
-      }
-      toast.show(learningErrorMessage(err), "error");
+      // Anything that is not an API answer comes from writing to the device database.
+      toast.show(err instanceof ApiError ? learningErrorMessage(err) : "Could not save the completion on this device. Try again when you are connected.", "error");
     } finally {
       setCompleting(false);
     }
@@ -104,13 +101,15 @@ const LessonPane = ({ courseId, lessonId, stateOf, onNavigate, onProgress, pendi
   // document or slides lesson at its read threshold and only records the position for a text one.
   // A failed save is not shown: "Mark complete" is still there, and the next scroll to the end retries.
   const readToEnd = () => {
-    savePosition(courseId, lessonId, { positionPercent: 100 }).then(
+    const position = { positionPercent: 100 };
+    saveOrQueue(user?.id, savePosition(courseId, lessonId, position), () => queuePosition(user!.id, courseId, lessonId, position)).then(
       (result) => {
+        if (!result) return;
         const nowCompleted = result.state === "COMPLETED";
         if (nowCompleted) setCompleted(true);
         onProgress(result.courseProgress, nowCompleted);
       },
-      (error) => { if (user && isUnreachable(error)) void queuePosition(user.id, courseId, lessonId, { positionPercent: 100 }); },
+      () => undefined,
     );
   };
 

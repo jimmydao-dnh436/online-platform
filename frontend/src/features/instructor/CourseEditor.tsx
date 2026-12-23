@@ -1,11 +1,11 @@
 import { useState, type KeyboardEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import CourseAnnouncementsTab from "../community/CourseAnnouncementsTab";
 import CourseRemindersTab from "../community/CourseRemindersTab";
-import { getCourse, listLearners, type Course } from "../../services/instructorService";
+import { findAssistedCourse, getCourse, type Course } from "../../services/instructorService";
 import ContentTab from "./ContentTab";
 import DetailsTab from "./DetailsTab";
 import { isForbidden } from "./helpers";
@@ -36,30 +36,20 @@ const BACK_LINK = (
   </Link>
 );
 
-// Reading the learners is allowed to the course team only, so it tells a teaching assistant from anybody else.
+// The editor is the owner's. An assistant is sent to the read-only view of the course; anybody else is told why.
 const NotOwnerView = ({ courseId }: { courseId: string }) => {
-  const team = useAsync((signal) => listLearners(courseId, { page: 0, size: 1 }, signal), [courseId]);
+  const assisted = useAsync((signal) => findAssistedCourse(courseId, signal), [courseId]);
+  if (assisted.data) return <Navigate to={`/instructor/assisted/${courseId}`} replace />;
   return (
     <div className="mx-auto max-w-5xl px-4">
       {BACK_LINK}
       <h1 className="mt-2 text-3xl font-bold">Course</h1>
-      {team.loading && <Spinner />}
-      {!team.loading && !team.data && (
+      {assisted.loading && <Spinner />}
+      {assisted.error !== undefined && <ErrorMessage error={assisted.error} onRetry={assisted.reload} />}
+      {assisted.data === null && (
         <p role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
           You do not have access to this course. Only its owner and teaching assistants can open it here.
         </p>
-      )}
-      {team.data && (
-        <>
-          <p role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
-            Only the course owner can edit this course. As a teaching assistant you can view the learners below.
-          </p>
-          <Link to={`/courses/${courseId}/announcements`} className="mt-3 inline-block text-blue-800 underline">Read course announcements</Link>
-          <h2 className="mt-6 text-xl font-semibold">Learners</h2>
-          <div className="mt-3">
-            <LearnersTab courseId={courseId} />
-          </div>
-        </>
       )}
     </div>
   );
@@ -102,8 +92,7 @@ const CourseEditor = () => {
     );
   }
 
-  // A teaching assistant cannot open the editor (the course read needs the owner permission) but may
-  // still read the learners, so that section stays available instead of a dead end.
+  // The course read needs the owner permission.
   if (!course && isForbidden(error)) return <NotOwnerView courseId={id} />;
 
   if (!course) {

@@ -38,7 +38,7 @@ const AssessmentList = () => {
     setActionError(null);
     try {
       const attempt = await startAttempt(id);
-      navigate(`/attempts/${attempt.attemptId}`, { state: { courseId, title: item.title, maxAttempts: item.maxAttempts } });
+      navigate(`/attempts/${attempt.attemptId}`, { state: { maxAttempts: item.maxAttempts } });
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -54,6 +54,7 @@ const AssessmentList = () => {
           <p className="mt-4 text-sm font-semibold uppercase tracking-widest text-blue-700">Practice and check your progress</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-950">Assessments</h1>
           <p className="mt-2 max-w-2xl text-slate-600">Choose an assessment when you are ready. A timed assessment starts only after you confirm.</p>
+          <Link to={`/results?courseId=${encodeURIComponent(courseId)}`} className="mt-3 inline-block text-sm font-semibold text-blue-800 underline">Your results for this course</Link>
         </div>
         <div className="rounded-2xl bg-blue-50 p-3 text-blue-700"><ClipboardList aria-hidden="true" size={28} /></div>
       </div>

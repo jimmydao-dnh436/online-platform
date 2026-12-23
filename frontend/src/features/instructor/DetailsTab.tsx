@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import { useToast } from "../../components/ui/useToast";
+import { useAsync } from "../../hooks/useAsync";
 import {
   changeVisibility,
+  listCategories,
   updateCourse,
   type Course,
 } from "../../services/instructorService";
@@ -41,6 +43,9 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
   const [confirmHide, setConfirmHide] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const visibility = useGuardedAction();
+  // Only public categories are listed. A course in a private one has no public page, so it is not linked.
+  const categories = useAsync((signal) => listCategories(signal), []);
+  const hasPublicPage = categories.data?.some((category) => category.id === course.categoryId) ?? false;
   // A visibility change returns a new course version, which remounts the form (key below) and would
   // silently drop unsaved edits. Rather than merge two sources of truth, the change is blocked
   // while the form is dirty; "Discard changes" bumps `formEpoch` to reset the form on purpose.
@@ -128,7 +133,7 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
             <dd className="inline">{formatDateTime(course.publishedAt, "Not published yet")}</dd>
           </div>
         </dl>
-        {course.status === "PUBLISHED" && (
+        {course.status === "PUBLISHED" && hasPublicPage && (
           <Link to={`/courses/${course.slug}`} className="mt-2 inline-block text-sm font-semibold text-blue-800 underline">
             View course page
           </Link>
@@ -141,9 +146,11 @@ const DetailsTab = ({ course, reloading, onChange, onReload }: DetailsTabProps) 
             longer be changed.
           </p>
         )}
-        {course.status === "PUBLISHED" && (
+        {course.status === "PUBLISHED" && categories.data && (
           <p className="mt-3 text-sm text-gray-700">
-            This course is visible in the catalogue.
+            {hasPublicPage
+              ? "This course is visible in the catalogue."
+              : "This course is in a private category, so it has no public page. Enrolled learners still reach it from My learning."}
           </p>
         )}
         {course.status === "HIDDEN" && !course.hiddenByAdmin && (

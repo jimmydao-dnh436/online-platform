@@ -14,9 +14,9 @@ test("learner can take a published assessment and see the result", async ({ page
     if (path.endsWith("/auth/me")) body = profile;
     else if (path.endsWith("/courses/course-1/assessments")) body = { content: [{ id: "assessment-1", courseId: "course-1", lessonId: null, title: "HTTP essentials", description: "Check the basics", mode: "PRACTICE", status: "PUBLISHED", timeLimitMinutes: null, maxAttempts: null, totalPoints: 1, createdAt: "2026-12-01T00:00:00Z" }], page: pageInfo };
     else if (path.endsWith("/assessments/assessment-1/attempts")) body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS" };
-    else if (path.endsWith("/attempts/attempt-1") && method === "GET") body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt: null, submittedAt: null, draftRevision: 0, questions: [{ id: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", optionsJson: '["HTTP","SMTP"]', points: 1, savedAnswer: null }] };
+    else if (path.endsWith("/attempts/attempt-1") && method === "GET") body = { attemptId: "attempt-1", assessmentId: "assessment-1", assessmentTitle: "HTTP essentials", courseId: "course-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt: null, submittedAt: null, draftRevision: 0, questions: [{ id: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", optionsJson: '["HTTP","SMTP"]', points: 1, savedAnswer: null }] };
     else if (path.endsWith("/attempts/attempt-1/submit")) body = { attemptId: "attempt-1", status: "GRADED" };
-    else if (path.endsWith("/attempts/attempt-1/result")) body = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "GRADED", totalScore: 1, maxPoints: 1, submittedAt: "2026-12-01T00:01:00Z", details: [{ questionId: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", studentAnswer: "HTTP", correctAnswer: "HTTP", explanation: "HTTP is used by the web.", earnedPoints: 1, maxPoints: 1, instructorFeedback: null }] };
+    else if (path.endsWith("/attempts/attempt-1/result")) body = { attemptId: "attempt-1", assessmentId: "assessment-1", assessmentTitle: "HTTP essentials", courseId: "course-1", status: "GRADED", totalScore: 1, maxPoints: 1, submittedAt: "2026-12-01T00:01:00Z", details: [{ questionId: "question-1", questionOrder: 1, questionType: "MULTIPLE_CHOICE", content: "What protocol serves web pages?", studentAnswer: "HTTP", correctAnswer: "HTTP", explanation: "HTTP is used by the web.", earnedPoints: 1, maxPoints: 1, instructorFeedback: null }] };
     else return route.fulfill({ status: 404, body: "{}" });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }, body: JSON.stringify(body) });
   });
@@ -93,10 +93,10 @@ type SaveBody = { revision: number; answers: Array<{ questionId: string; answerT
 const textOf = (body: SaveBody, questionId: string) => body.answers.find((a) => a.questionId === questionId)?.answerText;
 
 const attemptDetail = (deadlineAt: string | null, draftRevision: number, saved: Record<string, string> = {}) => ({
-  attemptId: "attempt-1", assessmentId: "assessment-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt, submittedAt: null, draftRevision,
+  attemptId: "attempt-1", assessmentId: "assessment-1", assessmentTitle: "HTTP essentials", courseId: "course-1", status: "IN_PROGRESS", startedAt: "2026-12-01T00:00:00Z", deadlineAt, submittedAt: null, draftRevision,
   questions: ["essay-1", "essay-2"].map((id, index) => ({ id, questionOrder: index + 1, questionType: "ESSAY", content: `Essay ${index + 1}`, optionsJson: null, points: 5, savedAnswer: saved[id] ?? null })),
 });
-const result = { attemptId: "attempt-1", assessmentId: "assessment-1", status: "SUBMITTED", totalScore: 0, maxPoints: 10, submittedAt: "2026-12-01T00:01:00Z", details: [] };
+const result = { attemptId: "attempt-1", assessmentId: "assessment-1", assessmentTitle: "HTTP essentials", courseId: "course-1", status: "SUBMITTED", totalScore: 0, maxPoints: 10, submittedAt: "2026-12-01T00:01:00Z", details: [] };
 
 const mockAttempt = async (page: Page, handle: (route: Route, path: string, method: string) => Promise<void>) => {
   await page.addInitScript(() => sessionStorage.setItem("accessToken", "test-token"));

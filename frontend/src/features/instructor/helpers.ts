@@ -21,11 +21,13 @@ const INSTRUCTOR_MESSAGES: Record<string, string> = {
   SECTION_NOT_EMPTY: "Delete the lessons of this module first.",
   COURSE_TEAM_MEMBER_NOT_FOUND: "This person is not on the team any more. Reload the team.",
   COURSE_TEAM_MEMBER_EXISTS: "This user is already a teaching assistant of the course.",
-  CANNOT_ADD_OWNER: "The course owner is already part of the team.",
+  CANNOT_ADD_OWNER: "That is the course owner, who is already part of the team.",
   CANNOT_REMOVE_OWNER: "The course owner cannot be removed from the team.",
   CANNOT_CHANGE_OWNER_PERMISSION: "The course owner always has grading permission.",
   COURSE_TEAM_LIMIT_REACHED: "The team has reached the maximum number of teaching assistants.",
-  TEAM_USER_NOT_AVAILABLE: "No active account matches this account ID.",
+  TEAM_USER_NOT_AVAILABLE: "No active account matches this email or username.",
+  TEAM_USER_ENROLLED:
+    "A learner of this course, including one who completed it, cannot be added as an assistant.",
   CATEGORY_NOT_FOUND: "The selected category is not available. Pick another one.",
 };
 

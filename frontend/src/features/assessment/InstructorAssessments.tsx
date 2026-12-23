@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
 import ErrorMessage from "../../components/ui/ErrorMessage";
@@ -9,7 +9,7 @@ import { useAsync } from "../../hooks/useAsync";
 import { formatPoints } from "../../lib/format";
 import { ASSESSMENT_MODE_LABELS, ASSESSMENT_STATUS_LABELS } from "../../lib/labels";
 import { createAssessment, listAssessments, type AssessmentMode } from "../../services/assessmentService";
-import { errorMessage } from "../../services/errors";
+import { ApiError, errorMessage } from "../../services/errors";
 import { getCourse } from "../../services/instructorService";
 
 const FIELD = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700";
@@ -44,6 +44,9 @@ const InstructorAssessments = () => {
       setActionError(errorMessage(error));
     } finally { setBusy(false); }
   };
+
+  // Authoring is the owner's. The course editor route sends a teaching assistant to the read-only view.
+  if (course.error instanceof ApiError && course.error.status === 403) return <Navigate to={`/instructor/courses/${courseId}`} replace />;
 
   return (
     <div className="page-shell space-y-8">

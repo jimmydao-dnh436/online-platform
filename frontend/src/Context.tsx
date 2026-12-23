@@ -23,7 +23,7 @@ import {
 import { apiJson } from "./services/api";
 import { ApiError } from "./services/errors";
 import { onSessionExpired, type SessionEndReason } from "./services/session";
-import { clearOfflineAccount, countUnsynced, syncOffline, syncPractice } from "./services/offlineLearning";
+import { clearOfflineAccount, countUnsynced, settleSaves, syncOffline, syncPractice } from "./services/offlineLearning";
 import AccountNotices from "./components/AccountNotices";
 import ConfirmDialog from "./components/ui/ConfirmDialog";
 
@@ -152,6 +152,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     loggingOut.current = true;
     try {
       if (user) {
+        // A save still on its way may land in the queue: count only after it has finished.
+        await settleSaves();
         if (navigator.onLine) {
           await syncOffline(user.id).catch(() => undefined);
           await syncPractice(user.id).catch(() => undefined);

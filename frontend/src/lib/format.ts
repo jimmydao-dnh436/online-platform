@@ -49,3 +49,9 @@ export const formatPoints = (points: number): string => plural(points, "point");
 /** "8 / 10 points". */
 export const formatScore = (earned: number, max: number): string =>
   `${formatNumber(earned)} / ${formatNumber(max)} points`;
+
+/** "An Tran (@antran)". Both are null when the account was deleted. */
+export const formatPerson = (displayName: string | null | undefined, username: string | null | undefined, missing = "Deleted account"): string => {
+  if (displayName && username) return `${displayName} (@${username})`;
+  return displayName || (username ? `@${username}` : missing);
+};

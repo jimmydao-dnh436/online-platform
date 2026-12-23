@@ -11,7 +11,7 @@
  *      2.[Learner]    Đăng ký học (Enrol) -> Mở bài -> Học đạt 95% thời lượng (tự động Completed)
  *      3.  [Instructor] Tạo bài kiểm tra GRADED (1 trắc nghiệm + 1 tự luận) -> Publish đề
  *      4. [Learner]    Làm bài & nộp bài (kiểm tra hệ thống ẩn đáp án đúng và chưa lộ điểm)
- *      5. [Instructor] Chấm điểm câu tự luận -> Công bố điểm (Publish Grades)
+ *      5. [Instructor] Chấm điểm câu tự luận (đọc grading view, gửi kèm expectedVersion)
  *      6. [Learner]    Xem kết quả cuối cùng (5đ trắc nghiệm + 4.5đ tự luận = 9.5đ).
  */
 
@@ -75,7 +75,7 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     await expect(page.getByRole('table', { name: /user accounts/i })).toBeVisible({ timeout: 8000 });
   });
 
-  test('1C. Full Backend E2E: Create/Publish Course -> Enrol -> Study 95% -> Assessment -> Grade -> Publish Grades', async ({
+  test('1C. Full Backend E2E: Create/Publish Course -> Enrol -> Study 95% -> Assessment -> Grade -> Result', async ({
     request,
   }) => {
     const adminTokens = await loginAdmin(request);
@@ -250,10 +250,19 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
       expect(d.correctAnswer).toBeNull();
     }
 
-    // 6. Instructor chấm câu tự luận (4.5đ) -> attempt chuyển GRADED, Learner xem được tổng điểm cuối cùng (5 + 4.5 = 9.5đ)
+    // 6. The instructor grades the essay (4.5 points): the attempt becomes GRADED and the learner sees the
+    //    final total (5 + 4.5 = 9.5). Contract: the grader reads the grading view first and sends its "version"
+    //    back as expectedVersion, so a grade based on a stale view is rejected with 409.
+    const gradingRes = await request.get(`${API_BASE}/attempts/${attempt.attemptId}/grading`, {
+      headers: authHeaders(instructor.accessToken),
+    });
+    expect(gradingRes.status()).toBe(200);
+    const grading = await gradingRes.json();
+
     const gradeRes = await request.put(`${API_BASE}/attempts/${attempt.attemptId}/grade`, {
       headers: authHeaders(instructor.accessToken),
       data: {
+        expectedVersion: grading.version,
         grades: [
           {
             questionId: essay.id,
@@ -265,13 +274,6 @@ test.describe('E2E Happy Path: Auth -> Course -> Enrol -> Study -> Assessment', 
     });
     expect(gradeRes.status()).toBe(200);
     expect((await gradeRes.json()).status).toBe('GRADED');
-
-    // The "publish grades" endpoint was removed: it no longer exists.
-    const removedRes = await request.post(
-      `${API_BASE}/assessments/${assessment.id}/publish-grades`,
-      { headers: authHeaders(instructor.accessToken) },
-    );
-    expect([404, 405]).toContain(removedRes.status());
 
     const finalResultRes = await request.get(`${API_BASE}/attempts/${attempt.attemptId}/result`, {
       headers: authHeaders(learner.accessToken),

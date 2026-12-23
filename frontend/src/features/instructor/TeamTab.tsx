@@ -12,8 +12,8 @@ import {
   updateTeamMember,
   type TeamMember,
 } from "../../services/instructorService";
+import { formatPerson } from "../../lib/format";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
-import CopyableId from "../../components/ui/CopyableId";
 import FormField from "./FormField";
 import {
   fieldErrorsOf,
@@ -24,13 +24,13 @@ import {
 } from "./helpers";
 import { useGuardedAction } from "./useGuardedAction";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const nameOf = (member: TeamMember) => formatPerson(member.displayName, member.username);
 
-// Owner-only. The backend identifies an assistant by account id, not by username.
+// Owner-only. An assistant is named by email or username.
 const TeamTab = ({ courseId }: { courseId: string }) => {
   const toast = useToast();
   const { data, error, loading, reload } = useAsync((signal) => getTeam(courseId, signal), [courseId]);
-  const [userId, setUserId] = useState("");
+  const [account, setAccount] = useState("");
   const [canGrade, setCanGrade] = useState(false);
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [removing, setRemoving] = useState<TeamMember | null>(null);
@@ -45,7 +45,9 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
         reload();
       } catch (err) {
         toast.show(instructorErrorMessage(err), "error");
-        setFieldError(fieldErrorsOf(err).userId);
+        // The server points at the field that named the account; both mean this one input.
+        const fields = fieldErrorsOf(err);
+        setFieldError(fields.email || fields.username ? instructorErrorMessage(err) : undefined);
       } finally {
         setRemoving(null);
       }
@@ -53,15 +55,16 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
 
   const handleAdd = (event: FormEvent) => {
     event.preventDefault();
-    const id = userId.trim();
+    const value = account.trim();
     setFieldError(undefined);
-    if (!UUID_PATTERN.test(id)) {
-      setFieldError("Paste the complete account ID. The person can copy it from their Account page.");
+    if (!value) {
+      setFieldError("Enter the person’s email or username.");
       return;
     }
     void perform(async () => {
-      await addTeamMember(courseId, id, canGrade);
-      setUserId("");
+      // A leading "@" is how usernames are written on screen; anywhere else it marks an email address.
+      await addTeamMember(courseId, value.indexOf("@") > 0 ? { email: value } : { username: value.replace(/^@/, "") }, canGrade);
+      setAccount("");
       setCanGrade(false);
     }, "Teaching assistant added.");
   };
@@ -79,16 +82,16 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
       <form onSubmit={handleAdd} noValidate className="rounded-xl border border-gray-200 bg-white p-5">
         <h2 className="text-lg font-semibold">Add a teaching assistant</h2>
         <div className="mt-3 space-y-3">
-          <FormField id="team-user-id" label="Account ID" required error={fieldError} hint="Ask the person to copy it from their Account page.">
+          <FormField id="team-account" label="Email or username" required error={fieldError} hint="The person needs an active account and must not be a learner of this course.">
             <input
-              id="team-user-id"
+              id="team-account"
               className={INPUT_CLASS}
-              value={userId}
+              value={account}
               disabled={action.busy}
               autoComplete="off"
               aria-invalid={fieldError ? true : undefined}
-              aria-describedby="team-user-id-msg"
-              onChange={(event) => setUserId(event.target.value)}
+              aria-describedby="team-account-msg"
+              onChange={(event) => setAccount(event.target.value)}
             />
           </FormField>
           <label className="flex items-center gap-2 text-sm">
@@ -125,10 +128,9 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
                 className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
-                  <p className="break-words font-medium">{member.displayName ?? "Teaching assistant"}</p>
-                  <p className="text-xs text-gray-600">Account ID <CopyableId id={member.userId} label="account ID" /></p>
+                  <p className="break-words font-medium">{nameOf(member)}</p>
                   <p className="text-xs text-gray-600">
-                    Added {formatDate(member.addedAt)} - {member.canGrade ? "Can grade" : "Cannot grade"}
+                    Added {formatDate(member.addedAt)} · {member.canGrade ? "Can grade" : "Cannot grade"}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -136,6 +138,7 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
                     variant="secondary"
                     size="sm"
                     disabled={action.busy}
+                    aria-label={`${member.canGrade ? "Remove grading permission from" : "Allow grading for"} ${nameOf(member)}`}
                     onClick={() =>
                       void perform(
                         () => updateTeamMember(courseId, member.userId, !member.canGrade).then(() => undefined),
@@ -145,7 +148,7 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
                   >
                     {member.canGrade ? "Remove grading permission" : "Allow grading"}
                   </Button>
-                  <Button variant="danger" size="sm" disabled={action.busy} onClick={() => setRemoving(member)}>
+                  <Button variant="danger" size="sm" disabled={action.busy} aria-label={`Remove ${nameOf(member)} from the team`} onClick={() => setRemoving(member)}>
                     Remove from team
                   </Button>
                 </div>
@@ -157,7 +160,7 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
 
       {removing && (
         <ConfirmDialog open danger
-          title="Remove this teaching assistant?"
+          title={`Remove ${nameOf(removing)}?`}
           confirmLabel="Remove from team"
           busy={action.busy}
           onConfirm={() =>
@@ -165,7 +168,7 @@ const TeamTab = ({ courseId }: { courseId: string }) => {
           }
           onCancel={() => setRemoving(null)}
         >
-          They will lose access to the learners of this course.
+          They will lose access to this course: its content, its learners and grading.
         </ConfirmDialog>
       )}
     </div>

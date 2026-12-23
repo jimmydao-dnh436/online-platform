@@ -123,9 +123,9 @@ export interface TeamMember {
   canGrade: boolean;
   addedBy: string;
   addedAt: string;
-  /** Always null today: the backend has no account directory for the course module yet. */
+  /** Null, like `username`, when the account was deleted. */
   displayName: string | null;
-  email: string | null;
+  username: string | null;
 }
 
 export interface CourseTeam {
@@ -250,9 +250,11 @@ const teamUrl = (courseId: string) => `${BASE}/${enc(courseId)}/team`;
 export const getTeam = (courseId: string, signal?: AbortSignal) =>
   apiJson<CourseTeam>(teamUrl(courseId), { signal });
 
-/** The server identifies the assistant by account id (UUID); there is no username lookup. */
-export const addTeamMember = (courseId: string, userId: string, canGrade: boolean) =>
-  apiJson<TeamMember>(teamUrl(courseId), { method: "POST", json: { userId, canGrade } });
+/** The server takes exactly one way of naming the account. */
+export type TeamAccount = { email: string } | { username: string };
+
+export const addTeamMember = (courseId: string, account: TeamAccount, canGrade: boolean) =>
+  apiJson<TeamMember>(teamUrl(courseId), { method: "POST", json: { ...account, canGrade } });
 
 export const updateTeamMember = (courseId: string, userId: string, canGrade: boolean) =>
   apiJson<TeamMember>(`${teamUrl(courseId)}/${enc(userId)}`, {
@@ -274,3 +276,31 @@ export const listLearners = (
     `/learning/courses/${enc(courseId)}/learners${toQuery({ ...params })}`,
     { signal },
   );
+
+// --- Courses the caller assists (teaching assistant) ------------------------------------------
+
+export interface AssistedCourse {
+  courseId: string;
+  title: string;
+  slug: string;
+  thumbnailUrl: string | null;
+  status: CourseStatus;
+  categoryName: string | null;
+  /** Null when the owner's account was deleted. */
+  ownerName: string | null;
+  canGrade: boolean;
+  addedAt: string;
+}
+
+export const listAssistedCourses = (params: PageParams, signal?: AbortSignal) =>
+  apiJson<Page<AssistedCourse>>(`/instructor/assisted-courses${toQuery({ ...params })}`, { signal });
+
+/** There is no read of one membership, so the list is paged through; null when the caller does not assist it. */
+export const findAssistedCourse = async (courseId: string, signal?: AbortSignal): Promise<AssistedCourse | null> => {
+  for (let page = 0; ; page++) {
+    const result = await listAssistedCourses({ page, size: 50 }, signal);
+    const found = result.content.find((course) => course.courseId === courseId);
+    if (found) return found;
+    if (page + 1 >= result.page.totalPages) return null;
+  }
+};

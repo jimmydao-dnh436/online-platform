@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { ChevronDown, LogOut, PlusCircle, UserCircle, UserCog } from "lucide-react";
+import { ChevronDown, ClipboardList, LogOut, PlusCircle, UserCircle, UserCog, Users } from "lucide-react";
 
 import { ROLE_LABELS, labelFor } from "../lib/labels";
 import { useAuth } from "../useAuth";
 
-// Account dropdown of the Navbar (button + popup menu with Account / Create course / Log out).
+// Account dropdown of the Navbar (button + popup menu with account, result, teaching and log out entries).
 const NavProfileMenu = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -75,6 +75,24 @@ const NavProfileMenu = () => {
           >
             <UserCog size={17} aria-hidden="true" />
             Account
+          </NavLink>
+
+          <NavLink
+            to="/results"
+            className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:bg-gray-100"
+            onClick={() => setOpen(false)}
+          >
+            <ClipboardList size={17} aria-hidden="true" />
+            My results
+          </NavLink>
+
+          <NavLink
+            to="/instructor/assisted"
+            className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:bg-gray-100"
+            onClick={() => setOpen(false)}
+          >
+            <Users size={17} aria-hidden="true" />
+            Courses you assist
           </NavLink>
 
           <NavLink

@@ -6,31 +6,19 @@ import ErrorMessage from "../../components/ui/ErrorMessage";
 import Pagination from "../../components/ui/Pagination";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
-import { formatDateTime, formatNumber, formatPoints, formatScore, plural } from "../../lib/format";
-import { ASSESSMENT_MODE_LABELS, ASSESSMENT_STATUS_LABELS, ATTEMPT_STATUS_LABELS, QUESTION_TYPE_LABELS } from "../../lib/labels";
-import { addQuestion, deleteQuestion, getAuthoring, listAttempts, publishAssessment, updateAssessment, updateQuestion, type AttemptSummary, type Question } from "../../services/assessmentService";
+import { formatNumber, formatPoints, plural } from "../../lib/format";
+import { ASSESSMENT_MODE_LABELS, ASSESSMENT_STATUS_LABELS, QUESTION_TYPE_LABELS } from "../../lib/labels";
+import { addQuestion, deleteQuestion, getAuthoring, listAttempts, publishAssessment, updateAssessment, updateQuestion, type Question } from "../../services/assessmentService";
 import { errorMessage } from "../../services/errors";
-import { listLearners } from "../../services/instructorService";
+import AttemptList from "./AttemptList";
 import AssessmentSettingsForm from "./AssessmentSettingsForm";
 import QuestionForm, { type QuestionValues } from "./QuestionForm";
-
-// A SUBMITTED score covers only the auto-graded questions. Offline practice records never carry an official score.
-const attemptSummary = (item: AttemptSummary, maxPoints: number): string => {
-  if (item.offlineSync) return "Offline practice, not graded · no official score";
-  if (item.status === "IN_PROGRESS") return `${ATTEMPT_STATUS_LABELS.IN_PROGRESS} · not submitted yet`;
-  const score = formatScore(item.score ?? 0, maxPoints);
-  return `${ATTEMPT_STATUS_LABELS[item.status]} · ${item.status === "SUBMITTED" ? `partial score ${score} (essays not graded)` : `score ${score}`}`;
-};
 
 const AssessmentEditor = () => {
   const { assessmentId = "" } = useParams();
   const assessment = useAsync((signal) => getAuthoring(assessmentId, signal), [assessmentId]);
   const [page, setPage] = useState(0);
   const attempts = useAsync((signal) => listAttempts(assessmentId, page, signal), [assessmentId, page]);
-  const courseId = assessment.data?.courseId;
-  // Attempts carry only account ids; names come from the course's learner list (first 50 learners).
-  const learners = useAsync((signal) => (courseId ? listLearners(courseId, { page: 0, size: 50 }, signal) : Promise.resolve(undefined)), [courseId]);
-  const learnerName = (studentId: string) => learners.data?.content.find((learner) => learner.userId === studentId)?.learnerName ?? "Learner (name not available)";
   const [editing, setEditing] = useState<string | null>(null);
   const [editingSettings, setEditingSettings] = useState(false);
   const [deleting, setDeleting] = useState<{ question: Question; number: number } | null>(null);
@@ -110,12 +98,14 @@ const AssessmentEditor = () => {
         </section>}
       </div>
       {!draft && <section aria-labelledby="attempts-title" className="space-y-4">
-        <h2 id="attempts-title" className="text-xl font-bold">Learner attempts</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="attempts-title" className="text-xl font-bold">Learner attempts</h2>
+          <Link to={`/instructor/courses/${data.courseId}/assessments/${data.id}/grading`} className="text-sm font-semibold text-blue-800 underline">Waiting for grading</Link>
+        </div>
         {attempts.loading && <Spinner label="Loading attempts" />}
         {attempts.error !== undefined && <ErrorMessage error={attempts.error} onRetry={attempts.reload} />}
         {attempts.data?.content.length === 0 && <p className="text-slate-600">No attempts yet.</p>}
-        <ul className="space-y-2">{attempts.data?.content.map((item) => <li key={item.attemptId} className="surface-card flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">{learnerName(item.studentId)}</p><p className="text-sm text-slate-500">Started {formatDateTime(item.startedAt)}</p><p className="text-sm text-slate-600">{attemptSummary(item, data.totalPoints)}</p></div>{/* The API refuses to grade offline practice records and attempts that are not submitted. */}
-{!item.offlineSync && item.status !== "IN_PROGRESS" && <Link className="font-medium text-blue-800 hover:underline" to={`/instructor/attempts/${item.attemptId}/grade`}>Review attempt →</Link>}</li>)}</ul>
+        {attempts.data && <AttemptList items={attempts.data.content} maxPoints={data.totalPoints} />}
         {attempts.data && <Pagination page={attempts.data.page} onChange={setPage} />}
       </section>}
 

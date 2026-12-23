@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
-import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { formatCountdown, formatPoints, plural } from "../../lib/format";
 import { getAttempt, parseOptions, submitAttempt, type AttemptDetail } from "../../services/assessmentService";
 import { ApiError, errorMessage, isCode } from "../../services/errors";
 import { useAuth } from "../../useAuth";
-import { readAttemptState } from "./attemptState";
+import AttemptUnavailable from "./AttemptUnavailable";
 import { useAttemptDraft, type ClosedReason, type SaveStatus } from "./useAttemptDraft";
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
@@ -33,7 +32,6 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
   const navigate = useNavigate();
   // The raw value is stable between renders, so it can be a dependency of `submit`.
   const navState: unknown = useLocation().state;
-  const state = readAttemptState(navState);
   const [confirming, setConfirming] = useState(false);
   const { answers, setAnswer, status, closed, close, clockOffset, serverNow, save, snapshot, setPaused, finish } = useAttemptDraft(data, storageKey);
   const [submitting, setSubmitting] = useState(false);
@@ -103,7 +101,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
   return (
     <div className="page-shell max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link to={state.courseId ? `/learn/${state.courseId}/assessments` : "/learn"} className="text-sm font-medium text-blue-800 hover:underline">← {state.courseId ? "Back to assessments" : "My learning"}</Link>
+        <Link to={`/learn/${data.courseId}/assessments`} className="text-sm font-medium text-blue-800 hover:underline">← Back to assessments</Link>
         <div className="flex flex-wrap items-center gap-3">
           {closed === null && <p role="status" className={`text-sm font-medium ${status === "offline" || status === "failed" ? "text-amber-800" : "text-slate-600"}`}>{SAVE_LABEL[status]}</p>}
           {remaining !== null && closed === null && <span role="timer" className={`rounded-full px-4 py-2 text-sm font-bold ${remaining < 60 ? "bg-red-50 text-red-800" : "bg-blue-50 text-blue-800"}`}>Time left: {formatCountdown(remaining)}</span>}
@@ -111,7 +109,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
       </div>
       <header>
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment</p>
-        <h1 className="mt-1 text-3xl font-bold text-slate-950 break-words">{state.title ?? "Your answers"}</h1>
+        <h1 className="mt-1 text-3xl font-bold text-slate-950 break-words">{data.assessmentTitle}</h1>
         <p className="mt-2 text-slate-600">Your answers are saved as you work, so you can reopen this attempt later. Check each response before you submit.</p>
       </header>
       <p aria-live="assertive" className={warning ? "rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900" : "sr-only"}>{warning}</p>
@@ -119,7 +117,7 @@ const AttemptForm = ({ data, storageKey }: { data: AttemptDetail; storageKey: st
       {closed && (
         <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <p>{CLOSED_MESSAGE[closed]}</p>
-          <Link className="mt-2 inline-block font-semibold underline" to={`/attempts/${attemptId}/result`} state={state}>View result</Link>
+          <Link className="mt-2 inline-block font-semibold underline" to={`/attempts/${attemptId}/result`} state={navState}>View result</Link>
         </div>
       )}
       {error && !closed && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{error}</div>}
@@ -169,7 +167,7 @@ const AttemptPage = () => {
   const data = attempt.data;
 
   if (attempt.loading) return <div className="page-shell"><Spinner label="Opening assessment" /></div>;
-  if (attempt.error || !data) return <div className="page-shell"><ErrorMessage error={attempt.error} onRetry={attempt.reload} /></div>;
+  if (attempt.error || !data) return <AttemptUnavailable error={attempt.error} onRetry={attempt.reload} />;
   if (data.status !== "IN_PROGRESS") return (
     <div className="page-shell surface-card p-8">
       <h1 className="text-2xl font-bold">This attempt has been submitted</h1>

@@ -38,7 +38,10 @@ const MyCourses = () => {
     <div className="mx-auto max-w-5xl px-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">My courses</h1>
-        {newCourseLink}
+        <div className="flex flex-wrap items-center gap-4">
+          <Link to="/instructor/assisted" className="font-semibold text-blue-800 underline">Courses you assist</Link>
+          {newCourseLink}
+        </div>
       </div>
 
       <div className="mt-4 max-w-xs">

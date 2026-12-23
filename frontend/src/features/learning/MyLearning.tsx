@@ -58,7 +58,10 @@ const MyLearning = () => {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-      <h1 className="text-3xl font-bold text-gray-900">My learning</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold text-gray-900">My learning</h1>
+        <Link to="/results" className="font-semibold text-blue-800 underline">My results</Link>
+      </div>
 
       <div role="group" aria-label="Filter by status" className="mt-5 flex gap-2">
         {TABS.map((tab) => (

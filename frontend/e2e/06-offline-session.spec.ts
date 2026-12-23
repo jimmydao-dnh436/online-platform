@@ -12,15 +12,17 @@ const outline = {
 const lesson = (lessonId: string) => ({ courseId: "course-1", lessonId, title: titles[lessonId], type: "TEXT", durationSeconds: null, state: "NOT_STARTED", positionSeconds: null, positionPercent: null, previousLessonId: lessonId === "lesson-2" ? "lesson-1" : null, nextLessonId: lessonId === "lesson-1" ? "lesson-2" : null, content: `Notes about ${titles[lessonId]}.` });
 
 type SyncOp = { operationId: string; type: string; lessonId: string };
-interface Api { offline: boolean; refuseSession: boolean; sync?: (ops: SyncOp[]) => unknown[] }
+interface Api { offline: boolean; refuseSession: boolean; holdPositionMs: number; sync?: (ops: SyncOp[]) => unknown[] }
 
 const mockApi = async (context: BrowserContext): Promise<Api> => {
-  const api: Api = { offline: false, refuseSession: false };
+  const api: Api = { offline: false, refuseSession: false, holdPositionMs: 0 };
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
   await context.route("**/api/v1/**", async (route) => {
     // Routed requests are answered even when the context is offline, so the mock fails them itself.
-    if (api.offline) return route.abort("internetdisconnected");
     const path = new URL(route.request().url()).pathname;
+    // A connection that fails slowly: the save is still on its way when the next click happens.
+    if (api.offline && path.endsWith("/position")) await new Promise((resolve) => setTimeout(resolve, api.holdPositionMs));
+    if (api.offline) return route.abort("internetdisconnected");
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
     if (path.endsWith("/auth/me")) return reply(200, profile);
@@ -94,7 +96,9 @@ test("downloaded content stays readable after the app is reopened offline, until
   expect(stored).not.toContain("test-refresh");
   expect(stored).not.toContain("learner@example.org");
 
-  // Reading offline queued the reading position, so logout warns first.
+  // Reading offline queues the reading position, so logout warns first. The write happens after the failed
+  // request, so wait for it: the text being visible does not mean the position is stored yet.
+  await expect.poll(async () => (await storedCounts(reopened)).pending).toBe(1);
   await logOut(reopened);
   await reopened.getByRole("button", { name: "Log out and delete" }).click();
   await expect(reopened.getByRole("link", { name: "Log in" })).toBeVisible();
@@ -103,6 +107,26 @@ test("downloaded content stays readable after the app is reopened offline, until
   const afterLogout = await reopenOffline(context);
   await afterLogout.goto("/learn");
   await expect(afterLogout).toHaveURL(/\/auth\/login/);
+});
+
+test("logout waits for a position save that is still on its way, then warns about it", async ({ context }) => {
+  const api = await mockApi(context);
+  const first = await signedInPage(context);
+  await downloadCourse(first);
+  await first.close();
+
+  api.offline = true;
+  api.holdPositionMs = 1_500;
+  const reopened = await reopenOffline(context);
+  const save = reopened.waitForRequest((request) => request.method() !== "OPTIONS" && request.url().endsWith("/position"));
+  await reopened.goto("/learn/course-1");
+  await save;
+  await logOut(reopened);
+  const dialog = reopened.getByRole("dialog");
+  await expect(dialog).toContainText("1 item saved on this device has not reached the server.");
+  await dialog.getByRole("button", { name: "Log out and delete" }).click();
+  await expect(reopened.getByRole("link", { name: "Log in" })).toBeVisible();
+  expect(await storedCounts(reopened)).toEqual({ content: 0, pending: 0, practicePending: 0 });
 });
 
 test("logout asks before dropping unsynced work", async ({ context }) => {

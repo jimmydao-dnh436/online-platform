@@ -1,10 +1,10 @@
 import { Link, useLocation, useParams } from "react-router-dom";
-import ErrorMessage from "../../components/ui/ErrorMessage";
 import Spinner from "../../components/ui/Spinner";
 import { useAsync } from "../../hooks/useAsync";
 import { formatDateTime, formatNumber, formatScore } from "../../lib/format";
 import { getResult, type QuestionResult } from "../../services/assessmentService";
 import { readAttemptState } from "./attemptState";
+import AttemptUnavailable from "./AttemptUnavailable";
 
 // Words, not colour alone, say how an answer went.
 const outcome = (q: QuestionResult): { label: string; tone: string } | null => {
@@ -20,10 +20,15 @@ const ResultPage = () => {
   const state = readAttemptState(useLocation().state);
   const result = useAsync((signal) => getResult(attemptId, signal), [attemptId]);
   if (result.loading) return <div className="page-shell"><Spinner label="Loading result" /></div>;
-  if (result.error || !result.data) return <div className="page-shell"><ErrorMessage error={result.error} onRetry={result.reload} /></div>;
+  if (result.error || !result.data) return <AttemptUnavailable error={result.error} onRetry={result.reload} />;
   const data = result.data;
-  const assessmentsPath = state.courseId ? `/learn/${state.courseId}/assessments` : null;
-  const back = <Link to={assessmentsPath ?? "/learn"} className="inline-block text-sm font-medium text-blue-800 hover:underline">← {assessmentsPath ? "Back to assessments" : "My learning"}</Link>;
+  const assessmentsPath = `/learn/${data.courseId}/assessments`;
+  const back = (
+    <p className="flex flex-wrap gap-4 text-sm font-medium">
+      <Link to={assessmentsPath} className="text-blue-800 hover:underline">← Back to assessments</Link>
+      <Link to="/results" className="text-blue-800 hover:underline">My results</Link>
+    </p>
+  );
   if (data.status === "IN_PROGRESS") return (
     <div className="page-shell max-w-3xl space-y-4">
       {back}
@@ -48,7 +53,7 @@ const ResultPage = () => {
     <div className="page-shell max-w-3xl space-y-6">
       {back}
       <header className="surface-card p-6 sm:p-8">
-        <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment result{state.title ? ` · ${state.title}` : ""}</p>
+        <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">Assessment result · {data.assessmentTitle}</p>
         <h1 className="mt-2 text-3xl font-bold text-slate-950">{data.status === "SUBMITTED" ? "Waiting for your instructor" : "Attempt complete"}</h1>
         <p className="mt-3 text-slate-600">{score}</p>
         {data.submittedAt && <p className="mt-1 text-sm text-slate-600">Submitted {formatDateTime(data.submittedAt)}</p>}
@@ -69,11 +74,9 @@ const ResultPage = () => {
           );
         })}
       </div>
-      {assessmentsPath && (
-        <Link to={assessmentsPath} className="inline-block font-semibold text-blue-800 underline">
-          {state.maxAttempts === null ? "Try again" : "Back to assessments"}
-        </Link>
-      )}
+      <Link to={assessmentsPath} className="inline-block font-semibold text-blue-800 underline">
+        {state.maxAttempts === null ? "Try again" : "Back to assessments"}
+      </Link>
     </div>
   );
 };

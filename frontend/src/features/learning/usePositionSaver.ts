@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { savePosition, type LessonProgress } from "../../services/learningService";
-import { isUnreachable, queuePosition } from "../../services/offlineLearning";
+import { queuePosition, saveOrQueue } from "../../services/offlineLearning";
 
 /** "device": the server could not be reached, so the position is queued on this device. */
 export type SaveStatus = "idle" | "saving" | "saved" | "device" | "error";
@@ -38,19 +38,13 @@ export const usePositionSaver = (
       lastSent.current = seconds;
       lastSentAt.current = Date.now();
       if (!silent) setStatus("saving");
-      savePosition(courseId, lessonId, { positionSeconds: seconds }, keepalive).then(
+      const position = { positionSeconds: seconds };
+      saveOrQueue(userId, savePosition(courseId, lessonId, position, keepalive), () => queuePosition(userId!, courseId, lessonId, position)).then(
         (result) => {
-          if (!silent) setStatus("saved");
-          onSavedRef.current(result);
+          if (!silent) setStatus(result ? "saved" : "device");
+          if (result) onSavedRef.current(result);
         },
-        (error) => {
-          if (userId && isUnreachable(error)) {
-            void queuePosition(userId, courseId, lessonId, { positionSeconds: seconds }).then(
-              () => { if (!silent) setStatus("device"); },
-              () => { lastSent.current = null; if (!silent) setStatus("error"); },
-            );
-            return;
-          }
+        () => {
           // Forget the failed value so the next event retries it.
           lastSent.current = null;
           if (!silent) setStatus("error");
