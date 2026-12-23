@@ -1,6 +1,6 @@
 # Use Cases — Administration
 
-Module: `admin` · Use cases: UC-ADM-01 to UC-ADM-05 · Version 0.6 (2026-12-12, aligned with the current source)
+Module: `admin` · Use cases: UC-ADM-01 to UC-ADM-05 · Version 0.7 (2026-12-23, aligned with the current source)
 
 Every use case has one activity diagram and one sequence diagram.
 Endpoints are specified in [API_REFERENCE.md](../api/API_REFERENCE.md) (module admin); the tables are in [admin-data-model.md](../data-model/admin-data-model.md).
@@ -51,7 +51,7 @@ flowchart LR
 **Rules not yet in the SRS or in other modules (proposed)**
 
 - An Administrator cannot lock their own account or another Administrator account. Administrator accounts are managed through seed data. (Implemented: 409 `CANNOT_LOCK_SELF`, `CANNOT_LOCK_ADMIN`.)
-- Only a Published course can be hidden; hiding a Draft course is refused with 409 `INVALID_VISIBILITY_CHANGE`. Restoring makes the course Published, and only a course that an Administrator hid (`hiddenByAdmin`) can be restored by this API.
+- A Published course can be hidden, and so can a course that its owner had hidden (the Administrator's hide then applies); hiding a Draft course is refused with 409 `INVALID_VISIBILITY_CHANGE`. Restoring makes the course Published, even if its owner had hidden it earlier, and only a course that an Administrator hid (`hiddenByAdmin`) can be restored by this API.
 - The course team cannot publish again a course that an Administrator has hidden: the owner's visibility change is refused with 409 `COURSE_HIDDEN_BY_ADMIN`. (Implemented.)
 
 **Not covered** (kept out on purpose): per-learner reports, trends over time, CSV export, course categories, complex audit filters. Quiz results are not on the dashboard because the Assessment module does not offer figures to other modules. The Interaction module also lets an Administrator, or a user holding `discussion:moderate` in the course, delete a comment directly (`DELETE /api/v1/comments/{commentId}`, FR-INT-05); that action belongs to the Interaction module, is not one of these use cases and writes no audit entry. Category actions (`CATEGORY_CREATED`, `CATEGORY_VISIBILITY_CHANGED`) are written to the audit log by the Course module through the shared `AuditEvent`, not by an endpoint of this module. The audited way to remove a comment is UC-ADM-03.
@@ -79,7 +79,7 @@ flowchart LR
 4. The system checks that the account exists.
 5. The system checks that it is neither the Administrator's own account nor another Administrator account.
 6. The system checks that the account is not already in the requested status.
-7. The Account module changes the status. Locking also revokes the account's refresh tokens and increments the account's session version (`auth_version`), so every access token issued before is rejected at once.
+7. The Account module changes the status. Locking also revokes the account's refresh tokens, invalidates its unused password-reset links and increments the account's session version (`auth_version`), so every access token issued before is rejected at once.
 8. The system writes the audit entry `ACCOUNT_LOCKED` (or `ACCOUNT_UNLOCKED`) with the reason and the status before and after.
 9. The system publishes `AccountStatusChanged` in the same transaction; after the commit the Interaction module notifies the user.
 10. The system returns **200** with the account; the list shows the new status.
@@ -213,7 +213,7 @@ sequenceDiagram
 2. The system returns the matching courses whatever their status, the most recently updated first, 20 per page, from the Course module. Each item has the owner id and name.
 3. The Administrator selects **Hide** (or **Restore** on a Hidden course) and may type a reason.
 4. The Course module locks the course row (`SELECT ... FOR UPDATE`), checks that the course exists and whether it already has the requested status.
-5. The Course module checks that the change is an Administrator transition: only Published → Hidden, and Hidden → Published for a course that an Administrator hid. To restore, the course must have at least one chapter and one lesson with material.
+5. The Course module checks that the change is an Administrator transition: Published → Hidden, a course hidden by its owner → hidden by the Administrator, or Hidden → Published for a course that an Administrator hid. To restore, the course must have at least one chapter and one lesson with material.
 6. The Course module changes the status (hiding sets `hiddenByAdmin`, restoring clears it) and increments the course `version`. A hidden course leaves the catalogue at once.
 7. The system writes the audit entry `COURSE_HIDDEN` (or `COURSE_RESTORED`) with the reason and the status before and after.
 8. When the course was hidden, the system publishes `CourseHiddenByAdmin` in the same transaction; after the commit the Interaction module notifies the course owner.
@@ -225,7 +225,7 @@ sequenceDiagram
 - 2a. No course matches: the list is empty.
 - 3a. The requested status is missing or not `HIDDEN` / `PUBLISHED`, or the reason is longer than 500 characters: **400** `VALIDATION_ERROR`.
 - 4a. The course does not exist: **404** `COURSE_NOT_FOUND`.
-- 4b. The course already has the requested status: nothing changes, no audit entry; **200** with the course.
+- 4b. The course already has the requested status: nothing changes, no audit entry; **200** with the course. Exception: hiding a course that only its owner had hidden marks it as hidden by the Administrator, writes the audit entry and notifies the owner.
 - 5a. The change is Draft → Published (only the course team publishes a course), or Hide on a Draft course: **409** `INVALID_VISIBILITY_CHANGE`.
 - 5c. Restore, but the course was hidden by its owner and not by an Administrator: **409** `COURSE_NOT_HIDDEN_BY_ADMIN`.
 - 5d. The course was changed concurrently and the optimistic lock failed: **409** `COURSE_VERSION_CONFLICT`.
@@ -260,9 +260,9 @@ flowchart TD
     D3 -- "[visibility not HIDDEN or PUBLISHED, or reason over 500 characters]" --> X2("Server: answer 400 VALIDATION_ERROR"):::server --> E3(("●")):::final
     D3 -- "[body valid]" --> D4{" "}
     D4 -- "[course does not exist]" --> X3("Server: answer 404 COURSE_NOT_FOUND"):::server --> E4(("●")):::final
-    D4 -- "[course already has the requested status]" --> B2("Server: change nothing, write no audit entry, answer 200"):::server --> M1{" "}
+    D4 -- "[already has the requested status, except hiding an owner-hidden course]" --> B2("Server: change nothing, write no audit entry, answer 200"):::server --> M1{" "}
     D4 -- "[Draft to Published, or Draft to Hidden]" --> X4("Server: answer 409 INVALID_VISIBILITY_CHANGE"):::server --> E5(("●")):::final
-    D4 -- "[Published to Hidden]" --> B3("Server: the Course module sets the course Hidden and marks it hidden by the Administrator; it leaves the catalogue"):::server
+    D4 -- "[Published or owner-hidden to Hidden]" --> B3("Server: the Course module sets the course Hidden and marks it hidden by the Administrator; it leaves the catalogue"):::server
     B3 --> B4("Server: write the audit entry COURSE_HIDDEN in the same transaction"):::server
     B4 --> B7("Server: publish CourseHiddenByAdmin (delivered after the commit) and answer 200"):::server --> M1
     D4 -- "[Hidden to Published]" --> D5{" "}

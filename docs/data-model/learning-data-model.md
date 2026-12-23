@@ -1,14 +1,14 @@
 # Data Model — Learning Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23 (V4 creates the tables, V11 re-keys `sync_operations` and adds `payload_digest`, V20 adds an index on `processed_at`). The ERD image is an earlier snapshot: it predates V11 and the foreign keys of V4 described below.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V25 (V4 creates the tables, V11 re-keys `sync_operations` and adds `payload_digest`, V20 adds an index on `processed_at`). The ERD image is an earlier snapshot: it predates V11 and the foreign keys of V4 described below.
 
-Module: `learning` · Tables: `enrolments`, `lesson_progress`, `sync_operations` · Version 2026-10-31 (schema updated to V23)
+Module: `learning` · Tables: `enrolments`, `lesson_progress`, `sync_operations` · Version 2026-10-31 (schema updated to V25)
 
 Used by [learning-use-cases.md](../use-cases/learning-use-cases.md) and [API_REFERENCE.md](../api/API_REFERENCE.md). The project runs on PostgreSQL 17 (`docker-compose.yml`, CI).
 
 ## 1. ERD (Chen notation)
 
-[DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v23)
+[DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v25)
 
 The ERD is shared by the Learning module and the Administration module (AUDIT_ENTRY, PERFORMS; see the Administration data model). Its legend and constraints are printed under the diagram and repeated below.
 
@@ -76,7 +76,7 @@ One row per offline operation processed, keyed by (`user_id`, `operationId`) whe
 ```sql
 -- Learning module (UC-LRN-01..06, UC-OFF-04, UC-OFF-06).
 -- Mapped from the agreed ERD (Elmasri & Navathe, 9.1). Each column says which ERD element it comes from.
--- Current state after Flyway V1..V23 (V4 created the tables, V11 and V20 changed sync_operations).
+-- Current state after Flyway V1..V25 (V4 created the tables, V11 and V20 changed sync_operations).
 -- V4 declares cross-module FOREIGN KEYs to users, courses and lessons (ON DELETE CASCADE); see section 2.
 -- Every id is a UUID; course_id, lesson_id and last_lesson_id hold the ids issued by the Course module.
 

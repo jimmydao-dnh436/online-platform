@@ -59,10 +59,10 @@ flowchart LR
 - OQ-14 / BR-OFF-02: offline positions — the furthest position wins; a completed lesson stays completed.
 - BR-LRN-01: progress is calculated from the course's current lessons each time it is read; it is not stored.
 - BR-LRN-02: a video is completed automatically at 90 % watched; a document or a slide deck at 90 % read; a text lesson is never completed automatically. The threshold is configurable (`app.learning.completion-threshold-percent`, default 90). A video whose duration is unknown or zero counts as having reached the threshold.
-- Not in the SRS yet (proposed, implemented): an Administrator account and the course team of a course cannot enrol in it; a completed course cannot be left; a video watched less than the threshold cannot be marked as completed.
+- Not in the SRS yet (proposed, implemented): an Administrator account and the course team of a course cannot enrol in it; a course in a PRIVATE category takes no new enrolment (learners already enrolled keep their access); a completed course cannot be left; a video watched less than the threshold cannot be marked as completed.
 - Access to study endpoints needs an Active or Completed enrolment and, for the STUDENT course role, the permission `learning:study` (otherwise 403 `STUDY_FORBIDDEN`). Enrol and leave need the authority `enrolment:self` (otherwise 403 `ACCESS_DENIED`).
 
-**Implemented but without a use case here:** the offline practice endpoints of the `offline` module, `GET /api/v1/offline/practice-packages/{assessmentId}` (PRACTICE assessments only, with correct answers; `GRADED` gives 403 `OFFLINE_GRADED_DOWNLOAD_FORBIDDEN`) and `POST /api/v1/offline/sync` (up to 100 practice attempts, each answered `APPLIED`, `DUPLICATE` or `REJECTED` with its own code; the client score is validated but never stored as a grade). Both answer 403 `ACCOUNT_LOCKED` for a locked account. See API_REFERENCE.md.
+**Implemented but without a use case here:** the offline practice endpoints of the `offline` module, `GET /api/v1/offline/practice-packages/{assessmentId}` (PRACTICE assessments of a published course only, with correct answers; `GRADED` gives 403 `OFFLINE_GRADED_DOWNLOAD_FORBIDDEN`, an unpublished course 403 `COURSE_NOT_AVAILABLE`) and `POST /api/v1/offline/sync` (up to 100 practice attempts, each answered `APPLIED`, `DUPLICATE` or `REJECTED` with its own code; the client score is validated but never stored as a grade). Both answer 403 `ACCOUNT_LOCKED` for a locked account. See API_REFERENCE.md.
 
 ---
 
@@ -102,10 +102,11 @@ Enrol:
 - 2a. The user is an Administrator: **403** `ENROLMENT_FORBIDDEN`. The user lacks `enrolment:self`: **403** `ACCESS_DENIED`.
 - 3a. The course does not exist: **404** `COURSE_NOT_FOUND`.
 - 3b. The course is Draft or Hidden: **409** `COURSE_NOT_PUBLISHED`.
-- 4a. The user is in the course team: **403** `ENROLMENT_FORBIDDEN`.
+- 4a. The user is in the course team: **409** `COURSE_TEAM_CANNOT_ENROL`.
 - 5a. The user is already enrolled (Active or Completed): **409** `ALREADY_ENROLLED`.
 - 5b. The user had left the course: the same enrolment becomes Active again with its progress (it becomes Completed at once if every current lesson is already completed); the enrolment date is reset; **200**.
 - 5c. Two enrol requests arrive at the same time: one succeeds, the other receives **409** `ALREADY_ENROLLED`.
+- 5d. The course is in a PRIVATE category (first enrolment or enrolling again after leaving): **409** `COURSE_NOT_OPEN_FOR_ENROLMENT`.
 
 Leave:
 
@@ -141,9 +142,10 @@ flowchart TD
     D2 -- "[course exists]" --> D3{" "}
     D3 -- "[Draft or Hidden]" --> X3("Server: answer 409 COURSE_NOT_PUBLISHED"):::server --> E3(("●")):::final
     D3 -- "[Published]" --> D4{" "}
-    D4 -- "[user is in the course team]" --> X4("Server: answer 403 ENROLMENT_FORBIDDEN"):::server --> E4(("●")):::final
+    D4 -- "[user is in the course team]" --> X4("Server: answer 409 COURSE_TEAM_CANNOT_ENROL"):::server --> E4(("●")):::final
     D4 -- "[otherwise]" --> D5{" "}
     D5 -- "[Active or Completed enrolment]" --> X5("Server: answer 409 ALREADY_ENROLLED"):::server --> E5(("●")):::final
+    D5 -- "[not enrolled, category is PRIVATE]" --> X6("Server: answer 409 COURSE_NOT_OPEN_FOR_ENROLMENT"):::server --> E6(("●")):::final
     D5 -- "[Dropped enrolment]" --> B1("Server: set it Active again (lesson progress kept, OQ-05) and answer 200"):::server --> M1{" "}
     D5 -- "[no enrolment]" --> B2("Server: create an Active enrolment and answer 201"):::server --> M1
     M1 --> A9("PWA: show <b>Start learning</b> and add the course to My Courses"):::pwa --> E9(("●")):::final
@@ -175,7 +177,7 @@ sequenceDiagram
             S-->>C: error ENROLMENT_FORBIDDEN
             C-->>P: 403 ENROLMENT_FORBIDDEN
         end
-        S->>CM: findCourse(courseId)
+        S->>CM: lockForEnrolment(courseId), findCourse(courseId)
         CM-->>S: course or empty
         break course does not exist
             S-->>C: error COURSE_NOT_FOUND
@@ -188,14 +190,18 @@ sequenceDiagram
         S->>CM: isCourseTeamMember(courseId, userId)
         CM-->>S: true or false
         break user is in the course team
-            S-->>C: error ENROLMENT_FORBIDDEN
-            C-->>P: 403 ENROLMENT_FORBIDDEN
+            S-->>C: error COURSE_TEAM_CANNOT_ENROL
+            C-->>P: 409 COURSE_TEAM_CANNOT_ENROL
         end
         S->>DB: SELECT enrolment of (user, course)
         DB-->>S: enrolment or none
         break Active or Completed enrolment exists
             S-->>C: error ALREADY_ENROLLED
             C-->>P: 409 ALREADY_ENROLLED
+        end
+        break category of the course is PRIVATE
+            S-->>C: error COURSE_NOT_OPEN_FOR_ENROLMENT
+            C-->>P: 409 COURSE_NOT_OPEN_FOR_ENROLMENT
         end
         S->>CM: findOrderedLessons(courseId)
         CM-->>S: current lessons (for the progress in the answer)

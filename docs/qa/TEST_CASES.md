@@ -1,7 +1,7 @@
 # Test Case Specification — LearnAnywhere
 
 **Baseline Date:** 12 December 2026  
-**Target Release:** Modular Monolith Backend (Spring Boot 4.1.2 / PostgreSQL 17 / Flyway V1–V23) + React 19 / Vite 8 PWA Frontend  
+**Target Release:** Modular Monolith Backend (Spring Boot 4.1.2 / PostgreSQL 17 / Flyway V1–V25) + React 19 / Vite 8 PWA Frontend  
 **Related Documents:** [PRD](../PRD.md) · [Test Report](TEST_REPORT.md) · [Known Issues](KNOWN_ISSUES.md) · [Advanced Evaluation](../final/ADVANCED_EVALUATION.md)
 
 ---
@@ -16,7 +16,7 @@
 | **Frontend PWA Shell** | Playwright (`05-pwa-shell.spec.ts`) | 1 | **1 Passed** | Production build (`vite preview`, port 5176) |
 | **Static Quality Checks** | `eslint`, `tsc -b`, `vite build` | — | **Clean** | Node / Vite 8 |
 
-Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted branch `chore/readme-and-fixes`): **1,255 tests, 0 failures, 0 errors, 0 skipped**. The table above keeps the 12 December results; the Playwright layers were not rerun. See the [Test Report](TEST_REPORT.md).
+Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted branch `chore/readme-and-fixes`): **1,255 tests, 0 failures, 0 errors, 0 skipped**. A backend `clean verify` on PostgreSQL 17 in December 2026 (Flyway V1–V25) ran **1,327 tests, 0 failures, 0 errors, 0 skipped**. The table above keeps the 12 December results; the Playwright layers were not rerun. See the [Test Report](TEST_REPORT.md).
 
 ---
 
@@ -31,7 +31,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | **TC-ACC-03** | FR-ACC-02 | Login, token refresh rotation & reuse detection | Registered active user | 1. `POST /auth/login` -> get pair 1.<br>2. `POST /auth/refresh` -> get pair 2.<br>3. Replay refresh token 1. | Step 1–2: `200 OK`. Step 3: `401 INVALID_REFRESH_TOKEN` and all active refresh tokens of the user are revoked. | BE (`AuthFlowIntegrationTest`) — **PASS** |
 | **TC-ACC-04** | FR-ACC-03 | Immediate JWT revocation on password change / reset / lock | Logged-in user holding valid access token | 1. Change password (`PUT /auth/me/password`) or Admin locks account.<br>2. Call `GET /auth/me` with old access token. | `users.auth_version` increments; step 2 fails immediately with `401 TOKEN_REVOKED` (or `ACCOUNT_LOCKED`). | BE (`AccountStateFilter`) — **PASS** |
 | **TC-ACC-05** | FR-ACC-05 | Rate limiting on public auth endpoints | Fresh rate-limit window | Send 6 consecutive `POST /auth/login` requests for the same IP + identifier within 1 minute. | First 5 processed normally; 6th rejected with `429 RATE_LIMIT_EXCEEDED`. | BE (`RateLimitFilter`) — **PASS** |
-| **TC-ACC-06** | NFR-SEC | Endpoint RBAC matrix & UI route guards | Guest, `USER`, `ADMIN` accounts | 1. Run `ApiPermissionMatrixMvcTest` across all 91 endpoints.<br>2. Guest visits `/learn` & `/admin`; `USER` visits `/admin`. | All endpoints enforce exact RBAC permissions; UI redirects Guest to `/auth/login` and shows `403` to `USER` on `/admin`. | BE + E2E (`02-authz-negative`) — **PASS** |
+| **TC-ACC-06** | NFR-SEC | Endpoint RBAC matrix & UI route guards | Guest, `USER`, `ADMIN` accounts | 1. Run `ApiPermissionMatrixMvcTest` across all 93 endpoints.<br>2. Guest visits `/learn` & `/admin`; `USER` visits `/admin`. | All endpoints enforce exact RBAC permissions; UI redirects Guest to `/auth/login` and shows `403` to `USER` on `/admin`. | BE + E2E (`02-authz-negative`) — **PASS** |
 
 ---
 
@@ -43,7 +43,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | **TC-CRS-02** | FR-CRS-03 | Publish validation & optimistic version conflict | Owner has a `DRAFT` course | 1. Attempt publish with 0 lessons.<br>2. Add section + valid lesson, publish with `expectedVersion`.<br>3. Submit metadata `PATCH` with stale `expectedVersion`. | Step 1: `409 COURSE_NOT_READY_TO_PUBLISH`.<br>Step 2: `200 OK`, status `PUBLISHED`.<br>Step 3: `409 COURSE_VERSION_CONFLICT`. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-CRS-03** | FR-CRS-04 | Content structure lock after publish | `PUBLISHED` course | Owner attempts to add/edit/delete/reorder a section or lesson. | Rejected with `409 COURSE_CONTENT_LOCKED`. | BE (`CourseContentLockPostgresTest`) — **PASS** |
 | **TC-CRS-04** | FR-CRS-04 | Reject unsafe lesson/thumbnail URLs | Owner editing `DRAFT` course | Submit `thumbnailUrl` or `contentUrl` with `javascript:alert(1)` scheme. | Rejected with `400 VALIDATION_ERROR`. | BE (`HttpUrls` validation) — **PASS** |
-| **TC-CRS-05** | FR-CRS-05 | Course team management & concurrency cap | Owner of a course; active user | Add TA (`canGrade: true`), toggle `canGrade`, attempt to add owner or exceed `max-members` concurrently. | Valid add returns `201`; owner add returns `409 CANNOT_ADD_OWNER`; concurrent adds serialized via `FOR UPDATE` without exceeding limit. | BE (`CourseTeamService`) — **PASS** |
+| **TC-CRS-05** | FR-CRS-05 | Course team management & concurrency cap | Owner of a course; active user | Add TA (`canGrade: true`), toggle `canGrade`, attempt to add owner or exceed `max-members` concurrently. | Valid add returns `201`; owner add returns `409 CANNOT_ADD_OWNER`; adding a learner of the course returns `409 TEAM_USER_ENROLLED`; concurrent adds serialized via `FOR UPDATE` without exceeding limit. | BE (`CourseTeamService`) — **PASS** |
 
 ---
 
@@ -51,7 +51,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 
 | TC-ID | Req | Scenario | Preconditions | Steps | Expected Result | Layer & Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **TC-LRN-01** | FR-LRN-01 | Self-enrol, leave & re-enrol preserving progress | `PUBLISHED` course; active `USER` | 1. `POST /learning/courses/{id}/enrolment`.<br>2. Complete lesson 1.<br>3. `DELETE .../enrolment`.<br>4. Re-enrol. | Step 1: `201`. Step 3: `204` (status `DROPPED`). Step 4: `200`, previous lesson completion preserved. Admin & course team get `403 ENROLMENT_FORBIDDEN`. | BE + E2E (`01-happy-path`, `02-authz-negative`) — **PASS** |
+| **TC-LRN-01** | FR-LRN-01 | Self-enrol, leave & re-enrol preserving progress | `PUBLISHED` course; active `USER` | 1. `POST /learning/courses/{id}/enrolment`.<br>2. Complete lesson 1.<br>3. `DELETE .../enrolment`.<br>4. Re-enrol. | Step 1: `201`. Step 3: `204` (status `DROPPED`). Step 4: `200`, previous lesson completion preserved. Admin gets `403 ENROLMENT_FORBIDDEN`; the course team gets `409 COURSE_TEAM_CANNOT_ENROL`. | BE + E2E (`01-happy-path`, `02-authz-negative`) — **PASS** |
 | **TC-LRN-02** | FR-LRN-02, 03 | Online position save, auto-completion & course completion | Enrolled learner in course with video (600s) & text lessons | 1. `PUT .../position` with `positionSeconds: 550` (>= 90%).<br>2. `POST .../complete` on final text lesson.<br>3. `GET .../resume` and `GET .../progress`. | Video auto-completes; final lesson transitions enrolment to `COMPLETED` (100%) and publishes `CourseCompleted` event. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-LRN-03** | FR-LRN-05 | Offline sync: furthest-wins & idempotent replay | Enrolled learner at 400s online | 1. `POST /learning/sync` with `op1` (200s) and `op2` (570s + complete).<br>2. Replay exact same `op2` (lost-ACK simulation).<br>3. Replay `op2` ID with modified payload. | Step 1: `op1` -> `IGNORED`, `op2` -> `APPLIED`.<br>Step 2: `DUPLICATE` (`previousStatus: APPLIED`), no duplicate DB write.<br>Step 3: `REJECTED` (`OPERATION_ID_REUSED`). | BE (`SyncAtomicityPostgresTest`) + E2E (`03-offline-sync`) — **PASS** |
 | **TC-LRN-04** | FR-LRN-05 | Cross-account receipt isolation | Learner A & Learner B enrolled | Learner A syncs `operationId = X`; Learner B syncs `operationId = X`. | Both succeed independently because receipt PK is `(user_id, operation_id)`. | BE (`OfflineSyncServiceTest`) — **PASS** |
@@ -65,7 +65,7 @@ Later backend run: 21 December 2026, `./mvnw verify` on PostgreSQL (uncommitted 
 | **TC-ASM-01** | FR-ASM-01 | Author & publish assessment (MC + Essay) | Course owner | Create `DRAFT` `GRADED` assessment -> add MC & Essay questions -> `POST .../publish`. | `totalPoints` recomputed; publish succeeds (`200`); subsequent edits fail with `409 ASSESSMENT_LOCKED`. | BE + E2E (`01-happy-path`) — **PASS** |
 | **TC-ASM-02** | FR-ASM-02 | Concurrent `startAttempt` respects `maxAttempts` | Published assessment with `maxAttempts = 1` | Fire concurrent `POST /assessments/{id}/attempts` requests for the same student. | Serialized via `FOR UPDATE` on assessment row; only 1 attempt created (`201`), concurrent/subsequent call resumes (`200`) or returns `403 MAX_ATTEMPTS_EXCEEDED`. | BE (`AssessmentPostgresTest`) — **PASS** |
 | **TC-ASM-03** | FR-ASM-02, 03 | Autosave draft concurrency & deadline auto-expiry | Open timed attempt | 1. `PUT /attempts/{id}/answers` with `revision: 0` then stale `revision: 0`.<br>2. Advance clock past `deadlineAt + grace` and run `AttemptExpiryService`. | Stale autosave returns `409 DRAFT_REVISION_CONFLICT`; expiry job submits saved draft with `auto_submitted = true`. | BE (`AssessmentPostgresTest`) — **PASS** |
-| **TC-ASM-04** | FR-ASM-04 | Partial essay grading, `NOWAIT` lock & result visibility | `SUBMITTED` `GRADED` attempt with 1 MC + 1 Essay | 1. Student calls `GET /attempts/{id}/result` while the essay is ungraded.<br>2. Owner/TA (`can_grade=true`) grades the essay (`PUT .../grade`).<br>3. Student calls `GET .../result` again. | Step 1: status `SUBMITTED`, partial `totalScore` (MC points), essay `earnedPoints` null, keys hidden.<br>Step 2: status becomes `GRADED`.<br>Step 3: full score and feedback shown; keys stay hidden for `GRADED`. (Updated for owner decision 21/12/2026: no publish step; the earlier PASS refers to the old flow, so the E2E and UI specs must be rerun.) | BE + E2E (`01-happy-path`) + UI (`04-assessment-ui`) — **Needs rerun** |
+| **TC-ASM-04** | FR-ASM-04 | Partial essay grading, `NOWAIT` lock & result visibility | `SUBMITTED` `GRADED` attempt with 1 MC + 1 Essay | 1. Student calls `GET /attempts/{id}/result` while the essay is ungraded.<br>2. Owner/TA (`can_grade=true`) reads `GET .../grading` and grades the essay (`PUT .../grade` with its `version` as `expectedVersion`).<br>3. Student calls `GET .../result` again. | Step 1: status `SUBMITTED`, partial `totalScore` (MC points), essay `earnedPoints` null, keys hidden.<br>Step 2: status becomes `GRADED`.<br>Step 3: full score and feedback shown; keys stay hidden for `GRADED`. (Updated for owner decision 21/12/2026: no publish step; the earlier PASS refers to the old flow, so the E2E and UI specs must be rerun.) | BE + E2E (`01-happy-path`) + UI (`04-assessment-ui`) — **Needs rerun** |
 
 ---
 

@@ -1,8 +1,8 @@
 # Data Model — RBAC (Roles and Permissions)
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. V8 creates `roles`, `permissions` and `role_permissions` and seeds them; V16 adds one grant; V21 adds one permission and two grants; V23 deletes the permission `assessment:grades:publish` and its grant. No migration alters the table structure after V8. There is no ERD image; section 1 is a text sketch.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V25. V8 creates `roles`, `permissions` and `role_permissions` and seeds them; V16 adds one grant; V21 adds one permission and two grants; V23 deletes the permission `assessment:grades:publish` and its grant; V25 adds the permission `course:content:read` and two grants. No migration alters the table structure after V8. There is no ERD image; section 1 is a text sketch.
 
-Module: `shared` (package `shared.security.rbac`) · Tables: `roles`, `permissions`, `role_permissions` · Version 2026-12-12 (schema updated to V23)
+Module: `shared` (package `shared.security.rbac`) · Tables: `roles`, `permissions`, `role_permissions` · Version 2026-12-23 (schema updated to V25)
 
 The tables answer one question: which role holds which permission. They are read once at startup by `RbacTablesReader`, validated against the Java enums `RoleCode` and `Permission` by `RolePermissionRegistry`, and never written by the application at run time. Changing the matrix is a new Flyway migration (INSERT or DELETE on `role_permissions`), not an endpoint change. The project runs on PostgreSQL 17 (`docker-compose.yml`, CI); this document was not checked against a running database (written from the migrations and the code, no database was run).
 
@@ -40,7 +40,7 @@ Five rows (seed V8): `ACCOUNT`, `ADMIN` (PLATFORM) and `COURSE_ADMIN`, `INSTRUCT
 
 ### permissions
 
-Sixteen rows: fifteen from V8 (the sixteenth V8 permission, `assessment:grades:publish`, was deleted by V23) and `discussion:moderate` from V21. The set must equal the enum `Permission`. For PLATFORM permissions the code is also the authority name given to Spring Security, so `@PreAuthorize("hasAuthority('category:manage')")` works.
+Seventeen rows: fifteen from V8 (the sixteenth V8 permission, `assessment:grades:publish`, was deleted by V23), `discussion:moderate` from V21 and `course:content:read` from V25. The set must equal the enum `Permission`. For PLATFORM permissions the code is also the authority name given to Spring Security, so `@PreAuthorize("hasAuthority('category:manage')")` works.
 
 | Code | Scope | Added in |
 |---|---|---|
@@ -60,10 +60,11 @@ Sixteen rows: fifteen from V8 (the sixteenth V8 permission, `assessment:grades:p
 | `assessment:grade` | COURSE | V8 |
 | `assessment:take` | COURSE | V8 |
 | `discussion:moderate` | COURSE | V21 |
+| `course:content:read` | COURSE | V25 |
 
 ### role_permissions
 
-Seed matrix after V8, V16, V21 and V23: 18 rows (15 from V8, 1 from V16, 2 from V21).
+Seed matrix after V8, V16, V21, V23 and V25: 20 rows (15 from V8, 1 from V16, 2 from V21, 2 from V25).
 
 | Role | Permission | Source |
 |---|---|---|
@@ -81,8 +82,10 @@ Seed matrix after V8, V16, V21 and V23: 18 rows (15 from V8, 1 from V16, 2 from 
 | `COURSE_ADMIN` | `assessment:publish` | V8 |
 | `COURSE_ADMIN` | `assessment:grade` | V8 |
 | `COURSE_ADMIN` | `discussion:moderate` | V21 |
+| `COURSE_ADMIN` | `course:content:read` | V25 |
 | `INSTRUCTOR` | `course:learners:read` | V16 |
 | `INSTRUCTOR` | `discussion:moderate` | V21 |
+| `INSTRUCTOR` | `course:content:read` | V25 |
 | `STUDENT` | `learning:study` | V8 |
 | `STUDENT` | `assessment:take` | V8 |
 
@@ -94,16 +97,16 @@ Per role, the effective grants in the table:
 |---|---|
 | `ACCOUNT` | `course:create`, `enrolment:self` |
 | `ADMIN` | `category:manage`, `course:moderate` |
-| `COURSE_ADMIN` | `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade`, `discussion:moderate` |
-| `INSTRUCTOR` | `course:learners:read`, `discussion:moderate` (plus `assessment:grade` per assistant through `can_grade`, not a row) |
+| `COURSE_ADMIN` | `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `course:learners:read`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade`, `discussion:moderate`, `course:content:read` |
+| `INSTRUCTOR` | `course:learners:read`, `discussion:moderate`, `course:content:read` (plus `assessment:grade` per assistant through `can_grade`, not a row) |
 | `STUDENT` | `learning:study`, `assessment:take` |
 
-Design decisions recorded in the migrations: `INSTRUCTOR` has no `course:update` because `CourseApi.canManageCourse` is backed by it and also drives announcements and deadline reminders, so those stay owner-only; V21 added `discussion:moderate` so assistants can moderate comments without `course:update`.
+Design decisions recorded in the migrations: `INSTRUCTOR` has no `course:update` because `CourseApi.canManageCourse` is backed by it and also drives announcements and deadline reminders, so those stay owner-only; V21 added `discussion:moderate` so assistants can moderate comments without `course:update`; V25 added `course:content:read` so assistants can read the outline and lessons while writing stays with `course:content:update` (owner only).
 
 ## 4. Database schema
 
 ```sql
--- RBAC core. Current state after Flyway V1..V23 (V8 structure and seed, V16 and V21 add grants, V23 removes one permission).
+-- RBAC core. Current state after Flyway V1..V25 (V8 structure and seed, V16, V21 and V25 add grants, V23 removes one permission).
 
 CREATE TABLE roles (
     code  VARCHAR(40) PRIMARY KEY,
@@ -125,7 +128,7 @@ CREATE TABLE role_permissions (
     CONSTRAINT fk_role_permissions_permission FOREIGN KEY (permission_code) REFERENCES permissions (code)
 );
 -- No secondary indexes: the tables hold a few dozen rows and are read whole at startup.
--- Seed rows: see section 3 (V8, V16, V21, V23).
+-- Seed rows: see section 3 (V8, V16, V21, V23, V25).
 ```
 
 ## 5. Startup consistency check

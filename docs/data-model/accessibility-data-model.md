@@ -1,8 +1,8 @@
 # Data Model — Accessibility Module
 
-> **Schema status.** The table and the SQL in section 4 match Flyway V1–V23. `user_preferences` is created in V5 and no later migration changes it. There is no ERD image; section 1 is a text sketch.
+> **Schema status.** The table and the SQL in section 4 match Flyway V1–V25. `user_preferences` is created in V5 and no later migration changes it. There is no ERD image; section 1 is a text sketch.
 
-Module: `accessibility` · Tables: `user_preferences` · Version 2026-12-12 (schema updated to V23)
+Module: `accessibility` · Tables: `user_preferences` · Version 2026-12-12 (schema updated to V25)
 
 The module stores one display-preference record per user: font scale, theme and high contrast. The project runs on PostgreSQL 17 (`docker-compose.yml`, CI); this document was not checked against a running database (written from the migration and the code, no database was run).
 
@@ -40,7 +40,7 @@ One row per user who changed a preference.
 
 ```sql
 -- Accessibility module: display preferences of a user.
--- Current state after Flyway V1..V23 (V5 created the table; later migrations do not change it).
+-- Current state after Flyway V1..V25 (V5 created the table; later migrations do not change it).
 
 CREATE TABLE user_preferences (
     user_id       UUID        PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,

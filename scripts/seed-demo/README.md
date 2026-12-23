@@ -1,6 +1,6 @@
 # Reusable learning content for a local review
 
-This is a **manual** seed for the current Spring Boot API. It does not run at application startup, use the legacy `demo` profile, or bypass business rules with direct SQL. Titles and lesson copy are original educational content and contain no “demo” labels. The data is intended for a disposable local/staging database, not production.
+This is a **manual** seed for the current Spring Boot API. It does not run at application startup and does not bypass business rules with direct SQL. Titles and lesson copy are original educational content and contain no “demo” labels. The data is intended for a disposable local/staging database, not production.
 
 It prepares three public categories, three published courses, twelve text lessons in six sections, and four published assessments (three PRACTICE and one GRADED, eight questions in total). It also creates two fictional accounts and enrols the learner in all three courses:
 
@@ -15,7 +15,7 @@ Both addresses use the reserved `example.org` domain; no real person receives ma
 
 ## Run
 
-Start the **normal** backend profile with PostgreSQL and migrations V1–V23. Do not use `spring.profiles.active=demo`: that old profile resets tables and uses stand-in services. From the repository root, with Node.js 20 or newer:
+Start the backend with PostgreSQL; Flyway applies migrations V1–V25. From the repository root, with Node.js 20 or newer:
 
 ```powershell
 node scripts/seed-demo/seed.mjs --check

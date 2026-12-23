@@ -1,8 +1,8 @@
 # Data Model — Administration Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23 (`audit_entries` and `audit_entry_details` are created in V4; V19 widens the `action` and `target_type` CHECK constraints). The ERD image is an earlier snapshot: it predates V19 and the foreign keys of V4 described below.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V25 (`audit_entries` and `audit_entry_details` are created in V4; V19 widens the `action` and `target_type` CHECK constraints). The ERD image is an earlier snapshot: it predates V19 and the foreign keys of V4 described below.
 
-Module: `admin` · Tables: `audit_entries`, `audit_entry_details` · Version 2026-10-31 (schema updated to V23)
+Module: `admin` · Tables: `audit_entries`, `audit_entry_details` · Version 2026-10-31 (schema updated to V25)
 
 Used by [administration-use-cases.md](../use-cases/administration-use-cases.md) and [API_REFERENCE.md](../api/API_REFERENCE.md). The project runs on PostgreSQL 17 (`docker-compose.yml`, CI).
 
@@ -10,7 +10,7 @@ The Administration module stores only the audit log. Accounts, courses, reports 
 
 ## 1. ERD (Chen notation)
 
-See the full V1–V23 ERD in [DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v23)
+See the full V1–V25 ERD in [DATA_MODEL.md](../final/DATA_MODEL.md#full-entity-relationship-diagram-flyway-v1v25)
 
 The ERD is shared with the Learning module. This module owns AUDIT_ENTRY and PERFORMS (top left); the rest is described in the Learning data model.
 
@@ -70,7 +70,7 @@ Zero or more rows per entry. Keys used: `before` and `after` (status values) for
 ```sql
 -- Administration module (UC-ADM-01..05): the audit log.
 -- Mapped from the ERD (Elmasri & Navathe, 9.1). Each column says which ERD element it comes from.
--- Current state after Flyway V1..V23 (V4 created the tables, V19 replaced the two CHECK constraints).
+-- Current state after Flyway V1..V25 (V4 created the tables, V19 replaced the two CHECK constraints).
 -- actor_id has a real FOREIGN KEY to users (V4); target_id has none (several target types).
 
 -- Entity AUDIT_ENTRY and the 1:N relationship PERFORMS (foreign key on the N side)

@@ -1,7 +1,7 @@
 # LearnAnywhere API Reference
 
 Base URL: `/api/v1`. Format: JSON (`application/json`), UUID identifiers, ISO-8601 UTC timestamps.
-This document is derived from the backend source (Spring Boot, Spring Security, Spring Modulith, PostgreSQL, Flyway V1 to V23).
+This document is derived from the backend source (Spring Boot, Spring Security, Spring Modulith, PostgreSQL, Flyway V1 to V25).
 Every endpoint section lists access rule, request, response, errors, the logic in execution order, and the backend technique involved.
 
 ## Endpoint index
@@ -53,6 +53,7 @@ Every endpoint section lists access rule, request, response, errors, the logic i
 - `POST /api/v1/instructor/courses/{courseId}/team`
 - `PATCH /api/v1/instructor/courses/{courseId}/team/{userId}`
 - `DELETE /api/v1/instructor/courses/{courseId}/team/{userId}`
+- `GET /api/v1/instructor/assisted-courses`
 - `GET /api/v1/instructor/courses/{courseId}/sections`
 - `POST /api/v1/instructor/courses/{courseId}/sections`
 - `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}`
@@ -104,6 +105,7 @@ Every endpoint section lists access rule, request, response, errors, the logic i
 - `POST /api/v1/attempts/{attemptId}/submit`
 - `PUT /api/v1/attempts/{attemptId}/grade`
 - `GET /api/v1/attempts/{attemptId}/result`
+- `GET /api/v1/me/attempts`
 
 **Module: interaction**
 
@@ -145,7 +147,7 @@ Every endpoint section lists access rule, request, response, errors, the logic i
 |---|---|
 | Scheme | Stateless bearer token: `Authorization: Bearer <accessToken>`. No cookie, no server session, CSRF disabled for that reason (`SecurityConfig`). |
 | Access token | Signed JWT, lifetime `app.jwt.access-token-ttl` = 15 minutes, issuer `online-platform`. Claims: `sub` (user id), `email`, `roles` (platform roles `USER` / `ADMIN`), `ver` (account session version). |
-| Refresh token | Opaque, lifetime `app.jwt.refresh-token-ttl` = 7 days, rotated on every refresh, reuse of an old token is detected (see the auth section). Returned in the response body, not in a cookie. |
+| Refresh token | Opaque, lifetime `app.jwt.refresh-token-ttl` = 7 days, rotated on every refresh, reuse of an already rotated token is detected (see the auth section). Returned in the response body, not in a cookie. |
 | Public routes | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`; `GET /courses`, `GET /courses/{slug}`, `GET /categories`. Swagger and `/v3/api-docs` are public but disabled unless `SPRINGDOC_ENABLED=true`. |
 | Everything else | `anyRequest().authenticated()`; `/api/v1/admin/**` additionally requires platform role `ADMIN` (`hasRole("ADMIN")`). |
 | Invalid token | A bad, forged or expired bearer token gets `401` even on a public route, because `BearerTokenAuthenticationFilter` runs before the authorization rules. A client with a stale token must refresh instead of being treated as a guest. The 401 body of that filter is empty (Spring Security entry point). |
@@ -169,14 +171,14 @@ The public POST auth routes skip this filter so a client holding a revoked token
 
 | Bucket | Key | Capacity per minute |
 |---|---|---|
-| Per identity | endpoint + client IP + normalised `identifier`/`email`/`username` from the JSON body | 5 |
+| Per identity | endpoint + client IP + the normalised field that endpoint itself uses: `identifier` (login) or `email` (register, forgot-password) | 5 |
 | Per IP | endpoint + client IP | 60 |
 
-When the body gives no usable identity (reset-password, malformed or oversized body) the identity is empty, which falls back to the stricter 5 per IP rule. The client address is `request.getRemoteAddr()`; `X-Forwarded-For` is not trusted. The IP bucket is checked first so a refused scan does not allocate identity buckets. Refusal: `429 RATE_LIMIT_EXCEEDED`, written directly by the filter. `PUT /auth/me/password` has its own per-user limit of 5 per minute inside the service, same code. The limiter is per instance; a multi-instance deployment needs a shared store.
+When the body gives no usable identity (reset-password, malformed or oversized body) the identity is empty, which falls back to the stricter 5 per IP rule. The client address is `request.getRemoteAddr()`; `X-Forwarded-For` is not trusted. Routes are matched with the same path matcher as the authorization rules (on the decoded path), so a percent-encoded spelling of a limited path is counted too. The IP bucket is checked first so a refused scan does not allocate identity buckets. Refusal: `429 RATE_LIMIT_EXCEEDED`, written directly by the filter. `PUT /auth/me/password` has its own per-user limit of 5 per minute inside the service, same code. The limiter is per instance; a multi-instance deployment needs a shared store.
 
 ### 0.4 Authorization model (RBAC)
 
-Authorization is permission based. Roles map to permissions in three tables (`roles`, `permissions`, `role_permissions`, seeded by Flyway V8, V16, V21; V23 removes `assessment:grades:publish`) and are loaded into an immutable registry (`RolePermissionRegistry`) at startup. Startup fails if the `Permission` enum and the table differ, so a permission cannot be used without being seeded.
+Authorization is permission based. Roles map to permissions in three tables (`roles`, `permissions`, `role_permissions`, seeded by Flyway V8, V16, V21, V25; V23 removes `assessment:grades:publish`) and are loaded into an immutable registry (`RolePermissionRegistry`) at startup. Startup fails if the `Permission` enum and the table differ, so a permission cannot be used without being seeded.
 
 | Scope | Role | Who has it | Source |
 |---|---|---|---|
@@ -191,7 +193,7 @@ Authorization is permission based. Roles map to permissions in three tables (`ro
 | `course:create`, `enrolment:self` | ACCOUNT |
 | `category:manage`, `course:moderate` | ADMIN |
 | `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`, `assessment:create`, `assessment:update`, `assessment:publish`, `assessment:grade` | COURSE_ADMIN |
-| `course:learners:read`, `discussion:moderate` | COURSE_ADMIN, INSTRUCTOR |
+| `course:content:read`, `course:learners:read`, `discussion:moderate` | COURSE_ADMIN, INSTRUCTOR |
 | `learning:study`, `assessment:take` | STUDENT |
 
 Extra rule: an INSTRUCTOR whose `course_team_members.can_grade` flag is on also holds `assessment:grade` (`AccessPolicy`, `CourseRoles.canGrade`). Course-scoped permissions are evaluated in the service of the module that owns the resource (the course id is looked up from the resource), because the path often contains only the resource id. Platform permissions are checked at the endpoint with `@PreAuthorize("hasAuthority('...')")`. Ownership rules ("this attempt belongs to the caller") are separate business rules, not RBAC. `ApiPermissionMatrixMvcTest` fails if any endpoint has no declared permission row.
@@ -220,11 +222,11 @@ Validation errors add `errors`, a map of field to message. Clients must branch o
 | 401 | `TOKEN_REVOKED`, `ACCOUNT_LOCKED` | section 0.2 |
 | 429 | `RATE_LIMIT_EXCEEDED` | section 0.3 |
 
-Handlers: `pkg.exception.GlobalExceptionHandler` (user module), `shared.error.ApiExceptionHandler` (course, learning, assessment, offline, interaction, admin, accessibility; highest precedence inside those packages), `pkg.exception.FrameworkExceptionHandler` (404, 405, 415, missing parameter, and `400 VALIDATION_ERROR` with an `errors` map when a constraint on a single controller parameter fails). Module business errors are thrown as `ApiException(status, code, message)` and carry their own codes, listed per endpoint.
+Handlers, both in `shared.error`: `ApiExceptionHandler` (every controller, including the account endpoints, whose error bodies therefore carry `type` like all others) and `FrameworkExceptionHandler` (lowest precedence: 404, 405, 415, missing parameter, and `400 VALIDATION_ERROR` with an `errors` map when a constraint on a single controller parameter fails). Module business errors are thrown as `ApiException(status, code, message)` and carry their own codes, listed per endpoint.
 
 ### 0.6 Pagination
 
-Page number is 0-based. Default size 20, maximum 50 (`shared.web.Pages`); a smaller than 1 size becomes the default, a larger one is capped, a negative page becomes 0. Paged responses have the shape `{ "content": [...], "page": { "size", "number", "totalElements", "totalPages" } }` unless an endpoint states otherwise.
+Page number is 0-based. Default size 20, maximum 50 (`shared.web.Pages`); a smaller than 1 size becomes the default, a larger one is capped, a negative page becomes 0, and a very large page number is limited so that the row offset fits an `int` (the result is simply an empty page). Paged responses have the shape `{ "content": [...], "page": { "size", "number", "totalElements", "totalPages" } }` unless an endpoint states otherwise.
 
 ### 0.7 URL fields
 
@@ -282,7 +284,7 @@ No token is returned; the client must call `/login`.
 1. `RateLimitFilter` (identity = email) -> `@Valid` binding by `AuthController`.
 2. `RegisterService.register` (`@Transactional`): `existsByEmail` -> 409; `existsByUsernameCaseInsensitive` -> 409 (cheap checks before hashing).
 3. Build `UserEntity`; BCrypt-hash password (`PasswordEncoder`); role/status keep defaults USER/ACTIVE (client cannot choose).
-4. `saveAndFlush` so a unique-index violation surfaces inside the method; `DataIntegrityViolationException` with constraint name containing `uq_users_email` / `uq_users_username` is translated to the 409 codes; any other violation propagates (ends as 409 `CONCURRENT_UPDATE` via `GlobalExceptionHandler`).
+4. `saveAndFlush` so a unique-index violation surfaces inside the method; `DataIntegrityViolationException` with constraint name containing `uq_users_email` / `uq_users_username` is translated to the 409 codes; any other violation propagates (ends as 409 `CONCURRENT_UPDATE` via `ApiExceptionHandler`).
 5. Return `ProfileResponse` (no hash, no token). No event or audit entry.
 **Backend techniques:** BCrypt hashing (`PasswordConfig`); DB unique partial indexes (`WHERE deleted_at IS NULL`, V1) as the real uniqueness guarantee with check-then-insert as fast path; `lower(username)` index matched by an explicit `lower(...)` JPQL; ASCII-only password cap so 72 chars = 72 BCrypt bytes; in-memory rate limiting.
 
@@ -317,7 +319,7 @@ No token is returned; the client must call `/login`.
 | HTTP | code | when |
 |---|---|---|
 | 400 | VALIDATION_ERROR | missing/blank field, identifier > 255 |
-| 401 | INVALID_CREDENTIALS | password > 72 bytes; unknown identifier; wrong password (indistinguishable) |
+| 401 | INVALID_CREDENTIALS | password > 72 bytes; unknown identifier; wrong password (indistinguishable); the password was changed or reset, or the account deleted, while the request was being checked |
 | 403 | ACCOUNT_LOCKED | password correct but status LOCKED |
 | 429 | RATE_LIMIT_EXCEEDED | rate limit |
 
@@ -326,7 +328,7 @@ No token is returned; the client must call `/login`.
 2. `LoginService.login` (`@Transactional`): `fitsBcryptLimit` else 401.
 3. `AuthenticationManager.authenticate` -> `AuthUserDetailsService.loadUserByUsername` (`findByEmail` if identifier has `@`, else `findByUsernameCaseInsensitive`; soft-deleted rows invisible via `@SQLRestriction`) -> `DaoAuthenticationProvider` BCrypt compare. `BadCredentialsException` -> 401 `INVALID_CREDENTIALS`.
 4. Only after the password matched: `user.locked()` -> 403 `ACCOUNT_LOCKED` (so lock state is not leaked to guessers). `AuthUserDetails` keeps Spring's account flags true on purpose.
-5. `TokenIssuer.issueFor`: JWT with `roles=[role]`, `ver=users.auth_version`; `RefreshTokenService.issue` inserts a new `refresh_tokens` row (one per login/device) in the same transaction.
+5. The account row is locked (`FOR NO KEY UPDATE`) and read again: a lock, deletion or password change committed meanwhile is refused. 6. `TokenIssuer.issueFor`: JWT with `roles=[role]`, `ver=users.auth_version`; `RefreshTokenService.issue` inserts a new `refresh_tokens` row (one per login/device) in the same transaction. Failures are logged as `security_event=LOGIN_FAILED` with the user id only (no identifier, password or token).
 **Backend techniques:** Spring Security `AuthenticationManager`/`UserDetailsService`; BCrypt; JWT HS256 via `JwtEncoder` with `ver` claim tied to `users.auth_version`; refresh token hashed with SHA-256 (random 256-bit, so a fast hash suffices); same error for unknown user and wrong password; rate limit per IP+identifier.
 
 ### `POST /api/v1/auth/refresh`
@@ -348,18 +350,18 @@ No token is returned; the client must call `/login`.
 | HTTP | code | when |
 |---|---|---|
 | 400 | VALIDATION_ERROR | blank / > 512 chars / bad JSON |
-| 401 | INVALID_REFRESH_TOKEN | hash not found; token already revoked (reuse); token expired; account deleted; lost a concurrent-refresh race |
+| 401 | INVALID_REFRESH_TOKEN | hash not found; token already revoked (for any reason); token expired; account deleted |
 | 403 | ACCOUNT_LOCKED | account LOCKED (token not consumed) |
 
 **Logic:**
 1. `RefreshService.refresh` is `@Transactional(noRollbackFor = ApiException.class)`.
-2. `RefreshTokenService.findByRawToken` (SHA-256 of the raw value, unique index `uq_refresh_tokens_hash`) -> else 401.
-3. `revokedAt != null` -> reuse: `revokeAllOfUser(userId)` (UPDATE ... WHERE revoked_at IS NULL) then 401. `noRollbackFor` keeps that revocation committed although the 401 is thrown.
+2. `RefreshTokenService.findOwner` (SHA-256 of the raw value, unique index `uq_refresh_tokens_hash`) -> else 401; then the account row is locked (`FOR NO KEY UPDATE`) before the token is read, so a concurrent refresh, logout, password change or lock is ordered against this call.
+3. `revokedAt != null` -> 401. If `revoked_reason` (V24) is `ROTATED`, or NULL (revoked before the reason was recorded), this is reuse: every session of the user is revoked with reason `REUSE_DETECTED` (`noRollbackFor` keeps that revocation committed although the 401 is thrown) and `security_event=REFRESH_TOKEN_REUSE` is logged. A token revoked by logout, password change or reset, or account lock is only refused; other sessions stay.
 4. `expiresAt` not after now -> 401 (nothing written).
-5. `users.findById` (soft-deleted invisible) -> else 401. Status LOCKED -> 403 (nothing written).
-6. `revokeIfActive(tokenId)`: conditional UPDATE `... WHERE id=:id AND revoked_at IS NULL`; 0 rows (concurrent refresh with same token) -> treated as reuse: revoke all, 401.
+5. Live account (soft-deleted invisible) -> else 401. Status LOCKED -> 403 (nothing written).
+6. `revokeIfActive(tokenId, ROTATED)`: conditional UPDATE `... WHERE id=:id AND revoked_at IS NULL`, a second guard behind the account lock; 0 rows -> treated as reuse: revoke all, 401.
 7. `TokenIssuer.issueFor` with the account's current role and `auth_version`; new refresh row inserted.
-**Backend techniques:** refresh-token rotation + reuse detection (token-family kill-switch per user); `noRollbackFor` so a side effect survives an exception; atomic conditional UPDATE instead of read-then-write for race safety; hash-only storage.
+**Backend techniques:** refresh-token rotation + reuse detection of rotated tokens (kill-switch for all sessions of the user), account row lock; `noRollbackFor` so a side effect survives an exception; atomic conditional UPDATE instead of read-then-write for race safety; hash-only storage.
 
 ### `POST /api/v1/auth/logout`
 **Purpose:** Revoke one refresh token (end one device session).
@@ -379,7 +381,7 @@ No token is returned; the client must call `/login`.
 
 **Logic:**
 1. Bean validation.
-2. `LogoutService.logout` (`@Transactional`): `revokeActiveByHash` = `UPDATE refresh_tokens SET revoked_at=now WHERE token_hash=:h AND revoked_at IS NULL`. Result ignored (idempotent; no existence leak). Other sessions untouched; not counted as reuse.
+2. `LogoutService.logout` (`@Transactional`): find the token's owner and lock that account row (so a refresh of the same token cannot mistake the logout for reuse), then `UPDATE refresh_tokens SET revoked_at=now, revoked_reason='LOGOUT' WHERE token_hash=:h AND revoked_at IS NULL`. Unknown tokens are ignored (idempotent; no existence leak). Other sessions untouched.
 3. The access token is stateless and is NOT revoked: it stays valid until `exp` (<= 15 min) unless `auth_version` is bumped by another action.
 **Backend techniques:** idempotent revoke by hash; no token blacklist (`jti` is generated but unused).
 
@@ -429,11 +431,12 @@ No token is returned; the client must call `/login`.
 | 400 | SAME_PASSWORD | `newPassword` equals `currentPassword` |
 | 401 | INVALID_CREDENTIALS | current password wrong (or > 72 bytes) |
 | 401 | TOKEN_REVOKED / ACCOUNT_LOCKED / (empty) | see common errors |
+| 403 | ACCOUNT_LOCKED | the account was locked after the bearer token was accepted |
 | 404 | USER_NOT_FOUND | account missing |
 | 429 | RATE_LIMIT_EXCEEDED | > 5 calls/min for this user (thrown by the service, counted for right and wrong attempts, before any hashing) |
 
 **Logic (`@Transactional`):**
-1. Bean validation. 2. `attempts.tryAcquire(userId)` else 429. 3. `findById` else 404. 4. `fitsBcryptLimit` and `passwordEncoder.matches(current, hash)` else 401 `INVALID_CREDENTIALS`. 5. `currentPassword.equals(newPassword)` -> 400 `SAME_PASSWORD`. 6. Set BCrypt hash of new password, `save`. 7. `revokeAllOfUser` (all refresh tokens). 8. `PasswordResetTokenRepository.invalidateActiveOfUser` (outstanding reset links die). 9. `users.bumpAuthVersion` (`auth_version = auth_version + 1`, flushAutomatically) must return 1 else 404. All in one transaction; any failure rolls all back.
+1. Bean validation. 2. `attempts.tryAcquire(userId)` else 429. 3. Lock the account row and read it, else 404; LOCKED -> 403. 4. `fitsBcryptLimit` and `passwordEncoder.matches(current, hash)` else 401 `INVALID_CREDENTIALS`. 5. `currentPassword.equals(newPassword)` -> 400 `SAME_PASSWORD`. 6. Set BCrypt hash of new password, `save`. 7. `revokeAllOfUser` (all refresh tokens, reason `PASSWORD_CHANGED`). 8. `PasswordResetTokenRepository.invalidateActiveOfUser` (outstanding reset links die). 9. `users.bumpAuthVersion` (`auth_version = auth_version + 1`, flushAutomatically) must return 1 else 404. `security_event=PASSWORD_CHANGED` is logged. All in one transaction; any failure rolls all back.
 **Backend techniques:** atomic SQL increment of `auth_version` (not read-modify-write; `auth_version` column is `updatable=false` on the entity) so every access token issued before, including the caller's current one, is rejected at once with 401 `TOKEN_REVOKED`; per-user rate limiting; BCrypt. Consequence: the client must log in again after success.
 
 ### `POST /api/v1/auth/forgot-password`
@@ -459,7 +462,7 @@ No token is returned; the client must call `/login`.
 
 **Logic:**
 1. Rate limit -> validation.
-2. `PasswordResetService.requestReset` (`@Transactional`): trim email; `findByEmail` (exact, case-sensitive). Not found or status LOCKED -> return silently (202).
+2. `PasswordResetService.requestReset` (`@Transactional`): trim email; `findByEmail` (exact, case-sensitive), then the account row is locked and its status read again. Not found or status LOCKED -> return silently (202).
 3. `invalidateActiveOfUser` (marks earlier unused tokens used).
 4. 32 random bytes (`SecureRandom`) -> URL-safe Base64 raw token; store SHA-256 hash in `password_reset_tokens` (V2) with `expires_at = now + 30 min`.
 5. Register a `TransactionSynchronization.afterCommit` callback that calls `PasswordResetEmailSender.sendWithRetry` (3 attempts); failures are logged and swallowed. The sender is currently a stub (`deliver` only logs at debug, never the token). Unverified: no real SMTP adapter exists in the code read, so no email is actually sent.
@@ -485,12 +488,12 @@ No token is returned; the client must call `/login`.
 | HTTP | code | when |
 |---|---|---|
 | 400 | VALIDATION_ERROR | bean validation; or password > 72 bytes (service guard) |
-| 400 | INVALID_RESET_TOKEN | hash unknown, already used, expired, user deleted, or lost the single-use race |
-| 403 | ACCOUNT_LOCKED | token valid but account LOCKED (token not consumed) |
+| 400 | INVALID_RESET_TOKEN | hash unknown, already used, expired, user deleted, or lost the single-use race. Locking an account and changing or resetting a password invalidate the outstanding tokens, so an old link of a locked account gets this code |
+| 403 | ACCOUNT_LOCKED | token still unused but account LOCKED (token not consumed); locking through the API invalidates tokens first, so this is only a defence in depth |
 | 429 | RATE_LIMIT_EXCEEDED | rate limit |
 
 **Logic (`@Transactional`):**
-1. `fitsBcryptLimit` first (a rejected password does not burn the token). 2. Find token by SHA-256 hash; check `usedAt == null` and `expiresAt > now`. 3. `users.findById` (else `INVALID_RESET_TOKEN`); LOCKED -> 403. 4. `markAsUsedIfActive` = `UPDATE ... SET used_at=:now WHERE id=:id AND used_at IS NULL`; != 1 -> `INVALID_RESET_TOKEN` (concurrent use). 5. Set new BCrypt hash, `save`. 6. `revokeAllOfUser` (refresh tokens). 7. `bumpAuthVersion` must return 1, else `INVALID_RESET_TOKEN`; outstanding access tokens are rejected at once. Commit is atomic.
+1. `fitsBcryptLimit` first (a rejected password does not burn the token). 2. Find token by SHA-256 hash; check `usedAt == null` and `expiresAt > now`. 3. Lock the account row and read it (else `INVALID_RESET_TOKEN`); LOCKED -> 403. 4. `markAsUsedIfActive` = `UPDATE ... SET used_at=:now WHERE id=:id AND used_at IS NULL`; != 1 -> `INVALID_RESET_TOKEN` (concurrent use). 5. Set new BCrypt hash, `save`. 6. Invalidate the other reset tokens and `revokeAllOfUser` (reason `PASSWORD_RESET`). 7. `bumpAuthVersion` must return 1, else `INVALID_RESET_TOKEN`; outstanding access tokens are rejected at once. `security_event=PASSWORD_RESET` is logged. Commit is atomic.
 **Backend techniques:** single-use token via conditional UPDATE; session invalidation by `auth_version` bump; BCrypt; hash-only token storage. Reset does not log the user in.
 
 ## Module: accessibility - `PreferenceController`, `@RequestMapping("/api/v1/me/preferences")`, 3 endpoints
@@ -562,7 +565,7 @@ Common: access = authenticated (`anyRequest().authenticated()` in `SecurityConfi
 
 ## Module: admin - 5 controllers, 9 endpoints
 Common to all admin endpoints:
-- Access: `SecurityConfig` rule `requestMatchers("/api/v1/admin/**").hasRole("ADMIN")` (JWT `roles` claim contains `ADMIN` -> authority `ROLE_ADMIN`); non-admin gets 403 `ACCESS_DENIED` before the controller. Each controller (except course visibility) also calls `CurrentUserProvider.requireAdmin(request)` (re-check of `request.isUserInRole("ADMIN")`, 403 `ADMIN_ONLY`, 401 `UNAUTHENTICATED` if no principal). With real JWT auth this second check is redundant, so `ADMIN_ONLY`/`UNAUTHENTICATED` are normally unreachable. Dev headers `X-User-Id`/`X-User-Role` are honoured only if `app.dev.allow-user-id-header=true` (default false) and are ignored by `SecurityConfig` anyway (Unverified: `demo` profile `DemoSecurityConfig` not analysed).
+- Access: `SecurityConfig` rule `requestMatchers("/api/v1/admin/**").hasRole("ADMIN")` (JWT `roles` claim contains `ADMIN` -> authority `ROLE_ADMIN`); non-admin gets 403 `ACCESS_DENIED` before the controller. Each controller (except course visibility) also calls `CurrentUserProvider.requireAdmin(request)` (re-check of `request.isUserInRole("ADMIN")`, 403 `ADMIN_ONLY`, 401 `UNAUTHENTICATED` if no principal). With real JWT auth this second check is redundant, so `ADMIN_ONLY`/`UNAUTHENTICATED` are normally unreachable.
 - Pagination (`shared.web.Pages.of`): query `page` (Integer, 0-based, default 0, negative -> 0) and `size` (default 20, `<1` -> 20, capped at 50). Response is Spring Data `PagedModel`: `{ "content": [...], "page": { "size", "number", "totalElements", "totalPages" } }`. A non-numeric `page`/`size` -> 400 `VALIDATION_ERROR`.
 - Cross-module calls go through `shared.contract.AccountAdministration` / `ContentModeration` (looked up with `ObjectProvider.getIfAvailable()`; absent bean -> 503 `FEATURE_NOT_READY`) and `course.CourseApi`, `learning.LearningApi`.
 - Audit entries: table `audit_entries` (V4, widened by V19) + `audit_entry_details`; written by `AuditLogService.record` inside the same transaction as the change.
@@ -623,7 +626,7 @@ Common to all admin endpoints:
 | 503 | FEATURE_NOT_READY | no `AccountAdministration` bean |
 
 **Logic (`UserAdministrationService.changeStatus`, `@Transactional`):**
-1. Validation. 2. `findUser` -> 404. 3. self check -> 409. 4. `hasAdminRole` -> 409. 5. If current status equals requested: return the account, no write, no audit, no event (idempotent). 6. `AccountAdministrationService.changeStatus` (joins the transaction): load entity, set status; if LOCKED: `revokeAllOfUser` refresh tokens and `bumpAuthVersion`, so the user's existing access token fails with 401 `TOKEN_REVOKED` on its next request; unlock only changes status (no bump, revoked refresh tokens stay revoked, user logs in again). 7. `auditLog.record` action `ACCOUNT_LOCKED`/`ACCOUNT_UNLOCKED`, target type `ACCOUNT`, details `before`/`after`. 8. `ApplicationEventPublisher.publishEvent(AdminEvents.AccountStatusChanged)` (consumed by `interaction.service.InteractionEventListener` with `@ApplicationModuleListener`, which creates a notification after commit).
+1. Validation. 2. `lockUser` (row lock, so a second administrator waits and then sees the new status) -> 404. 3. self check -> 409. 4. `hasAdminRole` -> 409. 5. If current status equals requested: return the account, no write, no audit, no event (idempotent). 6. `AccountAdministrationService.changeStatus` (joins the transaction): load entity, set status; if LOCKED: `revokeAllOfUser` refresh tokens (reason `ACCOUNT_LOCKED`), invalidate unused password-reset tokens and `bumpAuthVersion`, so the user's existing access token fails with 401 `TOKEN_REVOKED` on its next request; unlock only changes status (no bump, revoked refresh tokens stay revoked, user logs in again). 7. `auditLog.record` action `ACCOUNT_LOCKED`/`ACCOUNT_UNLOCKED`, target type `ACCOUNT`, details `before`/`after`. 8. `ApplicationEventPublisher.publishEvent(AdminEvents.AccountStatusChanged)` (consumed by `interaction.service.InteractionEventListener` with `@ApplicationModuleListener`, which creates a notification after commit).
 **Backend techniques:** one transaction for status + token revocation + audit (NFR-REL-03); Spring Modulith event (persisted in `event_publication`, delivered after commit, at-least-once) for the notification; `auth_version` bump for immediate session invalidation; idempotent no-op path.
 
 ### `GET /api/v1/admin/courses`
@@ -641,9 +644,10 @@ Common to all admin endpoints:
 | ownerId | UUID | course `instructorId` |
 | ownerName | string | owner display name (batched lookup; may be null if missing) |
 | thumbnailUrl | string | may be null |
+| hiddenByAdmin | boolean | true when an administrator hid the course, so its owner cannot publish it again |
 
 ```json
-{ "content": [ { "id": "00000000-0000-7000-8000-0000000000c1", "title": "Intro to Java", "status": "PUBLISHED", "ownerId": "00000000-0000-7000-8000-000000000002", "ownerName": "Demo Owner", "thumbnailUrl": null } ],
+{ "content": [ { "id": "00000000-0000-7000-8000-0000000000c1", "title": "Intro to Java", "status": "PUBLISHED", "ownerId": "00000000-0000-7000-8000-000000000002", "ownerName": "Demo Owner", "thumbnailUrl": null, "hiddenByAdmin": false } ],
   "page": { "size": 20, "number": 0, "totalElements": 1, "totalPages": 1 } }
 ```
 **Errors:**
@@ -657,7 +661,7 @@ Common to all admin endpoints:
 **Backend techniques:** JPA `Specification`; deterministic sort for stable pages; batched owner-name lookup (avoids N+1).
 
 ### `PATCH /api/v1/admin/courses/{courseId}/visibility`
-**Purpose:** Hide a PUBLISHED course or restore a course that an admin hid.
+**Purpose:** Hide a PUBLISHED course (or take over a hide made by its owner), or restore a course that an admin hid.
 **Access:** role ADMIN (SecurityConfig) AND authority `course:moderate` (`@PreAuthorize("hasAuthority('course:moderate')")`; granted to platform role ADMIN by `role_permissions` in V8, mapped to authorities by `JwtPermissionAuthoritiesConverter`). No `requireAdmin` call in this method.
 **Request**
 - Path: `courseId` (UUID). Body (`ChangeCourseVisibilityRequest`):
@@ -678,15 +682,15 @@ Common to all admin endpoints:
 | 400 | VALIDATION_ERROR | missing/invalid `visibility`, reason > 500, bad UUID |
 | 403 | ACCESS_DENIED | not ADMIN or lacks `course:moderate` |
 | 404 | COURSE_NOT_FOUND | no such course |
-| 409 | INVALID_VISIBILITY_CHANGE | hide a non-PUBLISHED course (e.g. DRAFT); restore a course that is not HIDDEN |
+| 409 | INVALID_VISIBILITY_CHANGE | hide a DRAFT course; restore a course that is not HIDDEN |
 | 409 | COURSE_NOT_HIDDEN_BY_ADMIN | restore a course its owner hid (`hiddenByAdmin` false) |
 | 409 | COURSE_NOT_READY_TO_PUBLISH | restore, but `publishPolicy.isPublishable` is false (needs a chapter and a lesson with material) |
 | 409 | COURSE_VERSION_CONFLICT | optimistic-lock failure on the flushed write |
 | 503 | FEATURE_NOT_READY | only with the `UnavailableCourseApi` fallback |
 
 **Logic (`CourseModerationService.changeVisibility`, `@Transactional`):**
-1. Body validation (before the method proxy), then `@PreAuthorize`. 2. `CourseApi.changeVisibilityByAdmin` (`CourseApiAdapter`, `@Transactional`): `findByIdForUpdate` = `SELECT ... FOR UPDATE` on the course row (404 if absent). 3. Decide on the locked state: same status -> `changed=false`; hide only from PUBLISHED (sets status HIDDEN, `hiddenByAdmin=true`); restore only from HIDDEN with `hiddenByAdmin=true` and a publishable course (sets PUBLISHED, clears flag, sets `publishedAt` if null); DRAFT target -> `INVALID_VISIBILITY_CHANGE`. 4. `saveAndFlush` (increments `version`). 5. If `changed`: `auditLog.record` `COURSE_HIDDEN`/`COURSE_RESTORED`, target `COURSE`, details `before`/`after`. 6. If hidden: publish `AdminEvents.CourseHiddenByAdmin` (consumed by `InteractionEventListener` to notify the owner). No audit or event when `changed=false`.
-**Backend techniques:** pessimistic row lock (`FOR UPDATE`) so concurrent admins/owner are serialized and only one audit entry/event results; optimistic `version` column so an owner's stale edit form conflicts; permission-based authorization (`@PreAuthorize`) on top of role; Spring Modulith event after commit; idempotency via `VisibilityChange.changed`.
+1. Body validation (before the method proxy), then `@PreAuthorize`. 2. `CourseApi.changeVisibilityByAdmin` (`CourseApiAdapter`, `@Transactional`): `findByIdForUpdate` = `SELECT ... FOR UPDATE` on the course row (404 if absent). 3. Decide on the locked state: same status -> `changed=false`, except hiding a course that only its owner hid, which sets `hiddenByAdmin=true` and counts as a change; otherwise hide only from PUBLISHED (sets status HIDDEN, `hiddenByAdmin=true`); restore only from HIDDEN with `hiddenByAdmin=true` and a publishable course (sets PUBLISHED, clears flag, sets `publishedAt` if null); DRAFT target -> `INVALID_VISIBILITY_CHANGE`. 4. `saveAndFlush` (increments `version`). 5. If `changed`: `auditLog.record` `COURSE_HIDDEN`/`COURSE_RESTORED`, target `COURSE`, details `before` (the status read under the lock)/`after`. 6. If hidden: publish `AdminEvents.CourseHiddenByAdmin` (consumed by `InteractionEventListener` to notify the owner). No audit or event when `changed=false`.
+**Backend techniques:** pessimistic row lock (`FOR UPDATE`) so concurrent admins/owner are serialized and only one audit entry/event results; optimistic `version` column so an owner's stale edit form conflicts; permission-based authorization (`@PreAuthorize`) on top of role; Spring Modulith event after commit; idempotency via `VisibilityChange.changed`. Known limit: a restore always publishes the course, even if its owner had hidden it before the administrator did (KNOWN_ISSUES).
 
 ### `GET /api/v1/admin/reports`
 **Purpose:** List content (comment) reports by status, oldest first.
@@ -807,7 +811,7 @@ Common to all admin endpoints:
 
 ## Module: course
 
-Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `shared/security/rbac/*`, `pkg/security/SecurityConfig`, Flyway V3, V8, V9, V16, V18, V19, V21. Base path `/api/v1` (verified in every `@RequestMapping`).
+Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `shared/security/rbac/*`, `shared/security/SecurityConfig`, Flyway V3, V8, V9, V16, V18, V19, V21, V25. Base path `/api/v1` (verified in every `@RequestMapping`).
 
 ### Conventions shared by all course endpoints
 
@@ -823,7 +827,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 | 409 | `CONCURRENT_UPDATE` | Fallback for any uncaught `OptimisticLockingFailureException` or `DataIntegrityViolationException`. |
 
 - Order note: `@Valid` body validation (400) runs when arguments are bound, i.e. before the method-security check and before the service. So an invalid body gets 400 even for a caller who would later get 403.
-- Course-scoped permissions (`course:update`, `course:content:update`, `course:visibility`, `course:team:manage`) are checked by `CourseAccess` -> `AccessPolicy` against `role_permissions` (V8). Only role `COURSE_ADMIN` (derived: `courses.instructor_id == caller`) holds them. A teaching assistant (row in `course_team_members`, role INSTRUCTOR) does not hold any of these four (V16 and V21 add only `course:learners:read` and `discussion:moderate` to INSTRUCTOR). Result: owner passes; assistant or stranger gets `403 COURSE_FORBIDDEN`; unknown course gets `404 COURSE_NOT_FOUND`.
+- Course-scoped permissions (`course:update`, `course:content:update`, `course:content:read`, `course:visibility`, `course:team:manage`) are checked by `CourseAccess` -> `AccessPolicy` against `role_permissions` (V8, V25). Writing needs role `COURSE_ADMIN` (derived: `courses.instructor_id == caller`). A teaching assistant (row in `course_team_members`, role INSTRUCTOR) holds only `course:content:read` of these (besides `course:learners:read` and `discussion:moderate`), so it may read the outline and lesson material of the courses it assists and nothing else in this module. Otherwise: `403 COURSE_FORBIDDEN`; unknown course `404 COURSE_NOT_FOUND`.
 - Platform permissions are JWT authorities built by `JwtPermissionAuthoritiesConverter`: every account gets `course:create` (role ACCOUNT); only role ADMIN gets `category:manage` (V8).
 - Paging: `PageResponse` = `{ "content": [...], "page": { "size", "number", "totalElements", "totalPages" } }`. `size < 1` becomes 20, `size > 50` becomes 50, negative `page` becomes 0.
 
@@ -837,7 +841,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 **Request**
 - No path, query or body parameters.
 
-**Success response:** `200`, JSON array of `CategoryResponse` (not paged), sorted by title ascending.
+**Success response:** `200`, JSON array of `PublicCategoryResponse` (not paged), sorted by title ascending. It has no `createdBy`; the administrator endpoints return `CategoryResponse`, which adds that field.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -847,15 +851,14 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 | status | enum `PUBLIC`/`PRIVATE` | always `PUBLIC` here |
 | slug | string | |
 | createdAt | ISO-8601 instant | |
-| createdBy | UUID | admin who created it |
 
 ```json
-[{"id":"<uuid>","title":"Programming","description":null,"status":"PUBLIC","slug":"programming","createdAt":"2026-09-01T10:00:00Z","createdBy":"<uuid>"}]
+[{"id":"<uuid>","title":"Programming","description":null,"status":"PUBLIC","slug":"programming","createdAt":"2026-09-01T10:00:00Z"}]
 ```
 **Errors:** common errors only (401 only with a bad token).
 **Logic:**
 1. `CategoryService.listCategories` (read-only transaction) calls `findAllByStatusOrderByTitleAsc(PUBLIC)`.
-2. Maps each entity to `CategoryResponse`.
+2. Maps each entity to `PublicCategoryResponse`.
 
 **Backend techniques:** public catalogue query; exact-path permitAll (not `/courses/**`).
 
@@ -874,7 +877,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 ```json
 {"title":"Programming","description":"Software courses","status":"PUBLIC"}
 ```
-**Success response:** `200 OK` (not 201, no `Location`), body `CategoryResponse` (fields as above) of the created row.
+**Success response:** `200 OK` (not 201, no `Location`), body `CategoryResponse` (fields as above plus `createdBy`, the administrator id) of the created row.
 **Errors:**
 
 | HTTP | `code` | When |
@@ -921,7 +924,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 2. `findByIdForUpdate` (`SELECT ... FOR UPDATE`, waits for in-flight course create/move holding the category `FOR SHARE`); missing -> 404.
 3. If target equals current status: return the current category (idempotent, 200, no write, no audit).
 4. Otherwise set status, save, publish `AuditEvent("CATEGORY_VISIBILITY_CHANGED", "CATEGORY", id, {from, to})` in the same transaction.
-5. Courses already using the category are not changed.
+5. Courses already using the category keep their status. While it is PRIVATE they are left out of the public catalogue (list and detail) and take no new enrolment; learners already enrolled keep their access.
 
 **Backend techniques:** pessimistic locking (`PESSIMISTIC_WRITE` here, `PESSIMISTIC_READ` = `FOR SHARE` in course create/move) so a later assignment sees PRIVATE and is refused; audit event in-transaction.
 
@@ -983,7 +986,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 1. `CatalogService.search` (read-only) builds `PageRequest` with the sort plus `id asc` as tie-breaker.
 2. `CourseSpecification.byFilter(filter, PUBLISHED)`: `status = PUBLISHED` AND optional keyword (lower(title) or lower(description) LIKE) AND optional `category.id` AND optional `level`.
 3. `courseRepository.findAll(spec, pageable)` with `@EntityGraph(category)`, mapped by `CourseMapper.toSummary`.
-4. Category visibility is not part of the filter: courses of a PRIVATE category that are PUBLISHED still appear (query has no category-status predicate).
+4. Courses whose category is PRIVATE are excluded (`CourseSpecification.inPublicCategory`).
 
 **Backend techniques:** JPA Specification for dynamic public catalogue query; entity graph to avoid N+1 on category.
 
@@ -1014,10 +1017,10 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 
 | HTTP | `code` | When |
 |---|---|---|
-| 404 | `COURSE_NOT_FOUND` | No course with this slug and status PUBLISHED (DRAFT/HIDDEN are indistinguishable from missing) |
+| 404 | `COURSE_NOT_FOUND` | No course with this slug, status PUBLISHED and a PUBLIC category (the other cases are indistinguishable from missing) |
 
 **Logic:**
-1. `findBySlugAndStatus(slug, PUBLISHED)` or 404.
+1. `findBySlugAndStatus(slug, PUBLISHED)` with a PUBLIC category, or 404.
 2. Load sections by position, then all lessons of the course (`findForCourse`, ordered by section then lesson position).
 3. `CourseMapper.toDetail` groups lessons under sections.
 
@@ -1207,7 +1210,7 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 
 All four endpoints need course permission `course:team:manage` (owner only; assistants get 403). Teaching assistants live in `course_team_members`; the owner stays in `courses.instructor_id` and is never a member row. Max members: property `app.course.team.max-members`, default 20 (value < 1 falls back to 20).
 
-`CourseTeamMemberResponse`: `userId` UUID, `canGrade` boolean, `addedBy` UUID, `addedAt` instant, `displayName` and `email` (always `null` in the current code, never filled).
+`CourseTeamMemberResponse`: `userId` UUID, `canGrade` boolean, `addedBy` UUID, `addedAt` instant, `displayName` and `username` (null when the account was deleted). The email address is not returned.
 
 ### `GET /api/v1/instructor/courses/{courseId}/team`
 **Purpose:** Show the owner and the teaching assistants.
@@ -1217,12 +1220,12 @@ All four endpoints need course permission `course:team:manage` (owner only; assi
 
 **Success response:** `200`, `CourseTeamResponse`: `courseId`, `ownerId`, `members[]` ordered by `addedAt` asc (assistants only).
 ```json
-{"courseId":"<uuid>","ownerId":"<uuid>","members":[{"userId":"<uuid>","canGrade":true,"addedBy":"<uuid>","addedAt":"2026-10-01T08:30:00Z","displayName":null,"email":null}]}
+{"courseId":"<uuid>","ownerId":"<uuid>","members":[{"userId":"<uuid>","canGrade":true,"addedBy":"<uuid>","addedAt":"2026-10-01T08:30:00Z","displayName":"Demo Assistant","username":"demo.assistant"}]}
 ```
 **Errors:** `403 COURSE_FORBIDDEN` (not owner), `404 COURSE_NOT_FOUND`, plus common.
 **Logic:**
 1. Read-only transaction; load course (404), check permission (403).
-2. `findByCourseIdOrderByAddedAtAsc`; map members.
+2. `findByCourseIdOrderByAddedAtAsc`; one `UserApi.summaries` call names the whole team.
 
 **Backend techniques:** RBAC via `CourseAccess`.
 
@@ -1235,30 +1238,33 @@ All four endpoints need course permission `course:team:manage` (owner only; assi
 
 | Field | Type | Required | Validation |
 |---|---|---|---|
-| userId | UUID | yes | `@NotNull` |
+| userId | UUID | one of three | exactly one of `userId`, `email`, `username` |
+| email | string | one of three | exact (case-sensitive) match, trimmed |
+| username | string | one of three | case-insensitive match, trimmed |
 | canGrade | boolean | no | null is treated as false |
 
 ```json
-{"userId":"<uuid>","canGrade":false}
+{"username":"demo.assistant","canGrade":false}
 ```
 **Success response:** `201 Created` (no `Location` header), body `CourseTeamMemberResponse`.
 **Errors:**
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Missing `userId` |
-| 400 | `TEAM_USER_NOT_AVAILABLE` | User does not exist or is not ACTIVE (same answer for both; body has `errors.userId`) |
+| 400 | `VALIDATION_ERROR` | None or more than one of `userId`, `email`, `username` (`errors.userId`) |
+| 400 | `TEAM_USER_NOT_AVAILABLE` | No such account, or it is not ACTIVE (same answer for both; `errors` is keyed by the field that named the account) |
 | 403 | `COURSE_FORBIDDEN` | Not owner |
 | 404 | `COURSE_NOT_FOUND` | Unknown course |
-| 409 | `CANNOT_ADD_OWNER` | `userId` is the owner |
+| 409 | `CANNOT_ADD_OWNER` | the account is the owner |
+| 409 | `TEAM_USER_ENROLLED` | a learner of this course, including one who completed it (ACTIVE or COMPLETED enrolment), cannot be added as an assistant |
 | 409 | `COURSE_TEAM_MEMBER_EXISTS` | Already a member (pre-check or unique `uk_course_team_member` at insert) |
 | 409 | `COURSE_TEAM_LIMIT_REACHED` | Member count >= max |
 
 **Logic:**
 1. Bean validation.
 2. `FOR UPDATE` on the course row, permission check (404/403).
-3. Owner check, then duplicate check (`existsByCourseIdAndUserId`).
-4. `UserApi.isActive(userId)` (cross-module call to the user module, no entity access).
+3. Resolve the account (`UserApi.findUserId` for email or username), then owner check and duplicate check (`existsByCourseIdAndUserId`).
+4. `UserApi.isActive(userId)`, then `CourseEnrolmentCheck.isEnrolled` (interface declared by `course`, implemented by `learning`, so there is no dependency cycle). Enrolment takes a shared lock on the course row, so it cannot slip in between this check and the commit.
 5. `countByCourseId >= maxMembers` -> limit error (checked after the account check).
 6. `saveAndFlush` new `CourseTeamMember(courseId, userId, canGrade, addedBy=owner)`; a unique violation of `uk_course_team_member` -> `COURSE_TEAM_MEMBER_EXISTS`, other integrity errors propagate.
 
@@ -1308,19 +1314,40 @@ All four endpoints need course permission `course:team:manage` (owner only; assi
 
 ---
 
+### AssistedCourseController (`/api/v1/instructor/assisted-courses`)
+
+### `GET /api/v1/instructor/assisted-courses`
+**Purpose:** "Courses you assist": the caller's own teaching-assistant memberships, newest first.
+**Access:** authenticated. No permission gate: the list is filtered by the caller's user id.
+**Request**
+- Query: `page` (default 0), `size` (default 20, max 50).
+
+**Success response:** `200`, `PageResponse<AssistedCourseItem>`: `courseId`, `title`, `slug`, `thumbnailUrl`, `status` (DRAFT/PUBLISHED/HIDDEN), `categoryName`, `ownerName` (null when the owner account was deleted), `canGrade`, `addedAt`.
+```json
+{"content":[{"courseId":"<uuid>","title":"Java Programming","slug":"java-programming","thumbnailUrl":null,"status":"DRAFT","categoryName":"Programming","ownerName":"Demo Owner","canGrade":true,"addedAt":"2026-10-01T08:30:00Z"}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
+```
+**Errors:** common only (401).
+**Logic:**
+1. Read-only transaction; page of `course_team_members` rows of the caller ordered by `added_at` DESC, id DESC.
+2. One query for the courses of the page and one `UserApi.displayNames` call for the owners.
+
+**Backend techniques:** batched lookups instead of N+1.
+
+---
+
 ### InstructorContentController (`/api/v1/instructor/courses/{courseId}/sections`)
 
 Shared rules:
-- Permission `course:content:update` (owner only with the default matrix). Reads use `requirePermission`; every write uses `lockDraftCourse` = `requirePermissionForUpdate` (`FOR UPDATE` on the course row) then `requireDraft`.
+- Reading needs `course:content:read` (owner and teaching assistants); writing needs `course:content:update` (owner only). Reads use `requirePermission`; every write uses `lockDraftCourse` = `requirePermissionForUpdate` (`FOR UPDATE` on the course row) then `requireDraft`.
 - Writes are refused with `409 COURSE_CONTENT_LOCKED` unless the course status is DRAFT (PUBLISHED and HIDDEN freeze the structure). Reading is allowed in any status.
 - Content writes do not touch the course `version`, so they do not invalidate an editor's `expectedVersion`.
-- Common error rows for this group: `403 COURSE_FORBIDDEN` (not owner), `404 COURSE_NOT_FOUND`, `409 COURSE_CONTENT_LOCKED` (writes only).
+- Common error rows for this group: `403 COURSE_FORBIDDEN` (not the owner; for reads, neither owner nor assistant), `404 COURSE_NOT_FOUND`, `409 COURSE_CONTENT_LOCKED` (writes only).
 - `SectionResponse`: `id, title, description, position (int, 1-based), lessons[]`. `LessonResponse`: `id, title, description, contentType (VIDEO/TEXT/DOCUMENT/SLIDES), contentUrl, content, durationSeconds, position`. Both return material (`contentUrl`, `content`) to the editor.
 - Lesson material rules (`validateMaterial`, run on the final state): `contentUrl` if present must pass `HttpUrls.isHttpUrl`; VIDEO needs `contentUrl` and `durationSeconds >= 1`; TEXT needs non-blank `content`; DOCUMENT and SLIDES need `contentUrl`. Violations are `400 VALIDATION_ERROR` with `errors.<field>`.
 
 ### `GET /api/v1/instructor/courses/{courseId}/sections`
 **Purpose:** List all chapters with their lessons for the editor.
-**Access:** `course:content:update` via `requirePermission` (no lock).
+**Access:** `course:content:read` via `requirePermission` (no lock): owner and teaching assistants.
 **Request**
 - Path: `courseId` UUID.
 
@@ -1476,7 +1503,7 @@ Shared rules:
 **Logic:**
 1. Lock, permission, DRAFT.
 2. Section lookup in course, lesson lookup in section.
-3. Delete lesson; remaining positions are not renumbered.
+3. Delete lesson; remaining positions are not renumbered. A lesson with comments can be deleted (V25 dropped the cross-module foreign key): the comment rows are kept, are no longer listed because the lesson is gone, and stay reachable for reports and moderation by comment id.
 
 **Backend techniques:** none beyond the course lock.
 
@@ -1505,7 +1532,7 @@ Shared rules:
 
 ### `POST /api/v1/learning/courses/{courseId}/enrolment`
 **Purpose:** Enrol the caller in a published course, or re-activate an enrolment they previously left.
-**Access:** authenticated + `@PreAuthorize("hasAuthority('enrolment:self')")` on `EnrolmentController.enrol`; service also refuses platform ADMIN (`currentUser.isAdmin`) and course-team members.
+**Access:** authenticated + `@PreAuthorize("hasAuthority('enrolment:self')")` on `EnrolmentController.enrol`; service also refuses platform ADMIN (`currentUser.isAdmin`), course-team members and new enrolment in a PRIVATE category.
 **Request**
 - Path: `courseId` (UUID). No query params, no body.
 
@@ -1529,7 +1556,9 @@ Shared rules:
 | HTTP | `code` | When |
 |---|---|---|
 | 403 | `ACCESS_DENIED` | caller lacks authority `enrolment:self` |
-| 403 | `ENROLMENT_FORBIDDEN` | caller is platform ADMIN ("Administrator accounts do not study courses") or a member/owner of the course team |
+| 403 | `ENROLMENT_FORBIDDEN` | caller is platform ADMIN ("Administrator accounts do not study courses") |
+| 409 | `COURSE_TEAM_CANNOT_ENROL` | caller owns or assists this course |
+| 409 | `COURSE_NOT_OPEN_FOR_ENROLMENT` | the course is in a PRIVATE category (also for a re-enrolment after leaving) |
 | 404 | `COURSE_NOT_FOUND` | `CourseApi.findCourse` empty |
 | 409 | `COURSE_NOT_PUBLISHED` | course exists but is not PUBLISHED (DRAFT or HIDDEN) |
 | 409 | `ALREADY_ENROLLED` | existing enrolment is ACTIVE or COMPLETED, or a concurrent insert hit the unique key |
@@ -1538,8 +1567,8 @@ Shared rules:
 **Logic**
 1. `@PreAuthorize` check of `enrolment:self`.
 2. `EnrolmentService.enrol` (class `@Transactional`): reject ADMIN -> `ENROLMENT_FORBIDDEN`.
-3. Load course; absent -> `COURSE_NOT_FOUND`; not published -> `COURSE_NOT_PUBLISHED`.
-4. `CourseApi.isCourseTeamMember(courseId, userId)` true -> `ENROLMENT_FORBIDDEN`.
+3. `CourseApi.lockForEnrolment` (shared row lock, ordered against team and visibility changes), then load course; absent -> `COURSE_NOT_FOUND`; not published -> `COURSE_NOT_PUBLISHED`.
+4. `CourseApi.isCourseTeamMember(courseId, userId)` true -> `COURSE_TEAM_CANNOT_ENROL`. Before creating or re-activating an enrolment, a PRIVATE category -> `COURSE_NOT_OPEN_FOR_ENROLMENT`.
 5. Lookup `findByUserIdAndCourseId`. If present and status != DROPPED -> `ALREADY_ENROLLED`. If DROPPED: `reEnrol(now)` (status ACTIVE, `completedAt=null`, `enrolledAt=now`, old lesson progress kept), recompute progress from current lessons, `completeIfFinished` (may flip to COMPLETED), publish `LearningEvents.Enrolled(reEnrolment=true)` and, if completed now, `CourseCompleted`; return 200.
 6. Otherwise `saveAndFlush(EnrolmentEntity.enrol(...))` (status ACTIVE); `DataIntegrityViolationException` -> `ALREADY_ENROLLED`; publish `Enrolled(reEnrolment=false)`; return 201 with progress 0 / total lessons.
 7. Events are published through `ApplicationEventPublisher` inside the transaction. Unverified: the listeners and their delivery timing in other modules (not read).
@@ -1955,15 +1984,16 @@ Any other `ApiException` code from the study path is stored the same way as the 
 | 403 | `ACCOUNT_LOCKED` | `UserApi.isActive(userId)` false (offline-module check, detail "Inactive or locked accounts cannot sync offline data") |
 | 404 | `ASSESSMENT_NOT_FOUND` | assessment id unknown |
 | 403 | `NOT_ENROLLED` | caller has no ACTIVE/COMPLETED enrolment in the assessment's course |
+| 403 | `COURSE_NOT_AVAILABLE` | the course is not PUBLISHED (DRAFT or HIDDEN) |
 | 400 | `ASSESSMENT_NOT_PUBLISHED` | assessment status is not PUBLISHED |
 | 403 | `OFFLINE_GRADED_DOWNLOAD_FORBIDDEN` | assessment mode is not PRACTICE (GRADED) |
 | 400 | `VALIDATION_ERROR` | `assessmentId` not a UUID |
 
 **Logic**
 1. `OfflineGuardService.getPracticePackage`: `verifyActiveUser` (403 `ACCOUNT_LOCKED`).
-2. Delegate to `AssessmentApi.getPracticePackage` (`@Transactional(readOnly=true)`), checks in this order: assessment exists, enrolled, PUBLISHED, mode PRACTICE.
+2. Delegate to `AssessmentApi.getPracticePackage` (`@Transactional(readOnly=true)`), checks in this order: assessment exists, enrolled, course available, assessment PUBLISHED, mode PRACTICE.
 3. Load questions ordered by `questionOrder` and map to `PracticePackageView`.
-4. The package deliberately contains `correctAnswer` and `explanation` (documented product decision in `OfflineSyncController`); GRADED assessments are never packaged. The publication state of the course itself is not checked (only the assessment status).
+4. The package deliberately contains `correctAnswer` and `explanation` (documented product decision in `OfflineSyncController`); GRADED assessments are never packaged.
 
 **Backend techniques:** module boundary via public `AssessmentApi`/`LearningApi`/`UserApi` (IDs only); authorization of data by enrolment in the owning module rather than in the offline module.
 
@@ -1975,7 +2005,7 @@ Any other `ApiException` code from the study path is stored the same way as the 
 
 | Field | Type | Required | Validation |
 |---|---|---|---|
-| items | array | yes | `@NotEmpty`, `@Size(max=100)` ("Maximum 100 offline items per sync request"), elements `@Valid` |
+| items | array | yes | `@NotEmpty`, `@Size(max=100)` ("Maximum 100 offline items per sync request"), elements `@NotNull @Valid` |
 | items[].localAttemptId | UUID | declared nullable in DTO, but effectively required | null -> item REJECTED `LOCAL_ATTEMPT_ID_REQUIRED` |
 | items[].assessmentId | UUID | yes | `@NotNull` |
 | items[].score | decimal | no | checked per item: 0..assessment `totalPoints`; value is validated but not stored |
@@ -2000,7 +2030,7 @@ Any other `ApiException` code from the study path is stored the same way as the 
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | body unreadable; `items` null/empty/over 100; an item missing `assessmentId`, `startedAt` or `completedAt` (`errors` map) |
 | 403 | `ACCOUNT_LOCKED` | account not active (`UserApi.isActive`) |
-| 409 | `CONCURRENT_UPDATE` | an item insert hit the unique index `uq_assessment_attempts_student_local` during a race and the exception escaped; earlier items already committed (Unverified: not exercised) |
+| 409 | `CONCURRENT_UPDATE` | an integrity violation that also fails on the retry; a race between two copies of one item is retried and answered DUPLICATE |
 
 **Per-item rejection codes** (status REJECTED, in check order)
 
@@ -2011,6 +2041,7 @@ Any other `ApiException` code from the study path is stored the same way as the 
 | `ASSESSMENT_NOT_FOUND` | unknown `assessmentId` |
 | `OFFLINE_GRADED_SUBMISSION_FORBIDDEN` | assessment mode GRADED |
 | `NOT_ENROLLED` | no ACTIVE/COMPLETED enrolment in the course |
+| `COURSE_NOT_AVAILABLE` | the course is not PUBLISHED; nothing is stored, so the device may resend later |
 | `ASSESSMENT_NOT_PUBLISHED` | status not PUBLISHED |
 | `INVALID_TIMESTAMPS` | `completedAt` before `startedAt` |
 | `TIMESTAMP_IN_FUTURE` | `startedAt` or `completedAt` later than server now + 5 minutes |
@@ -2020,7 +2051,7 @@ Any other `ApiException` code from the study path is stored the same way as the 
 1. `@Valid` binding; `OfflineGuardService.syncOfflineAttempts` (not transactional itself): `verifyActiveUser`.
 2. For each item in request order (no sorting) call `AssessmentApi.recordOfflinePractice`, a separate `@Transactional` unit per item, so a rejected item does not affect the others.
 3. Inside: local-id required, duplicate lookup by (studentId, localAttemptId), then the checks in the table above.
-4. On success insert `AssessmentAttemptEntity`: status `GRADED`, `offlineSync=true`, `localAttemptId` set, `score=null` (client score is never stored as an official grade), `submittedAt=completedAt`.
+4. On success insert `AssessmentAttemptEntity`: status `GRADED`, `offlineSync=true`, `localAttemptId` set, `score=null` (client score is never stored as an official grade), `startedAt` as reported by the device, `submittedAt=completedAt`.
 5. Map outcome: rejection code -> REJECTED; duplicate -> DUPLICATE (with existing attempt id); else APPLIED and the id is added to `syncedAttemptIds`.
 6. Return counts and per-item results. No receipt table is used here; idempotency is the attempt row itself.
 
@@ -2028,9 +2059,9 @@ Any other `ApiException` code from the study path is stored the same way as the 
 
 ## Module: assessment
 
-Base path `/api/v1` (both controllers: `@RequestMapping("/api/v1")`). All 16 routes need a valid bearer JWT: they are not in the public lists of `SecurityConfig`, so `anyRequest().authenticated()` applies (missing/invalid token: 401, empty body, from Spring Security). The caller id is `jwt.getSubject()`. Course-level permission is decided in services, not by `@PreAuthorize`.
+Base path `/api/v1` (both controllers: `@RequestMapping("/api/v1")`). All 17 routes need a valid bearer JWT: they are not in the public lists of `SecurityConfig`, so `anyRequest().authenticated()` applies (missing/invalid token: 401, empty body, from Spring Security). The caller id is `jwt.getSubject()`. Course-level permission is decided in services, not by `@PreAuthorize`.
 
-Errors use Problem Details (`ApiExceptionHandler`, scoped to the `assessment` package): `type=about:blank`, `title`, `status`, `detail`, `instance`, `code`. Common errors for every endpoint with a body or typed params:
+Errors use Problem Details (`shared.error.ApiExceptionHandler`): `type=about:blank`, `title`, `status`, `detail`, `instance`, `code`. Common errors for every endpoint with a body or typed params:
 
 | HTTP | `code` | when |
 |---|---|---|
@@ -2131,7 +2162,7 @@ Answers hidden: none (no questions yet).
 
 ### `POST /api/v1/assessments/{assessmentId}/questions`
 **Purpose:** Add one question to a DRAFT assessment and recompute its total points.
-**Access:** `assessment:update` (course creator); `AssessmentAuthoringService.requirePermission` after the row lock.
+**Access:** `assessment:update` (course creator); `AssessmentAuthoringService.requirePermission` before the row lock.
 **Request**
 - Path: `assessmentId` UUID.
 - Body `CreateQuestionRequest`:
@@ -2158,7 +2189,8 @@ Answers hidden: none (no questions yet).
 | HTTP | `code` | when |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | body constraints |
-| 400 | `INVALID_QUESTION_OPTIONS` | MC without options, bad JSON, < 2 options, duplicate options; ESSAY with options |
+| 400 | `INVALID_QUESTION_OPTIONS` | MC without options, bad JSON, < 2 options, a null or blank option, duplicate options; ESSAY with options |
+| 400 | `TOO_MANY_QUESTIONS` | the assessment already has 500 questions |
 | 400 | `INVALID_CORRECT_ANSWER` | MC without key or key not in options; ESSAY with key |
 | 400 | `TOTAL_POINTS_TOO_LARGE` | sum of points > 9999.99 |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:update` |
@@ -2168,8 +2200,8 @@ Answers hidden: none (no questions yet).
 
 **Logic:**
 1. Validate body.
-2. `findByIdForUpdate` (row lock) -> 404.
-3. Permission `assessment:update` -> 403.
+2. Read the assessment's course id without a lock -> 404; permission `assessment:update` -> 403.
+3. `findByIdForUpdate` (row lock) -> 404.
 4. Status must be DRAFT -> else 409 `ASSESSMENT_LOCKED`.
 5. `QuestionValidator.validate(type, options, key)`.
 6. Duplicate `questionOrder` check -> 409.
@@ -2197,8 +2229,8 @@ Answers hidden: none (no questions yet).
 | 400 | `EMPTY_ASSESSMENT` | DRAFT without questions |
 
 **Logic:**
-1. `findByIdForUpdate` -> 404.
-2. Permission `assessment:publish` -> 403 (before status handling, so non-authors never learn the state).
+1. Read the course id -> 404; permission `assessment:publish` -> 403 (before any lock or status handling, so non-authors never learn the state).
+2. `findByIdForUpdate` -> 404.
 3. Load questions.
 4. If already PUBLISHED: return view.
 5. If no questions: 400.
@@ -2269,7 +2301,7 @@ A flag that is `false` or absent changes nothing, so existing clients behave as 
 
 **Logic:**
 1. Validate body.
-2. `lockDraft`: `findByIdForUpdate` -> 404; permission -> 403; status DRAFT else 409.
+2. `lockDraft`: course id -> 404; permission -> 403; `findByIdForUpdate` -> 404; status DRAFT else 409.
 3. Contradictory value plus flag -> 400; `clearMaxAttempts` on GRADED -> 400 (checked before any field changes).
 4. Apply: a clear flag sets the field to null, otherwise a non-null value replaces it, otherwise the field is kept; save; return author view.
 
@@ -2286,7 +2318,7 @@ A flag that is `false` or absent changes nothing, so existing clients behave as 
 |---|---|---|---|
 | `questionOrder` | int | no | `@Positive`; must be unique among other questions |
 | `questionType` | enum | no | MULTIPLE_CHOICE/ESSAY |
-| `content` | string | no | `@Pattern .*\S.*` (not blank) |
+| `content` | string | no | `@Pattern .*\S.*` with DOTALL (not blank; line breaks allowed) |
 | `optionsJson` | string | no | merged result checked by `QuestionValidator` |
 | `correctAnswer` | string | no | merged result checked by `QuestionValidator` |
 | `explanation` | string | no | blank clears |
@@ -2350,11 +2382,11 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 
 ### `POST /api/v1/assessments/{assessmentId}/attempts`
 **Purpose:** Start an attempt, or resume the learner's open one.
-**Access:** `assessment:take` (enrolled STUDENT); `requireStudentPermission` in `AssessmentExecutionService.startAttempt`, after the PUBLISHED check.
+**Access:** `assessment:take` (enrolled STUDENT); `requireStudentPermission` in `AssessmentExecutionService.startAttempt`, before any lock.
 **Request**
 - Path: `assessmentId` UUID. No body.
 
-**Success response:** 201 when a new attempt row was created, 200 when the existing IN_PROGRESS attempt (not past `deadlineAt`, no grace here) is returned. Body `AttemptResponse`:
+**Success response:** 201 when a new attempt row was created, 200 when the existing IN_PROGRESS attempt (not expired, grace period included) is returned. Body `AttemptResponse`:
 
 | field | type | note |
 |---|---|---|
@@ -2374,13 +2406,14 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 404 | `ASSESSMENT_NOT_FOUND` | unknown id |
 | 400 | `ASSESSMENT_NOT_PUBLISHED` | status DRAFT |
 | 403 | `ASSESSMENT_FORBIDDEN` | not enrolled / lacks `assessment:take` |
+| 403 | `COURSE_NOT_AVAILABLE` | a new attempt while the course is not PUBLISHED (an open attempt can still be resumed and finished) |
 | 403 | `MAX_ATTEMPTS_EXCEEDED` | non-offline attempts >= `maxAttempts` |
 
 **Logic:**
-1. `findByIdForUpdate` on the assessment -> 404.
-2. Status must be PUBLISHED -> 400.
-3. Permission `assessment:take` -> 403.
-4. `now` from injected `Clock`. Find latest IN_PROGRESS attempt of this student; if it has no deadline or `now` is not after the deadline: return it with 200.
+1. Read the course id -> 404; permission `assessment:take` -> 403.
+2. `findByIdForUpdate` on the assessment -> 404.
+3. Status must be PUBLISHED -> 400.
+4. `now` from injected `Clock`. Find latest IN_PROGRESS attempt of this student; if it is not expired (deadline plus grace): return it with 200. Otherwise a new attempt needs an available course -> 403 `COURSE_NOT_AVAILABLE`.
 5. If `maxAttempts` set: count attempts with `is_offline_sync = false` (includes the expired open one); >= max -> 403.
 6. Create IN_PROGRESS attempt, `deadlineAt = now + timeLimitMinutes` if limited; return 201.
 
@@ -2397,6 +2430,7 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | field | type | note |
 |---|---|---|
 | `attemptId`, `assessmentId` | UUID | |
+| `assessmentTitle`, `courseId` | string, UUID | |
 | `status` | enum | |
 | `startedAt`, `deadlineAt`, `submittedAt` | ISO-8601/null | |
 | `draftRevision` | int | revision to echo in the next autosave (0 for new attempt) |
@@ -2404,7 +2438,7 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 
 `savedAnswer` = stored answer rows (non-null text); if IN_PROGRESS, the autosaved draft overrides them.
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"IN_PROGRESS","startedAt":"2026-01-01T00:00:00Z","deadlineAt":null,"submittedAt":null,"draftRevision":2,"questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","optionsJson":null,"points":5.00,"savedAnswer":"draft text"}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","assessmentTitle":"Quiz 1","courseId":"<uuid>","status":"IN_PROGRESS","startedAt":"2026-01-01T00:00:00Z","deadlineAt":null,"submittedAt":null,"draftRevision":2,"questions":[{"id":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","optionsJson":null,"points":5.00,"savedAnswer":"draft text"}]}
 ```
 **Errors**
 
@@ -2473,9 +2507,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 - Path: `assessmentId` UUID.
 - Query: `status` enum IN_PROGRESS/SUBMITTED/GRADED (optional); `page` default 0 (negative -> 0); `size` default 20, clamped 1..50.
 
-**Success response:** 200, `PageResponse<AttemptSummaryResponse>`; no answers or keys. Fields per item: `attemptId`, `assessmentId`, `studentId`, `status`, `offlineSync` (bool), `score`, `startedAt`, `deadlineAt`, `submittedAt`. Ordered by `submittedAt` DESC nulls last, then `startedAt` DESC.
+**Success response:** 200, `PageResponse<AttemptSummaryResponse>`; no answers or keys. Fields per item: `attemptId`, `assessmentId`, `studentId`, `studentName`, `studentUsername` (null when the account no longer exists), `status`, `offlineSync` (bool), `score`, `startedAt`, `deadlineAt`, `submittedAt`. Ordered by `submittedAt` DESC nulls last, then `startedAt` DESC.
 ```json
-{"content":[{"attemptId":"<uuid>","assessmentId":"<uuid>","studentId":"<uuid>","status":"SUBMITTED","offlineSync":false,"score":3.00,"startedAt":"2026-01-01T00:00:00Z","deadlineAt":null,"submittedAt":"2026-01-01T00:10:00Z"}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
+{"content":[{"attemptId":"<uuid>","assessmentId":"<uuid>","studentId":"<uuid>","studentName":"Demo Learner","studentUsername":"demo.learner","status":"SUBMITTED","offlineSync":false,"score":3.00,"startedAt":"2026-01-01T00:00:00Z","deadlineAt":null,"submittedAt":"2026-01-01T00:10:00Z"}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
 ```
 **Errors**
 
@@ -2495,13 +2529,13 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 
 ### `GET /api/v1/attempts/{attemptId}/grading`
 **Purpose:** Show a grader the full attempt: answers, keys, earned points, feedback.
-**Access:** `assessment:grade`; `requireCoursePermission`. No ownership check.
+**Access:** `assessment:grade`; `requireCoursePermission`. A grader cannot open their own attempt here.
 **Request**
 - Path: `attemptId` UUID. No body.
 
-**Success response:** 200, `AttemptResultResponse` with scores and keys forced on (any attempt status, including IN_PROGRESS): `attemptId`, `assessmentId`, `status`, `totalScore` (= attempt score), `maxPoints` (= assessment total), `submittedAt`, `details[]` (`questionId`, `questionOrder`, `questionType`, `content`, `studentAnswer`, `correctAnswer`, `explanation`, `earnedPoints`, `maxPoints`, `instructorFeedback`). Keys are included.
+**Success response:** 200, `AttemptResultResponse` with scores and keys forced on (any attempt status, including IN_PROGRESS): `attemptId`, `assessmentId`, `assessmentTitle`, `courseId`, `status`, `totalScore` (= attempt score), `maxPoints` (= assessment total), `submittedAt`, `studentId`, `studentName`, `studentUsername`, `version` (send it back as `expectedVersion` when grading), `details[]` (`questionId`, `questionOrder`, `questionType`, `content`, `studentAnswer`, `correctAnswer`, `explanation`, `earnedPoints`, `maxPoints`, `instructorFeedback`). Keys are included.
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","assessmentTitle":"Quiz 1","courseId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}],"studentId":"<uuid>","studentName":"Demo Learner","studentUsername":"demo.learner","version":1}
 ```
 **Errors**
 
@@ -2509,17 +2543,18 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 |---|---|---|
 | 404 | `ATTEMPT_NOT_FOUND` / `ASSESSMENT_NOT_FOUND` | unknown |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:grade` |
+| 403 | `CANNOT_GRADE_OWN_ATTEMPT` | the attempt belongs to the caller |
 
 **Logic:**
 1. Load attempt -> 404, assessment -> 404.
-2. Permission `assessment:grade` -> 403.
-3. Build result with scores and keys forced on.
+2. Permission `assessment:grade` -> 403; own attempt -> 403 `CANNOT_GRADE_OWN_ATTEMPT`.
+3. Build result with scores, keys, student names and version.
 
 **Backend techniques:** read-only, no locks.
 
 ### `POST /api/v1/attempts/{attemptId}/submit`
 **Purpose:** Submit the attempt: store answers, auto-grade MULTIPLE_CHOICE, mark SUBMITTED or GRADED.
-**Access:** attempt owner and `assessment:take`; checked after the locks.
+**Access:** attempt owner and `assessment:take`; checked before the locks.
 **Request**
 - Path: `attemptId` UUID.
 - Body `SubmitAttemptRequest`: `answers` array (required, max 500), each `questionId` UUID (required) and `answerText` string (max 20000, null -> ""). Body is required but `answers` may be empty (the saved draft then fills in).
@@ -2527,9 +2562,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 ```json
 {"answers":[{"questionId":"<uuid>","answerText":"4"}]}
 ```
-**Success response:** 200, `AttemptResultResponse` (fields as in grading view). `totalScore`, `earnedPoints` and `instructorFeedback` are shown as soon as the attempt is not IN_PROGRESS, in every mode (owner decision 21/12/2026). `correctAnswer` and `explanation` are shown only for PRACTICE; for GRADED they stay null. An attempt with an essay that is not graded yet has status `SUBMITTED`, shows the points scored so far in `totalScore`, and has `earnedPoints` null for the ungraded essay; the client tells it from a final result by `status`. Repeating submit on an already SUBMITTED/GRADED attempt returns the current result with 200 (idempotent).
+**Success response:** 200, `AttemptResultResponse` (fields as in grading view; `studentId`, `studentName`, `studentUsername` and `version` are null for the learner). `totalScore`, `earnedPoints` and `instructorFeedback` are shown as soon as the attempt is not IN_PROGRESS, in every mode (owner decision 21/12/2026). `correctAnswer` and `explanation` are shown only for PRACTICE; for GRADED they stay null. An attempt with an essay that is not graded yet has status `SUBMITTED`, shows the points scored so far in `totalScore`, and has `earnedPoints` null for the ungraded essay; the client tells it from a final result by `status`. Repeating submit on an already SUBMITTED/GRADED attempt returns the current result with 200 (idempotent).
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","totalScore":1.00,"maxPoints":1.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","studentAnswer":"4","correctAnswer":null,"explanation":null,"earnedPoints":1.00,"maxPoints":1.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","assessmentTitle":"Quiz 1","courseId":"<uuid>","status":"GRADED","totalScore":1.00,"maxPoints":1.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"MULTIPLE_CHOICE","content":"2+2?","studentAnswer":"4","correctAnswer":null,"explanation":null,"earnedPoints":1.00,"maxPoints":1.00,"instructorFeedback":null}]}
 ```
 **Errors**
 
@@ -2545,12 +2580,12 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 400 | `DUPLICATE_QUESTION_ANSWER` | duplicate questionId |
 
 **Logic:**
-1. Read only the assessment id of the attempt (no entity cached) -> 404.
+1. Note the arrival time, then read only ids (no entity cached): assessment of the attempt -> 404; owner -> 403 `FORBIDDEN_ATTEMPT`; `assessment:take` -> 403.
 2. Lock assessment row `FOR UPDATE` -> 404.
 3. Lock attempt row `FOR UPDATE` (waits) and load it -> 404.
-4. Owner check -> 403; assessment PUBLISHED -> 400; `assessment:take` -> 403.
+4. Assessment PUBLISHED -> 400.
 5. If attempt not IN_PROGRESS: return existing result (step ends here).
-6. `deadlines.isExpired(attempt, now)` -> 409.
+6. `deadlines.isExpired(attempt, arrivalTime)` -> 409, so waiting for the locks never makes a timely submit late.
 7. Validate request answers (unknown/duplicate question -> 400).
 8. Final answers = saved draft overlaid by request answers; `AttemptScorer.scoreAndStore` writes one `attempt_answers` row per question (missing = ""), MC scored by trimmed case-insensitive match to key, ESSAY earned = null; `submittedAt = now`; score = MC sum; status SUBMITTED if any ESSAY else GRADED.
 9. Return result (visibility rule above).
@@ -2566,15 +2601,16 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 
 | field | type | required | validation/limits |
 |---|---|---|---|
-| `grades` | array | yes | `@NotEmpty`, each valid |
+| `expectedVersion` | long | yes | `@NotNull @Min(0)`; the `version` the grader saw |
+| `grades` | array | yes | `@NotEmpty`, no null element, each valid |
 | `grades[].questionId` | UUID | yes | must be an ESSAY question of this assessment |
 | `grades[].earnedPoints` | decimal | yes | `>= 0.00`, `@Digits(4,2)`, <= question points |
 | `grades[].instructorFeedback` | string | no | max 5000 |
 
 ```json
-{"grades":[{"questionId":"<uuid>","earnedPoints":4.5,"instructorFeedback":"Good"}]}
+{"expectedVersion":1,"grades":[{"questionId":"<uuid>","earnedPoints":4.5,"instructorFeedback":"Good"}]}
 ```
-**Success response:** 200, `AttemptResultResponse` with scores and keys forced on (`status` GRADED or SUBMITTED; `totalScore` = recomputed sum).
+**Success response:** 200, the grading view: `AttemptResultResponse` with scores and keys forced on (`status` GRADED or SUBMITTED; `totalScore` = recomputed sum; `version` = the new value).
 ```json
 {"attemptId":"<uuid>","assessmentId":"<uuid>","status":"GRADED","totalScore":5.50,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":4.50,"maxPoints":5.00,"instructorFeedback":"Good"}]}
 ```
@@ -2585,7 +2621,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 400 | `VALIDATION_ERROR` | body constraints |
 | 404 | `ATTEMPT_NOT_FOUND` / `ASSESSMENT_NOT_FOUND` | unknown |
 | 403 | `ASSESSMENT_FORBIDDEN` | lacks `assessment:grade` |
-| 409 | `CONCURRENT_UPDATE` | another grading transaction holds the attempt lock (NOWAIT), or stale `@Version` |
+| 403 | `CANNOT_GRADE_OWN_ATTEMPT` | the attempt belongs to the caller |
+| 409 | `CONCURRENT_UPDATE` | another transaction holds the attempt lock (another grader, a submit or the expiry job; NOWAIT), or stale `@Version` |
+| 409 | `GRADE_VERSION_CONFLICT` | `expectedVersion` differs from the attempt's version; the body has `currentVersion` |
 | 409 | `ATTEMPT_NOT_GRADABLE` | offline practice record (`offlineSync` true): it has no answer rows and is not a submission |
 | 400 | `ATTEMPT_NOT_SUBMITTED` | attempt IN_PROGRESS |
 | 400 | `INVALID_QUESTION` | questionId not in the assessment |
@@ -2593,12 +2631,12 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 | 400 | `SCORE_EXCEEDS_MAX` | earnedPoints > question points |
 
 **Logic:**
-1. Attempt's assessment id (read without a lock) -> 404; load the assessment (no lock) -> 404; permission `assessment:grade` -> 403.
+1. Attempt's assessment id (read without a lock) -> 404; load the assessment (no lock) -> 404; permission `assessment:grade` -> 403; own attempt -> 403.
 2. `findByIdForGrading` (`FOR NO KEY UPDATE NOWAIT`): lock failure -> 409 `CONCURRENT_UPDATE`; missing -> 404.
-3. `offlineSync` attempt -> 409 `ATTEMPT_NOT_GRADABLE`. Status IN_PROGRESS -> 400.
+3. `offlineSync` attempt -> 409 `ATTEMPT_NOT_GRADABLE`. Status IN_PROGRESS -> 400. `expectedVersion` differs -> 409 `GRADE_VERSION_CONFLICT`.
 4. For each grade in order: validate question/type/points; update the answer row if it exists (an online attempt has a row for every question, so a missing row only occurs for an offline record, which step 3 already refused). A failure rolls back the whole transaction.
 5. Recompute score = sum of non-null `earned_points`; status GRADED if every answer row has points, else SUBMITTED.
-6. Save attempt; return result (scores and keys forced on).
+6. Force a version increment (also when only answer points moved), flush, return the grading view.
 
 **Backend techniques:** permission before lock so non-graders cannot hold the lock. Only the attempt row is locked, `FOR NO KEY UPDATE NOWAIT` (`lock.timeout=0` hint on `AssessmentAttemptRepository.findByIdForGrading`): two graders of one attempt never queue, the second gets 409 `CONCURRENT_UPDATE`; graders of different attempts do not interact. The assessment row is not locked because grading no longer depends on any assessment flag. Optimistic `@Version`. Regrading is allowed after the student has seen the score (owner decision 21/12/2026); it is not audited and the student is not notified (KNOWN_ISSUES KI-FINAL-19).
 
@@ -2608,9 +2646,9 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 **Request**
 - Path: `attemptId` UUID. No body.
 
-**Success response:** 200, `AttemptResultResponse`. Visibility rules: while `status` is `IN_PROGRESS` nothing is revealed (`totalScore`, `earnedPoints`, `instructorFeedback`, `correctAnswer`, `explanation` are all null). Once `status` is `SUBMITTED` or `GRADED`, `totalScore` (the points scored so far), per-question `earnedPoints` and `instructorFeedback` are shown in every mode, so a GRADED attempt shows its score at once after submit (owner decision 21/12/2026; the former "publish grades" step no longer exists). `correctAnswer` and `explanation` are shown only for PRACTICE and stay null for GRADED. An attempt with an ungraded essay is `SUBMITTED`: its `totalScore` is partial and the essay's `earnedPoints` is null until graded, so `status` tells the client whether the result is final. `studentAnswer`, `maxPoints`, `status`, `submittedAt` are always present (`studentAnswer` null until submitted).
+**Success response:** 200, `AttemptResultResponse`. Visibility rules: while `status` is `IN_PROGRESS` nothing is revealed (`totalScore`, `earnedPoints`, `instructorFeedback`, `correctAnswer`, `explanation` are all null). Once `status` is `SUBMITTED` or `GRADED`, `totalScore` (the points scored so far), per-question `earnedPoints` and `instructorFeedback` are shown in every mode, so a GRADED attempt shows its score at once after submit (owner decision 21/12/2026; the former "publish grades" step no longer exists). `correctAnswer` and `explanation` are shown only for PRACTICE and stay null for GRADED. An attempt with an ungraded essay is `SUBMITTED`: its `totalScore` is partial and the essay's `earnedPoints` is null until graded, so `status` tells the client whether the result is final. `studentAnswer`, `maxPoints`, `status`, `submittedAt`, `assessmentTitle`, `courseId` are always present (`studentAnswer` null until submitted). A learner who has left the course gets `403 ASSESSMENT_FORBIDDEN` here although the attempt still appears in `GET /api/v1/me/attempts`.
 ```json
-{"attemptId":"<uuid>","assessmentId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
+{"attemptId":"<uuid>","assessmentId":"<uuid>","assessmentTitle":"Quiz 1","courseId":"<uuid>","status":"SUBMITTED","totalScore":1.00,"maxPoints":6.00,"submittedAt":"2026-01-01T00:10:00Z","details":[{"questionId":"<uuid>","questionOrder":1,"questionType":"ESSAY","content":"Explain","studentAnswer":"text","correctAnswer":null,"explanation":null,"earnedPoints":null,"maxPoints":5.00,"instructorFeedback":null}]}
 ```
 **Errors**
 
@@ -2626,6 +2664,23 @@ Attempt state machine (`AttemptStatus`): `IN_PROGRESS` -> `SUBMITTED` (has an ES
 3. Build the result with the visibility rules above.
 
 **Backend techniques:** read-only, no locks.
+
+### `GET /api/v1/me/attempts`
+**Purpose:** The signed-in learner's own attempts across courses, newest first.
+**Access:** authenticated. The query is filtered by the caller's user id; no course permission is required.
+**Request**
+- Query: `courseId` UUID (optional filter), `page` (default 0), `size` (default 20, max 50).
+
+**Success response:** 200, `PageResponse<MyAttemptResponse>`: `attemptId`, `assessmentId`, `assessmentTitle`, `courseId`, `courseTitle`, `type` (PRACTICE/GRADED), `status`, `offlineSync`, `score` (null while IN_PROGRESS and for offline practice records), `maxPoints`, `startedAt`, `submittedAt`, `maxAttempts`, `deadlineAt`. No answers or keys.
+```json
+{"content":[{"attemptId":"<uuid>","assessmentId":"<uuid>","assessmentTitle":"Quiz 1","courseId":"<uuid>","courseTitle":"Java Programming","type":"GRADED","status":"GRADED","offlineSync":false,"score":1.00,"maxPoints":1.00,"startedAt":"2026-01-01T00:00:00Z","submittedAt":"2026-01-01T00:10:00Z","maxAttempts":1,"deadlineAt":null}],"page":{"size":20,"number":0,"totalElements":1,"totalPages":1}}
+```
+**Errors:** common only (401; 400 for a malformed `courseId`).
+**Logic:**
+1. `AttemptHistoryService.listOwn` (read-only): one query joins attempts and assessments, newest `startedAt` first.
+2. One `CourseApi.findCourses` call adds the course titles.
+
+**Backend techniques:** constructor projection (`AttemptHistoryRow`) and batched course lookup.
 
 ### Background job (no endpoint): `AttemptExpiryService`
 `@Scheduled` (`app.assessment.expiry-scan-ms` default 60000, `expiry-initial-delay-ms` default 60000, `app.assessment.expiry-enabled` default true; `AssessmentSchedulingConfig` enables scheduling). Finds up to 100 IN_PROGRESS attempts with `deadline_at < now - grace`, oldest first, for every assessment (the former exemption of published grades is gone). Per attempt, in its own `TransactionTemplate` transaction: lock assessment, lock attempt, re-check open/expired, `AttemptScorer.scoreAndStore` with the saved draft and `submittedAt = deadlineAt`, set `auto_submitted = true`. Failures are logged and retried next scan; a batch that closes nothing ends the scan.
@@ -2710,7 +2765,7 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 **Logic:**
 1. Transaction (class-level `@Transactional` on `DiscussionService`).
 2. `requireLesson`; `requireWritableParticipant` (participant check first, then hidden check via `courseApi.findCourse`; missing course counts as not hidden).
-3. If `parentCommentId` set: load, require visible, same lesson, `parentId == null`; else 400.
+3. If `parentCommentId` set: load with `FOR SHARE` (so a concurrent removal of the root also sees this reply), require visible, same lesson, `parentId == null`; else 400.
 4. Save comment (`course_id` copied from the lesson, content trimmed, `createdAt` from `Clock`).
 5. If a reply: `NotificationService.notifyCommentReply` creates a `COMMENT_REPLY` notification for the parent's author in the same transaction, unless the replier is the parent's author. Title "New reply to your comment", message = excerpt (200 chars, ends with an ellipsis when cut), link `/courses/{courseId}/lessons/{lessonId}/discussion`, referenceId = new comment id. No preference gate (type is not switchable).
 **Backend techniques:** single transaction for comment + notification (both commit or roll back together).
@@ -2765,7 +2820,7 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 **Logic:**
 1. Transaction. Load visible comment, else 404.
 2. Compute `moderator`; reject if not author and not moderator.
-3. `CommentRemovalService.remove`: `status=REMOVED`, `removedAt`, `removedBy`, `updatedAt`; if it is a root comment, all VISIBLE replies are removed with the same actor and time. Row is kept.
+3. `CommentRemovalService.remove`: `status=REMOVED`, `removedAt`, `removedBy`, `updatedAt`; if it is a root comment, the root is flushed first (it waits for a reply being posted) and then all VISIBLE replies are removed with the same actor and time. Row is kept.
 4. If moderator and the author is a different user: `COMMENT_REMOVED` notification to the author ("Your comment was removed", message "A moderator removed this comment.", no link, referenceId = comment id). A moderator deleting their own comment sends nothing. Replies' authors are not notified.
 **Backend techniques:** soft hide (`status` column, `removed_by`); permission-based moderation (`discussion:moderate`) instead of owner-only `canManageCourse`.
 
@@ -2843,11 +2898,12 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 |---|---|---|
 | 404 | `COURSE_NOT_FOUND` | course does not exist |
 | 403 | `NOT_COURSE_TEAM` | caller is not the owner ("Only the course owner can do this") |
+| 409 | `COURSE_HIDDEN` | the course is HIDDEN |
 
 **Logic:**
-1. Transaction. `requireCourseManager`: course existence first (404), then ownership (403).
+1. Transaction. `requireCourseManager`: course existence first (404), then ownership (403). A HIDDEN course -> 409 `COURSE_HIDDEN`.
 2. Save `course_announcements` row.
-3. `EnrolmentRecipients.ofCourse`: all ACTIVE then COMPLETED enrolments (pages of 200), de-duplicated, then filtered by `UserApi.activeUserIds` (locked/deleted accounts dropped).
+3. `EnrolmentRecipients.ofCourse`: every ACTIVE or COMPLETED learner in one query (`LearningApi.findEnrolledUserIds`), filtered by `UserApi.activeUserIds` (locked/deleted accounts dropped).
 4. `NotificationService.notifyCourseAnnouncement`: `NotificationPreferenceGate.audienceFor` removes users with `course_announcements = false`; one `COURSE_ANNOUNCEMENT` notification per remaining user via a single `saveAll` (title cut to 200, message = 200-char excerpt of content, link `/courses/{courseId}/announcements`, referenceId = announcement id). The author is not excluded unless not enrolled.
 5. Email copy: users in the audience with `email_enabled = true` get `EmailNotifier.send` registered as an after-commit hook; failures are logged and swallowed. Default `LoggingEmailNotifier` sends nothing, only logs type and recipient count at DEBUG.
 **Backend techniques:** announcement and all notifications in one transaction; JDBC batching via `saveAll`; preference gate before delivery; after-commit email through `TransactionSynchronization` (Go: a post-commit hook).
@@ -2885,7 +2941,7 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 | field | type | required | validation |
 |---|---|---|---|
 | title | string | yes | `@NotBlank`, max 200; trimmed |
-| dueAt | ISO-8601 instant | yes | `@NotNull`; must be strictly after now (else 400 with `errors.dueAt` = "must be in the future") |
+| dueAt | ISO-8601 instant | yes | `@NotNull`; must be after now plus one scan interval (`app.interaction.deadline-scan-ms`, default 1 hour) |
 
 ```json
 { "title": "Assignment 3", "dueAt": "2026-11-05T23:59:00Z" }
@@ -2908,16 +2964,18 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 | HTTP | code | when |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | bean validation, or `dueAt` not in the future |
+| 400 | `DEADLINE_TOO_SOON` | `dueAt` is within the minimum lead time; the body has `errors.dueAt` and `minimumLeadSeconds` |
 | 404 | `COURSE_NOT_FOUND` | unknown course |
 | 403 | `NOT_COURSE_TEAM` | caller not the owner |
+| 409 | `COURSE_HIDDEN` | the course is HIDDEN |
 
 **Logic:**
 1. Transaction. `requireCourseManager` (404 then 403).
-2. `dueAt` must be after `clock.instant()`.
+2. Course not HIDDEN; `dueAt` after now and after now plus the scan interval.
 3. Save the reminder (`reminded_at` and `claimed_at` null). No notification now; the scheduled sender handles delivery (see below).
 **Backend techniques:** scheduled sender `DeadlineReminderService.sendDueSoonReminders` (`@Scheduled`, enabled by `InteractionSchedulingConfig` `@EnableScheduling`; `app.interaction.deadline-scan-ms` default 3600000, `app.interaction.deadline-initial-delay-ms` default 60000). Each scan, with window `[now, now+24h]`:
-  1. Claim (own `REQUIRES_NEW` transaction, `DeadlineReminderClaims.claimDue`): native `UPDATE deadline_reminders SET claimed_at = now WHERE id IN (SELECT ... WHERE reminded_at IS NULL AND due_at BETWEEN now AND now+24h AND (claimed_at IS NULL OR claimed_at < now-15min) ORDER BY due_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING ...`. Concurrent instances get disjoint rows. Loops in batches of 50 until empty.
-  2. Deliver, one `REQUIRES_NEW` transaction per reminder: recipients = `EnrolmentRecipients.ofCourse`; `NotificationPreferenceGate` drops users with `deadline_reminders = false`; bulk insert of `DEADLINE_REMINDER` notifications with `ON CONFLICT (user_id, reference_id) WHERE type='DEADLINE_REMINDER' DO NOTHING` (index `uk_notifications_deadline_reminder`, V14); then `reminded_at = now`. Title "Deadline approaching: {title}" (cut to 200), message "Due at {dueAt}", link `/courses/{courseId}/deadlines`, referenceId = reminder id. Email copy after commit for users with `email_enabled`.
+  1. Claim (own `REQUIRES_NEW` transaction, `DeadlineReminderClaims.claimDue`): the due rows (`reminded_at IS NULL AND due_at BETWEEN now AND now+24h AND (claimed_at IS NULL OR claimed_at < now-15min)`, ordered by `due_at`, `LIMIT 50 FOR UPDATE SKIP LOCKED`) are picked once in a `MATERIALIZED` CTE and marked `claimed_at = now`. Concurrent instances get disjoint rows. Loops in batches of 50 until empty.
+  2. Deliver, one `REQUIRES_NEW` transaction per reminder: the row is read again and locked; nothing is sent if it was deleted, moved out of the window or its course is HIDDEN (the last two are looked at again when the claim is stale). Recipients = `EnrolmentRecipients.ofCourse`; `NotificationPreferenceGate` drops users with `deadline_reminders = false`; bulk insert of `DEADLINE_REMINDER` notifications with `ON CONFLICT (user_id, reference_id) WHERE type='DEADLINE_REMINDER' DO NOTHING` (index `uk_notifications_deadline_reminder`, V14); then `reminded_at = now`. Title "Deadline approaching: {title}" (cut to 200), message "Due at {dueAt}", link `/courses/{courseId}/deadlines`, referenceId = reminder id. Email copy after commit for users with `email_enabled`.
   3. A failed delivery rolls back only itself, is logged, and stays claimed; it is retried once its claim is older than 15 minutes (`STALE_CLAIM`). A reminder whose `dueAt` is already past when first seen (outside the window) is never sent.
 
 ### `GET /api/v1/instructor/courses/{courseId}/deadline-reminders`
@@ -2961,13 +3019,15 @@ Common to all 17 endpoints (verified in `SecurityConfig`, `CurrentUserProvider`,
 | HTTP | code | when |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | blank/too long title, or `dueAt` not in the future (`errors.dueAt`) |
+| 400 | `DEADLINE_TOO_SOON` | a new `dueAt` within the minimum lead time |
 | 404 | `COURSE_NOT_FOUND` | unknown course |
 | 403 | `NOT_COURSE_TEAM` | caller not the owner |
+| 409 | `COURSE_HIDDEN` | the course is HIDDEN (deleting a reminder stays allowed) |
 | 404 | `DEADLINE_REMINDER_NOT_FOUND` | no reminder with this id in this course |
 | 409 | `DEADLINE_REMINDER_ALREADY_SENT` | `reminded_at` is set |
 
 **Logic:**
-1. Transaction. `requireCourseManager`. Validate `dueAt` if present.
+1. Transaction. `requireCourseManager`, course not HIDDEN. Validate `dueAt` if present.
 2. Single guarded native statement `UPDATE ... SET title = COALESCE(:title,title), due_at = COALESCE(:dueAt,due_at) WHERE id AND course_id AND reminded_at IS NULL`.
 3. If 0 rows changed: look up by id + course; found -> 409 `DEADLINE_REMINDER_ALREADY_SENT`, else 404 `DEADLINE_REMINDER_NOT_FOUND`.
 4. Reload and return.

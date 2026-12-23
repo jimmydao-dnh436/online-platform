@@ -1,8 +1,8 @@
 # Data Model — Interaction Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. V3 creates `comments`, `content_reports`, `notifications`, `course_announcements` and `deadline_reminders`; V7 creates `event_publication` (shared infrastructure); V14 adds `deadline_reminders.claimed_at`, `notifications.dedup_key` and two partial unique indexes; V15 adds `content_reports.version` and the open-report unique index; V21 creates `notification_preferences` and grants `discussion:moderate`. No other migration touches these tables.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V25. V3 creates `comments`, `content_reports`, `notifications`, `course_announcements` and `deadline_reminders`; V7 creates `event_publication` (shared infrastructure); V14 adds `deadline_reminders.claimed_at`, `notifications.dedup_key` and two partial unique indexes; V15 adds `content_reports.version` and the open-report unique index; V21 creates `notification_preferences` and grants `discussion:moderate`; V25 drops the foreign key `fk_comments_lesson`. No other migration touches these tables.
 
-Module: `interaction` · Tables: `comments`, `content_reports`, `course_announcements`, `notifications`, `deadline_reminders`, `notification_preferences` · Shared infrastructure: `event_publication` · Schema version V23
+Module: `interaction` · Tables: `comments`, `content_reports`, `course_announcements`, `notifications`, `deadline_reminders`, `notification_preferences` · Shared infrastructure: `event_publication` · Schema version V25
 
 Derived from the Flyway migrations in `src/main/resources/db/migration`, the JPA entities in `interaction/entity`, the repositories in `interaction/repository` and the services in `interaction/service`. Anything that could not be confirmed from those files is marked "(Unverified)". No database was run to write this document.
 
@@ -25,11 +25,11 @@ Reports are owned by interaction. The admin module never reads or writes `conten
 ## 2. Cross-module rules and design notes
 
 - Ids of other modules (`users`, `courses`, `lessons`) are plain UUID columns in the entities (no JPA association).
-- **Foreign keys.** The V3 SQL does contain real foreign keys to other modules' tables: `comments.lesson_id -> lessons`, `comments.course_id -> courses`, `comments.author_id -> users`, `content_reports.reporter_id -> users`, `notifications.user_id -> users (ON DELETE CASCADE)`, `course_announcements.course_id -> courses`, `course_announcements.author_id -> users`, `deadline_reminders.course_id -> courses (ON DELETE CASCADE)`, `deadline_reminders.created_by -> users`. These differ from the project rule against cross-module foreign keys (CON-10). Only V21 follows the rule: `notification_preferences.user_id` has no foreign key, by design.
+- **Foreign keys.** The V3 SQL does contain real foreign keys to other modules' tables: `comments.course_id -> courses`, `comments.author_id -> users`, `content_reports.reporter_id -> users`, `notifications.user_id -> users (ON DELETE CASCADE)`, `course_announcements.course_id -> courses`, `course_announcements.author_id -> users`, `deadline_reminders.course_id -> courses (ON DELETE CASCADE)`, `deadline_reminders.created_by -> users`. These differ from the project rule against cross-module foreign keys (CON-10). V21 follows the rule (`notification_preferences.user_id` has no foreign key), and V25 removed `comments.lesson_id -> lessons`: a lesson with comments can be deleted, its comment rows are kept, are no longer listed, and remain reachable for reports and moderation by comment id.
 - `comments.removed_by` and `content_reports.resolved_by` have no foreign key.
 - Within the module: `content_reports.comment_id -> comments (ON DELETE CASCADE)` and `comments.parent_id -> comments (ON DELETE CASCADE)`.
 - Comments are soft-deleted (`status = 'REMOVED'`); the application never deletes a comment row, so the cascades only matter for manual cleanup.
-- **Comment status.** The CHECK constraint and the `CommentStatus` enum allow only `VISIBLE` and `REMOVED`. There is no `HIDDEN` value in V1–V23. (Unverified: whether any ticket or contract expects a `HIDDEN` comment status; this is a conflict between that expectation and the schema, to be reported rather than assumed.) The "edited" marker is the boolean column `comments.edited`, set to TRUE by `CommentEntity.edit`.
+- **Comment status.** The CHECK constraint and the `CommentStatus` enum allow only `VISIBLE` and `REMOVED`. There is no `HIDDEN` value in V1–V25. (Unverified: whether any ticket or contract expects a `HIDDEN` comment status; this is a conflict between that expectation and the schema, to be reported rather than assumed.) The "edited" marker is the boolean column `comments.edited`, set to TRUE by `CommentEntity.edit`.
 - Timestamps are `TIMESTAMPTZ` (UTC instants); ids are UUIDs assigned by the application, not by the database.
 - Replies have one level only: `parent_id` is NULL for a root comment and the root comment id for a reply. This is enforced in `DiscussionService.post`, not by the schema.
 
@@ -41,7 +41,7 @@ A comment or reply in a lesson discussion. Columns: `id` UUID PK; `lesson_id` UU
 
 Indexes: `idx_comments_lesson_created (lesson_id, created_at)`, `idx_comments_parent (parent_id)`, `idx_comments_author (author_id)`.
 
-Writes: `DiscussionService.post` inserts with status `VISIBLE`, `edited = false`; `edit` (author only, `requireWritableParticipant`) sets `content`, `updated_at`, `edited = true`; `delete` and `CommentRemovalService.remove` set `REMOVED`, `removed_at`, `removed_by`, `updated_at` (replies of a removed root are removed too). Removal is idempotent (a REMOVED comment is left unchanged). `ContentModerationService.resolve` removes a reported comment through `CommentRemovalService`. Optimistic locking uses `version`.
+Writes: `DiscussionService.post` inserts with status `VISIBLE`, `edited = false` (a reply reads its root with `FOR SHARE`, so it cannot slip past a concurrent removal of the root); `edit` (author only, `requireWritableParticipant`) sets `content`, `updated_at`, `edited = true`; `delete` and `CommentRemovalService.remove` set `REMOVED`, `removed_at`, `removed_by`, `updated_at` (replies of a removed root are removed too). Removal is idempotent (a REMOVED comment is left unchanged). `ContentModerationService.resolve` removes a reported comment through `CommentRemovalService`. Optimistic locking uses `version`.
 
 ### content_reports
 
@@ -84,11 +84,11 @@ A reminder created by a course manager for a due date. Columns: `id` UUID PK; `c
 
 Writes and locking:
 
-- `DeadlineReminderService.create` inserts (`reminded_at` and `claimed_at` NULL).
+- `DeadlineReminderService.create` inserts (`reminded_at` and `claimed_at` NULL). Creating or moving a reminder requires a course that is not hidden and a `due_at` later than now plus one scan interval (`app.interaction.deadline-scan-ms`, default one hour).
 - `DeadlineReminderRepository.updateIfNotSent` and `deleteIfNotSent` are single native statements guarded by `reminded_at IS NULL`; 0 rows means missing or already sent (the service then looks the row up to choose the error).
-- `DeadlineReminderClaims.claimDue` (hourly scan, own `REQUIRES_NEW` transaction): `UPDATE deadline_reminders SET claimed_at = ? WHERE id IN (SELECT id ... WHERE reminded_at IS NULL AND due_at BETWEEN now AND now + window AND (claimed_at IS NULL OR claimed_at < staleBefore) ORDER BY due_at LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING id, course_id, title, due_at`. Concurrent instances get disjoint rows; a claim older than the stale limit with `reminded_at` NULL is a crashed worker and is taken again.
+- `DeadlineReminderClaims.claimDue` (hourly scan, own `REQUIRES_NEW` transaction): `WITH due AS MATERIALIZED (SELECT id ... WHERE reminded_at IS NULL AND due_at BETWEEN now AND now + window AND (claimed_at IS NULL OR claimed_at < staleBefore) ORDER BY due_at LIMIT ? FOR UPDATE SKIP LOCKED) UPDATE deadline_reminders SET claimed_at = ? FROM due ... RETURNING id, course_id, title, due_at`. `MATERIALIZED` picks the rows once, so a claim never exceeds the limit. Concurrent instances get disjoint rows; a claim older than the stale limit with `reminded_at` NULL is a crashed worker and is taken again.
 - `DeadlineReminderClaims.markReminded`: `UPDATE ... SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL`; returns false if already marked. It runs in the same per-reminder `REQUIRES_NEW` transaction as the notification inserts.
-- The window and stale-claim constants are defined in `DeadlineReminderService` (the scan comment says the next 24 hours; the exact `STALE_CLAIM` and `CLAIM_BATCH_SIZE` values were not read: Unverified).
+- Delivery reads and locks the row again (`lockUnsent`) and sends nothing when it was deleted, moved out of the window or belongs to a hidden course. The window is 24 hours, a claim is stale after 15 minutes and a batch holds 50 rows (`DeadlineReminderService`).
 
 ### notification_preferences
 
@@ -122,8 +122,9 @@ V21 inserts the permission `discussion:moderate` (scope `COURSE`) into `permissi
 ## 6. Database schema
 
 ```sql
--- Interaction module. State after Flyway V1..V23.
--- V3 created the first five tables; V14, V15 added columns and indexes; V21 created notification_preferences.
+-- Interaction module. State after Flyway V1..V25.
+-- V3 created the first five tables; V14, V15 added columns and indexes; V21 created notification_preferences;
+-- V25 dropped the foreign key from comments to lessons.
 
 CREATE TABLE comments (
     id         UUID        PRIMARY KEY,
@@ -139,7 +140,6 @@ CREATE TABLE comments (
     removed_at TIMESTAMPTZ,
     removed_by UUID,
     version    BIGINT      NOT NULL DEFAULT 0,
-    CONSTRAINT fk_comments_lesson FOREIGN KEY (lesson_id) REFERENCES lessons (id),
     CONSTRAINT fk_comments_course FOREIGN KEY (course_id) REFERENCES courses (id),
     CONSTRAINT fk_comments_user   FOREIGN KEY (author_id) REFERENCES users (id),
     CONSTRAINT fk_comments_parent FOREIGN KEY (parent_id) REFERENCES comments (id) ON DELETE CASCADE
@@ -243,7 +243,6 @@ CREATE INDEX idx_event_publication_completion_date  ON event_publication (comple
 ## 7. Unverified points
 
 - Whether a `HIDDEN` comment status is expected anywhere: the schema, the enum and the services only know `VISIBLE` and `REMOVED`.
-- Exact values of the stale-claim limit, claim batch size and reminder window in `DeadlineReminderService` (only the comments and the query shape were read).
 - Whether `NotificationService` marks one notification read through JPA or a query (only `markAllRead` was read).
 - The fields of `course_announcements` and `deadline_reminders` entities were not compared line by line with the SQL; the SQL above is taken from the migrations.
 - Row-level behaviour (cascades, partial-index conflicts, `SKIP LOCKED`) was not run against PostgreSQL.

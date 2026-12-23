@@ -1,12 +1,12 @@
 # Use Cases — Course and content
 
-> **Aligned with the source on 2026-12-12.** The course implementation uses category PUBLIC/PRIVATE instead of category deletion, requires `expectedVersion` for course metadata and visibility PATCH, checks permissions (`course:create`, `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`) instead of a plain owner test, and locks structural and material edits (409 `COURSE_CONTENT_LOCKED`) unless the course is DRAFT. Check the [current API map](../final/ARCHITECTURE_AND_API.md) before presenting a diagram as implemented behavior.
+> **Aligned with the source on 2026-12-12.** The course implementation uses category PUBLIC/PRIVATE instead of category deletion, requires `expectedVersion` for course metadata and visibility PATCH, checks permissions (`course:create`, `course:update`, `course:content:update`, `course:visibility`, `course:team:manage`) instead of a plain owner test, and locks structural and material edits (409 `COURSE_CONTENT_LOCKED`) unless the course is DRAFT. Updated on 2026-12-23 for the private-category, teaching-assistant and lesson-delete rules. Check the [current API map](../final/ARCHITECTURE_AND_API.md) before presenting a diagram as implemented behavior.
 
 
 Every use case has a sequence diagram and an activity diagram.
 Endpoints are specified in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) (module course).
 
-**Authorisation in this module.** The course owner holds the course role `COURSE_ADMIN` (derived from `courses.instructor_id`) and is the only user who holds `course:update`, `course:content:update`, `course:visibility` and `course:team:manage`. A teaching assistant (`INSTRUCTOR`, a row in `course_team_members`) holds none of them and receives **403 COURSE_FORBIDDEN**. Creating a course needs the platform authority `course:create` (every account has it); a caller without it receives **403 ACCESS_DENIED**. A missing, invalid or expired token gets **401** with an empty body from Spring Security (the Problem Details code `UNAUTHENTICATED` appears only when the token subject is not a UUID). Wherever this document says "401 (no valid token)" it means this 401.
+**Authorisation in this module.** The course owner holds the course role `COURSE_ADMIN` (derived from `courses.instructor_id`) and is the only user who holds `course:update`, `course:content:update`, `course:visibility` and `course:team:manage`. A teaching assistant (`INSTRUCTOR`, a row in `course_team_members`) holds none of them and receives **403 COURSE_FORBIDDEN** on every change; it holds `course:content:read`, so it may read the chapters, lessons and lesson material of the courses it assists (`GET /api/v1/instructor/assisted-courses` lists them). The owner adds an assistant by account id, exact email or username; a learner of the course, including one who completed it, cannot be added (**409 TEAM_USER_ENROLLED**). Creating a course needs the platform authority `course:create` (every account has it); a caller without it receives **403 ACCESS_DENIED**. A missing, invalid or expired token gets **401** with an empty body from Spring Security (the Problem Details code `UNAUTHENTICATED` appears only when the token subject is not a UUID). Wherever this document says "401 (no valid token)" it means this 401.
 
 | UC | Name | Priority of its FRs | Status |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Endpoints are specified in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) 
 2. The user enters a keyword, or chooses a category, level, sort option or page.
 3. The client sends `GET /api/v1/courses` with the optional parameters `keyword`, `categoryId`, `level`, `sort`, `page` and `size`.
 4. The system applies the defaults and limits: `sort=NEWEST`, `page=0`, `size=20`; a negative page becomes 0, a size below 1 becomes 20 and a size above 50 is capped at 50.
-5. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively (`%`, `_` and `\` are matched literally), `categoryId` and `level` filter the result and `sort` defines the order (`NEWEST` = `publishedAt` descending, `LATEST` = `publishedAt` ascending, then id). The category status is not part of the filter: a published course in a PRIVATE category is still listed.
+5. The system queries only courses with status **PUBLISHED**. `keyword` matches the title or description case-insensitively (`%`, `_` and `\` are matched literally), `categoryId` and `level` filter the result and `sort` defines the order (`NEWEST` = `publishedAt` descending, `LATEST` = `publishedAt` ascending, then id). A published course in a PRIVATE category is left out.
 6. The system maps each course to a `CourseSummary` (id, slug, title, thumbnail URL, category name and level) and builds the page metadata (size, page number, total elements and total pages).
 7. The system returns **200** with the course page.
 8. The client renders the category options, the course cards and the pagination controls. Selecting a card starts UC-CRS-02.
@@ -179,7 +179,7 @@ sequenceDiagram
 
 **Alternate and exception flows**
 
-- 3a. No course has this slug, or its status is `DRAFT` or `HIDDEN`: **404 COURSE_NOT_FOUND**. A hidden course is not reachable through this public endpoint; enrolled learners can still read its outline and progress through the Learning module, but cannot open lessons (403 `COURSE_NOT_AVAILABLE`).
+- 3a. No course has this slug, its status is `DRAFT` or `HIDDEN`, or its category is PRIVATE: **404 COURSE_NOT_FOUND**. A hidden course is not reachable through this public endpoint; enrolled learners can still read its outline and progress through the Learning module, but cannot open lessons (403 `COURSE_NOT_AVAILABLE`).
 - 3b. The course was published when the catalogue was loaded but is hidden before the detail request: the request returns **404 COURSE_NOT_FOUND**.
 - 5a. The course has no chapter: the system returns **200** with an empty `sections` list.
 - 5b. A chapter has no lesson: the chapter is returned with an empty `lessons` list.
@@ -580,7 +580,7 @@ sequenceDiagram
 **Normal flow**
 
 1. The instructor selects **Edit curriculum** on one of their courses.
-2. The system loads the chapters of the course together with their lessons, including the lesson material (`GET /api/v1/instructor/courses/{courseId}/sections`), and checks that the caller holds `course:content:update` (the owner).
+2. The system loads the chapters of the course together with their lessons, including the lesson material (`GET /api/v1/instructor/courses/{courseId}/sections`), and checks that the caller holds `course:content:read` (the owner or a teaching assistant).
 3. The system displays the chapters in order, each with its lessons in order.
 4. The instructor chooses one action (see the table below) and submits it. Delete actions are sent only after the instructor confirms.
 5. The system repeats the common checks for the request: login, the course exists, the caller owns it and the course is DRAFT. The input body is validated when it is bound, before these checks. For a write, the course row is locked (`FOR UPDATE`) first.
@@ -606,7 +606,7 @@ sequenceDiagram
 
 - 4a. The instructor leaves the screen or declines the delete confirmation: nothing is sent and nothing is saved.
 - 2a / 5a. The course does not exist: **404 COURSE_NOT_FOUND**.
-- 2b / 5b. The course belongs to another instructor (a teaching assistant included): **403 COURSE_FORBIDDEN**.
+- 2b / 5b. The course belongs to another instructor: **403 COURSE_FORBIDDEN**. A teaching assistant of the course may list the curriculum (step 2) but receives the same answer for every change.
 - 5c. The course is not DRAFT and the request is a write: **409 COURSE_CONTENT_LOCKED**.
 - 6a. The input is invalid (blank title, value too long): **400 VALIDATION_ERROR** with an `errors` map of invalid fields.
 - 6b. The order list is not valid (an id is missing, repeated, or belongs to another chapter or course): **400 VALIDATION_ERROR** with `errors.ids`.
@@ -688,12 +688,12 @@ sequenceDiagram
         U-->>C: userId
     end
     C->>S: listSections(userId, courseId)
-    S->>A: requirePermission(courseId, userId, course:content:update)
+    S->>A: requirePermission(courseId, userId, course:content:read)
     A->>DB: findById(courseId)
     DB-->>A: Optional[Course]
     alt course missing
         A-->>P: 404 COURSE_NOT_FOUND
-    else caller lacks the permission (not the owner)
+    else caller lacks the permission (not the owner or an assistant)
         A-->>P: 403 COURSE_FORBIDDEN
     else allowed
         A-->>S: Course
@@ -810,7 +810,7 @@ sequenceDiagram
    - an existing lesson: `PATCH /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}`.
 6. The system validates the material on the resulting values. On a patch, a null field keeps the current value and an empty string clears a nullable field; the `contentType` of an existing lesson cannot be changed. A `contentUrl`, when present for any type, must be an absolute `http` or `https` URL with a host (no user info, port at most 65535). A rejected patch leaves nothing half-applied.
 7. The system saves the lesson and returns **201** for a new lesson or **200** for an update.
-8. To remove the material, the instructor deletes the lesson (`DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}`); the system returns **204**.
+8. To remove the material, the instructor deletes the lesson (`DELETE /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}`); the system returns **204**. Comments written on the lesson are kept and are no longer listed.
 
 **Content types**
 

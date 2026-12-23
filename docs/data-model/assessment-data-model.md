@@ -1,8 +1,8 @@
 # Data Model — Assessment Module
 
-> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V23. `assessments`, `assessment_questions`, `assessment_attempts` and `attempt_answers` are created in V6. V12 adds the version columns, the attempt deadline, the nullable `earned_points` and the unique question order. V13 adds `local_attempt_id`. V22 adds the autosave draft columns. V23 only deprecates `assessments.grades_published` (column comment) and removes the `assessment:grades:publish` permission; no other migration touches these tables (V8 only seeds the `assessment:*` permissions). This document is derived from the migrations and the JPA code; there is no ERD for this module.
+> **Schema status.** The tables and the SQL in section 4 match Flyway V1–V25. `assessments`, `assessment_questions`, `assessment_attempts` and `attempt_answers` are created in V6. V12 adds the version columns, the attempt deadline, the nullable `earned_points` and the unique question order. V13 adds `local_attempt_id`. V22 adds the autosave draft columns. V23 only deprecates `assessments.grades_published` (column comment) and removes the `assessment:grades:publish` permission; no other migration touches these tables (V8 only seeds the `assessment:*` permissions). This document is derived from the migrations and the JPA code; there is no ERD for this module.
 
-Module: `assessment` · Tables: `assessments`, `assessment_questions`, `assessment_attempts`, `attempt_answers` · Schema at V23
+Module: `assessment` · Tables: `assessments`, `assessment_questions`, `assessment_attempts`, `attempt_answers` · Schema at V25
 
 The Assessment module stores quizzes of a course (practice or graded), their questions, the attempts of students and the answers of each attempt. Courses, lessons, accounts and enrolments belong to other modules and are reached by id or through their public interfaces (`CourseApi`, `LearningApi`).
 
@@ -85,10 +85,10 @@ Indexes: `idx_assessment_questions_assessment_id (assessment_id)`; `uq_assessmen
 | `status` | VARCHAR(20) | no | `'IN_PROGRESS'` | CHECK above |
 | `is_offline_sync` | BOOLEAN | no | `FALSE` | TRUE for an offline practice record |
 | `score` | NUMERIC(6,2) | yes | | NULL for offline records and open attempts |
-| `started_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | `@CreationTimestamp`; for offline records this is the server insert time, not the client `startedAt` (the client value is only validated, not stored) |
+| `started_at` | TIMESTAMPTZ | no | `CURRENT_TIMESTAMP` | Set by the application (`@PrePersist` fills it only when empty); for offline records it is the `startedAt` reported by the device |
 | `submitted_at` | TIMESTAMPTZ | yes | | Submit time; for an auto-submit it is `deadline_at`; for an offline record the client `completedAt` |
 | `deadline_at` | TIMESTAMPTZ | yes | | V12; `started_at + time_limit_minutes`, NULL when no limit |
-| `version` | BIGINT | no | `0` | V12; JPA `@Version` |
+| `version` | BIGINT | no | `0` | V12; JPA `@Version`. A grader sends the version it read as `expectedVersion` (`409 GRADE_VERSION_CONFLICT` on a mismatch); every grade forces an increment |
 | `local_attempt_id` | UUID | yes | | V13; client-generated id of an offline practice record |
 | `draft_answers` | JSONB | yes | | V22; `{"<questionId>": "<answer text>"}`, NULL when nothing saved |
 | `draft_revision` | INTEGER | no | `0` | V22; optimistic counter the client echoes back |
@@ -123,7 +123,7 @@ Because `question_id` has no cascade, a question cannot be deleted once an attem
 ## 4. Database schema
 
 ```sql
--- Assessment module. Current state after Flyway V1..V23 (grades_published is deprecated by V23: unused, kept).
+-- Assessment module. Current state after Flyway V1..V25 (grades_published is deprecated by V23: unused, kept).
 CREATE TABLE assessments (
     id                 UUID          PRIMARY KEY,
     course_id          UUID          NOT NULL,                               -- other module, no FK
@@ -214,10 +214,10 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 
 | From | To | Moved by | Condition |
 |---|---|---|---|
-| (new) | `IN_PROGRESS` | `AssessmentExecutionService.startAttempt` | Assessment PUBLISHED, student may take, `maxAttempts` not reached |
+| (new) | `IN_PROGRESS` | `AssessmentExecutionService.startAttempt` | Assessment PUBLISHED, course PUBLISHED, student may take, `maxAttempts` not reached |
 | `IN_PROGRESS` | `GRADED` | `AttemptScorer.scoreAndStore`, called by `submitAttempt` and `AttemptExpiryService` | No ESSAY question: all points computed |
 | `IN_PROGRESS` | `SUBMITTED` | `AttemptScorer.scoreAndStore`, same callers | At least one ESSAY question: essays left with `earned_points = NULL` |
-| `SUBMITTED` | `GRADED` | `AssessmentExecutionService.gradeEssayQuestions` | Every answer row has non-NULL `earned_points` |
+| `SUBMITTED` | `GRADED` | `AssessmentExecutionService.gradeEssayQuestions` | Every answer row has non-NULL `earned_points`; the grader is not the student (`403 CANNOT_GRADE_OWN_ATTEMPT`) and sends the current `version` |
 | `GRADED` or `SUBMITTED` | `SUBMITTED` or `GRADED` | `gradeEssayQuestions` again | Regrading recomputes `score` and the status from the answer rows. Allowed after the student has seen the score (owner decision 21/12/2026; not audited, KI-FINAL-19); refused with `409 ATTEMPT_NOT_GRADABLE` for an offline practice record |
 | (new) | `GRADED` | `AssessmentApiAdapter.recordOfflinePractice` | Offline practice record: `is_offline_sync = TRUE`, `score` NULL, never IN_PROGRESS |
 
@@ -231,9 +231,9 @@ Questions and settings (`updateAssessment`, add, update, delete question) change
 | `total_points` equals the sum of the question `points` | Services only: recomputed in add, update and delete question under the assessment row lock. Not a DB constraint or trigger |
 | `total_points` never exceeds 9999.99 (NUMERIC(6,2)) | `QuestionValidator.MAX_TOTAL_POINTS`, checked before saving; `400 TOTAL_POINTS_TOO_LARGE` |
 | One answer row per (attempt, question) | DB unique constraint; `AttemptScorer` writes one row for every question of the assessment |
-| At most one IN_PROGRESS attempt per student and assessment | Service only. `startAttempt` holds the assessment row lock, looks up the open attempt and returns it (`created = false`) while it is not past its deadline. There is no partial unique index on `(assessment_id, student_id) WHERE status = 'IN_PROGRESS'`. An expired open attempt does not block a new one; it is closed later by the expiry job |
+| At most one IN_PROGRESS attempt per student and assessment | Service only. `startAttempt` holds the assessment row lock, looks up the open attempt and returns it (`created = false`) while it is not expired (grace period included). There is no partial unique index on `(assessment_id, student_id) WHERE status = 'IN_PROGRESS'`. An expired open attempt does not block a new one; it is closed later by the expiry job |
 | `maxAttempts` counting | `countByAssessmentIdAndStudentIdAndOfflineSyncFalse`: every online attempt counts whatever its status (IN_PROGRESS, SUBMITTED, GRADED, including auto-submitted ones). Offline practice records (`is_offline_sync = TRUE`) are excluded. `max_attempts` NULL means no limit. Refusal: `403 MAX_ATTEMPTS_EXCEEDED` |
-| Offline records exist only for PRACTICE assessments that are PUBLISHED, for enrolled students | `recordOfflinePractice` (rejects GRADED, not enrolled, not published, bad timestamps or score); the score sent by the client is validated but stored as NULL |
+| Offline records exist only for PRACTICE assessments that are PUBLISHED, for enrolled students, in a published course | `recordOfflinePractice` (rejects GRADED, not enrolled, unavailable course, assessment not published, bad timestamps or score); the score sent by the client is validated but stored as NULL |
 | An offline item is recorded once | Unique index on `(student_id, local_attempt_id)` and a pre-lookup returning `duplicate`. A null `localAttemptId` is rejected (`LOCAL_ATTEMPT_ID_REQUIRED`) |
 | A GRADED assessment always has a finite attempt limit | `createAssessment` defaults `maxAttempts` to 1; `updateAssessment` refuses `clearMaxAttempts` for GRADED (`400 UNLIMITED_ATTEMPTS_NOT_ALLOWED`). `clearTimeLimitMinutes` is allowed for both modes (a GRADED assessment may have no time limit at creation too) |
 | An attempt past its deadline is closed whatever the assessment | `findExpiredOpenIds` has no assessment filter and `closeIfExpired` has no exemption (the old exemption of published grades is gone). An open attempt left by a pre-V23 publication is now closed by the job like any other |

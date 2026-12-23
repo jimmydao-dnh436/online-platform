@@ -2,7 +2,17 @@
 
 **Date:** 12 December 2026 (ICT). **Source:** local `feat/fix-backend`, HEAD `ec34b89` plus uncommitted code and UI changes. The previous report's 303-test, 10/11-Playwright and 2026-12-05 performance figures belong to an earlier source state and are **not current results**. No source code was changed for this documentation review.
 
-## Latest verified run (21 December 2026, after the publish-grades removal)
+## Latest verified run (December 2026, after the account, course and assessment review fixes)
+
+Backend only, on branch `chore/readme-and-fixes` (Flyway V1–V25). The result was reported by the team and was not rerun while the documents were updated on 23 December 2026.
+
+| Check | Observed result | What it proves / does not prove |
+|---|---|---|
+| Maven `clean verify` with PostgreSQL 17 | **1,327 tests, 0 failures, 0 errors, 0 skipped** | The backend suite passed, including the PostgreSQL integration tests. It says nothing about the frontend, Playwright, Docker or deployment. |
+
+`frontend/e2e/01-happy-path.spec.ts` was updated on 23 December 2026 for the current grading flow (`expectedVersion`, no `publish-grades` call). It has not been run since.
+
+## Earlier verified run (21 December 2026, after the publish-grades removal)
 
 Run on the working tree of branch `chore/readme-and-fixes` with uncommitted changes (Flyway V1–V23), not on a commit, so the exact sources cannot be restored from Git. This entry records the result reported by the team; it was not rerun while the documents were audited, and files may have changed since.
 

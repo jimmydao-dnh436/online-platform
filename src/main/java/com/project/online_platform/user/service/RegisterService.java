@@ -61,7 +61,7 @@ public class RegisterService {
             users.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
             // ERROR 409 EMAIL_ALREADY_EXISTS / USERNAME_ALREADY_EXISTS (lost a race, see toDomainError);
-            // any other violation is rethrown as is and ends as 500.
+            // any other violation is rethrown as is and handled by the shared error handler.
             throw toDomainError(e);
         }
         return ProfileResponse.from(user);

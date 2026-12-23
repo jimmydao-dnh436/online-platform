@@ -34,10 +34,11 @@ Many learners study on unreliable connections and with different accessibility n
 ## Features
 
 - **Catalogue:** public course search by category and level, and course detail pages.
-- **Authoring:** courses, sections and lessons (video, text, document and slide links), a DRAFT to PUBLISHED lifecycle, and a course team of teaching assistants with a per-person grading permission. Any active account becomes the owner of a course by creating it; `ADMIN` is a separate platform role.
+- **Authoring:** courses, sections and lessons (video, text, document and slide links), a DRAFT to PUBLISHED lifecycle, and a course team of teaching assistants who can read the course content and, with a per-person permission, grade. Any active account becomes the owner of a course by creating it; `ADMIN` is a separate platform role.
 - **Learning:** enrolment, a lesson player, saved position, completion, progress and resume.
 - **Assessments:** PRACTICE and GRADED modes, multiple-choice questions scored automatically, essays graded by hand, answer autosave, time limits with a short grace period, and automatic closing of expired attempts. A student sees the score as soon as the attempt is submitted; the correct answers of a GRADED assessment stay hidden.
 - **Offline:** an installable PWA shell; practice assessments can be saved on the device, answered offline and synced later without being counted twice.
+- **Interaction:** lesson discussion with content reports, course announcements, deadline reminders and in-app notifications.
 - **Accessibility:** per-account display preferences.
 - **Administration:** moderation of users, courses and categories, report resolution, a dashboard and an audit log.
 
@@ -65,9 +66,9 @@ The backend is a **modular monolith**: one deployable Spring Boot process whose 
 | `interaction` | discussion, reports, announcements, notifications, deadline reminders |
 | `admin` | moderation, report resolution, dashboard, audit log |
 | `accessibility` | per-account preferences |
-| `pkg`, `shared` | cross-cutting HTTP and security infrastructure; shared contracts and role-based access control |
+| `shared` | cross-cutting HTTP, security (JWT, rate limiting) and error handling; shared contracts and role-based access control |
 
-The API has 91 endpoints under `/api/v1`, returns JSON, uses UUID identifiers and reports errors as Problem Details with a machine-readable `code`. See the [architecture and API inventory](docs/final/ARCHITECTURE_AND_API.md) and the [API reference](docs/api/API_REFERENCE.md).
+The API has 93 endpoints under `/api/v1`, returns JSON, uses UUID identifiers and reports errors as Problem Details with a machine-readable `code`. See the [architecture and API inventory](docs/final/ARCHITECTURE_AND_API.md) and the [API reference](docs/api/API_REFERENCE.md).
 
 ## Install
 
@@ -99,7 +100,7 @@ The API has 91 endpoints under `/api/v1`, returns JSON, uses UUID identifiers an
    | `SPRINGDOC_ENABLED` | backend | set to `true` only in a trusted environment to expose Swagger UI |
    | `VITE_API_BASE_URL` | frontend build | public API URL, for example `http://localhost:8080/api/v1` |
 
-3. Start PostgreSQL if you do not have one, then run the backend. Flyway applies migrations `V1` to `V23` on startup, and Hibernate schema generation is disabled.
+3. Start PostgreSQL if you do not have one, then run the backend. Flyway applies migrations `V1` to `V25` on startup, and Hibernate schema generation is disabled.
 
    ```powershell
    docker compose up -d db
@@ -131,7 +132,7 @@ Open `http://localhost:5173`. Docker deployment and production notes are in the 
   node scripts/seed-demo/seed.mjs
   ```
 
-- A guided walk-through is in the [demo script](docs/final/DEMO_SCRIPT.md).
+- A suggested walk-through of the main flows is in the [installation guide](docs/final/INSTALL_AND_DEMO.md#presentation-walk-through).
 
 ## Testing
 
@@ -144,11 +145,11 @@ Open `http://localhost:5173`. Docker deployment and production notes are in the 
 cd frontend
 npm run lint
 npm run build
-npm run test:ui     # assessment screens against a mocked API
+npm run test:ui     # assessment, offline-session and community screens against a mocked API
 npm run test:pwa    # offline shell; run npm run build first
 ```
 
-The end-to-end specs `01` to `04` in `frontend/e2e` need a running backend, a throwaway administrator (`ADMIN_USERNAME`, `ADMIN_PASSWORD`) and Chromium. They write data, so never aim them at a database you care about. Sign-in is rate limited, so wait about a minute between runs. Results and limits are in the [test report](docs/qa/TEST_REPORT.md); the planned cases are in [TEST_CASES](docs/qa/TEST_CASES.md).
+The end-to-end specs `01-happy-path`, `02-authz-negative`, `03-offline-sync` and `04-a11y-responsive` in `frontend/e2e` need a running backend, a throwaway administrator (`ADMIN_USERNAME`, `ADMIN_PASSWORD`) and Chromium. They write data, so never aim them at a database you care about. Sign-in is rate limited, so wait about a minute between runs. Results and limits are in the [test report](docs/qa/TEST_REPORT.md); the planned cases are in [TEST_CASES](docs/qa/TEST_CASES.md).
 
 ## Continuous integration
 
@@ -164,7 +165,6 @@ online-platform/
 ├── frontend/                                    React app (src, e2e specs, public PWA files)
 ├── scripts/seed-demo/                           demo data through the public API
 ├── docs/                                        PRD, API reference, data model, use cases, QA, final report
-├── demo/                                        legacy demo profile (do not use with real data)
 ├── Dockerfile, docker-compose*.yml, .env.example
 └── .github/workflows/ci.yaml
 ```
@@ -179,11 +179,13 @@ online-platform/
 | [Data model](docs/final/DATA_MODEL.md) | tables and relationships |
 | [Installation and reproduction](docs/final/INSTALL_AND_DEMO.md) | local and Docker setup |
 | [Test report](docs/qa/TEST_REPORT.md), [known issues](docs/qa/KNOWN_ISSUES.md) | verification results and open limits |
-| [Final report draft](docs/final/FINAL_REPORT.md), [submission checklist](docs/final/SUBMISSION_CHECKLIST.md) | course submission material |
+| [Final report draft](docs/final/FINAL_REPORT.md), [advanced evaluation](docs/final/ADVANCED_EVALUATION.md) | course submission material |
 
 ## Known limitations
 
-- No browser screens yet for discussion, announcements, deadline reminders, notifications or notification preferences; they exist as backend endpoints only.
+- An administrator restore publishes a course even if its owner had hidden it before the administrator did.
+- Discussion comments show no author names.
+- A learner who has left a course still sees old attempts in their attempt list, but cannot open the results.
 - No file storage: lesson media and thumbnails are referenced by `http` or `https` URL, and there is no upload endpoint.
 - Email sending is a stub; there is no SMTP integration.
 - The rate limiter keeps its counters in memory, so it protects a single instance only.

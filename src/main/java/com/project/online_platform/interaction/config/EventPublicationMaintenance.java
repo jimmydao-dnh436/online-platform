@@ -21,8 +21,9 @@ import org.springframework.stereotype.Component;
  *   <li><b>Purge</b>: completed publications are deleted after {@code app.events.completed-retention} (default 7 days),
  *       otherwise the table grows by one row per event and listener for ever.</li>
  * </ul>
- * Redelivery is at-least-once, so listeners must be idempotent (InteractionEventListener and AuditEventListener are:
- * they store a deduplication key and insert with ON CONFLICT DO NOTHING).
+ * Redelivery is at-least-once, so listeners must be idempotent. InteractionEventListener is: it stores a
+ * deduplication key and inserts with ON CONFLICT DO NOTHING. AuditEventListener is not, so a redelivered audit event
+ * adds a second audit row.
  * <p>
  * Settings: {@code app.events.maintenance-enabled} (default true) switches both jobs off;
  * {@code app.events.resubmit-ms} (5 min) and {@code app.events.purge-ms} (1 hour) are the delays between runs.

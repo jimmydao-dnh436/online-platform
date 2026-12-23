@@ -1,6 +1,6 @@
 # Use Cases — Interaction Module
 
-Module: `interaction` · Use cases: UC-INT-01 to UC-INT-05 · Version 1.1 (2026-12-12, aligned with the current source)
+Module: `interaction` · Use cases: UC-INT-01 to UC-INT-05 · Version 1.2 (2026-12-23, aligned with the current source)
 
 Format follows SRS section 8 (UC-ACC-01). Every use case has an activity diagram and at least one sequence
 diagram. Endpoints are specified in [docs/api/API_REFERENCE.md](../api/API_REFERENCE.md) (module interaction). Business rules
@@ -775,13 +775,12 @@ sequenceDiagram
 3. The client sends `POST /api/v1/instructor/courses/{courseId}/announcements` with
    `{ "title": "...", "content": "..." }`.
 4. The system checks that the course exists; otherwise **404 COURSE_NOT_FOUND**.
-5. The system checks that the caller is the course owner (`CourseApi.canManageCourse`); otherwise **403 NOT_COURSE_TEAM** (message "Only the course owner can do this").
+5. The system checks that the caller is the course owner (`CourseApi.canManageCourse`); otherwise **403 NOT_COURSE_TEAM** (message "Only the course owner can do this"). A hidden course takes no new announcement or reminder (**409 COURSE_HIDDEN**).
 6. The system validates the body: `title` is required and at most 200 characters, `content` is required and at
    most 10 000 characters (both trimmed). The body is validated when it is bound, before steps 4 and 5.
 7. The system saves the announcement with the course, the author and the creation time.
-8. The system loads every learner with an Active or Completed enrolment in batches through
-   `learning.LearningApi.findCourseEnrolments`, removes duplicates and drops locked or deleted accounts
-   (`UserApi.activeUserIds`).
+8. The system loads every learner with an Active or Completed enrolment in one query
+   (`learning.LearningApi.findEnrolledUserIds`) and drops locked or deleted accounts (`UserApi.activeUserIds`).
 9. For each remaining learner whose `courseAnnouncements` switch is on, the system saves a `COURSE_ANNOUNCEMENT`
    notification in the same transaction, and after the commit attempts an email copy for learners with
    `emailEnabled` (UC-INT-04).
@@ -797,8 +796,8 @@ sequenceDiagram
 3. The client sends `POST /api/v1/instructor/courses/{courseId}/deadline-reminders` with
    `{ "title": "...", "dueAt": "2026-11-05T23:59:00Z" }`.
 4. The system repeats the course and course-team checks of the announcement flow (steps 4 and 5).
-5. The system validates `title` (required, at most 200 characters) and `dueAt` (required and after the current
-   time).
+5. The system validates `title` (required, at most 200 characters) and `dueAt` (required, and later than the
+   current time plus one scan interval, one hour by default).
 6. The system saves the deadline with `remindedAt=null` and returns **201 Created**. No notification is created
    at this moment.
 7. The hourly scan runs with an initial delay of 60 seconds and then every hour (configurable with
@@ -806,7 +805,8 @@ sequenceDiagram
 8. The scan claims deadlines with `remindedAt=null` and `dueAt` between now and now + 24 hours, ordered by
    `dueAt`, in batches of 50 (`FOR UPDATE SKIP LOCKED`, so several instances never take the same row). A claim
    older than 15 minutes is considered stale and may be taken again.
-9. For each claimed deadline, in its own transaction, the system loads the Active and Completed learners with a
+9. For each claimed deadline, in its own transaction, the system reads and locks the reminder again (nothing is
+   sent if it was deleted, moved out of the window or its course is hidden), loads the Active and Completed learners with a
    usable account and inserts a `DEADLINE_REMINDER` for each learner whose `deadlineReminders` switch is on
    (an insert that conflicts with an existing reminder of the same user and deadline is ignored), then attempts
    an email copy after the commit for learners with `emailEnabled` (UC-INT-04).
@@ -818,7 +818,7 @@ sequenceDiagram
    `GET /api/v1/instructor/courses/{courseId}/deadline-reminders`; the system returns the reminders, latest due
    date first, paged, including those already sent.
 2. To change one, the client sends `PATCH /api/v1/instructor/courses/{courseId}/deadline-reminders/{reminderId}`
-   with `title` and/or `dueAt` (absent fields keep their value; `dueAt` must be in the future); the system
+   with `title` and/or `dueAt` (absent fields keep their value; `dueAt` must satisfy the rule of step 5; refused with **409 COURSE_HIDDEN** on a hidden course, while deleting stays allowed); the system
    updates it only while `remindedAt` is still null and returns **200** with the reminder.
 3. To remove one, the client sends `DELETE .../deadline-reminders/{reminderId}`; the system deletes it only while
    `remindedAt` is still null and returns **204**.
@@ -832,6 +832,9 @@ sequenceDiagram
   invalid fields in `errors`.
 - 5a (deadline). `dueAt` is missing or not after the current time: **400 VALIDATION_ERROR** with
   `errors.dueAt`.
+- 5b (deadline). `dueAt` is in the future but within one scan interval: **400 DEADLINE_TOO_SOON** with
+  `errors.dueAt` and `minimumLeadSeconds`.
+- 5c. The course is hidden (announcement, new or changed reminder): **409 COURSE_HIDDEN**.
 - 8a. The course has no Active or Completed learner: the announcement is saved, and the deadline is marked as
   reminded by the scan, but no notification is delivered.
 - 9a. A learner disabled `courseAnnouncements` or `deadlineReminders`: that learner receives nothing.
@@ -874,8 +877,10 @@ flowchart TD
     D --> E
     E -- "course missing" --> X1["404 COURSE_NOT_FOUND"]
     E -- "not the course owner" --> X2["403 NOT_COURSE_TEAM"]
-    E -- yes --> F{"Input valid?"}
-    F -- no --> X3["400 VALIDATION_ERROR"]
+    E -- yes --> HC{"Course hidden?"}
+    HC -- yes --> X4H["409 COURSE_HIDDEN"]
+    HC -- no --> F{"Input valid?"}
+    F -- no --> X3["400 VALIDATION_ERROR or DEADLINE_TOO_SOON"]
     F -- yes --> G{"Announcement or deadline?"}
     G -- Announcement --> H["Save announcement"]
     H --> I["Load Active and Completed learners"]
@@ -922,7 +927,7 @@ sequenceDiagram
     else valid
         S->>DB: INSERT course_announcement
         S->>ER: ofCourse(courseId)
-        ER->>LA: findCourseEnrolments(ACTIVE and COMPLETED)
+        ER->>LA: findEnrolledUserIds(courseId)
         LA-->>ER: learner ids
         ER-->>S: recipients
         S->>N: notifyCourseAnnouncement(recipients, announcement)
@@ -956,8 +961,9 @@ sequenceDiagram
         S->>DB: claim deadlines with remindedAt null and dueAt in [now, now + 24h]<br/>(FOR UPDATE SKIP LOCKED, batches of 50)
         DB-->>S: List[DeadlineReminder]
         loop each deadline
+            S->>DB: read and lock the reminder again (skip if gone, moved or course hidden)
             S->>ER: ofCourse(courseId)
-            ER->>LA: Active and Completed enrolments
+            ER->>LA: findEnrolledUserIds(courseId)
             LA-->>ER: learner ids
             ER-->>S: recipients
             S->>N: notifyDeadline(recipients, reminder) (own transaction per reminder)
@@ -984,7 +990,7 @@ sequenceDiagram
 | `course.CourseApi.courseRolesOf` | `DiscussionAccess` | Decide whether the caller holds `discussion:moderate` in the course. |
 | `user.UserApi.activeUserIds` | `EnrolmentRecipients` | Drop locked or deleted accounts from the recipients. |
 | `learning.LearningApi.isEnrolled` | `DiscussionAccess` | Allow enrolled learners into a discussion. |
-| `learning.LearningApi.findCourseEnrolments` | `EnrolmentRecipients` | Collect Active and Completed learners for announcements and deadlines. |
+| `learning.LearningApi.findEnrolledUserIds` | `EnrolmentRecipients` | Collect Active and Completed learners for announcements and deadlines. |
 | `shared.contract.ContentModeration` | Administration module | List reports and resolve them with `REMOVE_CONTENT` or `DISMISS`. |
 | `AdminEvents.CourseHiddenByAdmin` | `InteractionEventListener` | Create `COURSE_HIDDEN` for the course owner. |
 | `AdminEvents.AccountStatusChanged` | `InteractionEventListener` | Create `ACCOUNT_STATUS` for the account owner. |
