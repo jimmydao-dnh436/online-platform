@@ -2,7 +2,7 @@ import { CLIP_TRAILER, doc, section, slides, text, thumbnail, video } from './le
 
 export const programmingCourses = [
   {
-    title: '[Demo] Web Development Basics',
+    title: 'Web Development Basics',
     subtitle: 'Build your first web page with HTML, CSS and JavaScript',
     description:
       'A hands-on introduction to the three languages every website is built on. You will structure content with HTML, '
@@ -44,7 +44,7 @@ export const programmingCourses = [
     ],
   },
   {
-    title: '[Demo] Advanced TypeScript Patterns',
+    title: 'Advanced TypeScript Patterns',
     subtitle: 'Generics, conditional types and API-safe design',
     description:
       'Go beyond annotations and use the type system to make illegal states unrepresentable. The course covers '

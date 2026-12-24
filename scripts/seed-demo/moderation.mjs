@@ -4,7 +4,7 @@ import { ensureAccounts } from './accounts.mjs';
 import { ensureCourses } from './catalog.mjs';
 import { section, text, thumbnail } from './lesson-kit.mjs';
 
-const JAVA = '[Demo] Java Programming from Zero';
+const JAVA = 'Java Programming from Zero';
 
 // `lesson` is the position of the lesson in course order (0 = first). The author must be enrolled in the course
 // (see ENROLMENTS); replies may also come from the course owner. `key` lets a report point at the comment.
@@ -27,7 +27,7 @@ export const THREADS = [
     content: 'This lesson is a waste of time. Whoever made it has no idea what they are doing.',
   },
   {
-    key: 'where-having', course: '[Demo] SQL for Beginners', lesson: 1, author: 'demo_learner7',
+    key: 'where-having', course: 'SQL for Beginners', lesson: 1, author: 'demo_learner7',
     content: 'What is the difference between WHERE and HAVING? They look the same to me.',
     replies: [
       { author: 'demo_instructor3',
@@ -36,12 +36,12 @@ export const THREADS = [
     ],
   },
   {
-    key: 'form-example', course: '[Demo] Web Development Basics', lesson: 2, author: 'demo_learner2',
+    key: 'form-example', course: 'Web Development Basics', lesson: 2, author: 'demo_learner2',
     content: 'Could you add an example of a contact form that uses semantic elements?',
     replies: [{ author: 'demo_instructor1', content: 'Good idea. A form example will be added to chapter 3.' }],
   },
   {
-    key: 'commit-language', course: '[Demo] Git and GitHub for Teams', lesson: 1, author: 'demo_learner6',
+    key: 'commit-language', course: 'Git and GitHub for Teams', lesson: 1, author: 'demo_learner6',
     content: 'Should commit messages be in English even if everyone in the team speaks Vietnamese?',
     replies: [
       { author: 'demo_instructor3',
@@ -58,10 +58,10 @@ export const OPEN_REPORTS = [
 
 // A spam account that the administrator has already dealt with: its comment was removed after a report, its
 // course was hidden and the account was locked. These three actions fill the audit log.
-export const SPAMMER = { username: 'demo_spammer', displayName: 'Demo Spam Account', email: 'demo_spammer@example.com' };
+export const SPAMMER = { username: 'demo_spammer', displayName: 'Quick Profit Club', email: 'demo_spammer@example.com' };
 
 export const SPAM_COURSE = {
-  title: '[Demo] Crypto Signals: Double Your Money in 7 Days',
+  title: 'Crypto Signals: Double Your Money in 7 Days',
   subtitle: 'Guaranteed profit every week',
   description: 'Join our private signal group and double your money in seven days. Limited places, join now.',
   requirements: 'None. Just a phone and a wallet.',

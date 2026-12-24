@@ -2,7 +2,7 @@ import { CLIP_TRAILER, doc, section, slides, text, thumbnail, video } from './le
 
 export const otherCourses = [
   {
-    title: '[Demo] UI Design Fundamentals',
+    title: 'UI Design Fundamentals',
     subtitle: 'Layout, colour and accessible interfaces for beginners',
     description:
       'Learn the small set of principles behind interfaces that feel clear: hierarchy, spacing, contrast and '
@@ -36,7 +36,7 @@ export const otherCourses = [
     ],
   },
   {
-    title: '[Demo] English for Professional Communication',
+    title: 'English for Professional Communication',
     subtitle: 'Write clear emails and speak with confidence at work',
     description:
       'Practise the English you need on the job: concise emails, polite requests, short updates in meetings and '

@@ -4,7 +4,7 @@ import { CLIP_TRAILER, doc, section, slides, text, thumbnail, video } from './le
 // a platform in use. Same rules as the other course files: original text, public reference links only.
 export const moreCourses = [
   {
-    title: '[Demo] Java Programming from Zero',
+    title: 'Java Programming from Zero',
     subtitle: 'Variables, control flow and classes for complete beginners',
     description:
       'Write and run your first Java programs step by step. The course starts with values and decisions, moves on '
@@ -39,7 +39,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Git and GitHub for Teams',
+    title: 'Git and GitHub for Teams',
     subtitle: 'Branches, pull requests and reviews without the fear',
     description:
       'Learn the everyday Git workflow used by student and professional teams: commit small changes, work on a '
@@ -69,7 +69,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] REST API Design with Spring Boot',
+    title: 'REST API Design with Spring Boot',
     subtitle: 'Resources, status codes and validation that clients can rely on',
     description:
       'Design and build a small REST API with Spring Boot. You will model resources, choose correct HTTP status '
@@ -100,7 +100,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] SQL for Beginners',
+    title: 'SQL for Beginners',
     subtitle: 'Ask questions of a database with SELECT, JOIN and GROUP BY',
     description:
       'Learn to read data from a relational database. Every lesson uses the same small school database, so you '
@@ -132,7 +132,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Data Visualisation Essentials',
+    title: 'Data Visualisation Essentials',
     subtitle: 'Choose the chart that answers the question',
     description:
       'Turn numbers into charts that people understand at a glance. You will learn which chart fits which '
@@ -161,7 +161,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Mobile App Prototyping',
+    title: 'Mobile App Prototyping',
     subtitle: 'From paper sketches to a clickable prototype',
     description:
       'Plan a mobile app screen by screen before writing code. You will sketch flows, build a clickable prototype '
@@ -191,7 +191,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] IELTS Writing Task 2 Strategies',
+    title: 'IELTS Writing Task 2 Strategies',
     subtitle: 'Plan, write and check an opinion essay in 40 minutes',
     description:
       'Learn a repeatable method for IELTS Writing Task 2: understand the question, plan a clear position, '
@@ -222,7 +222,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Japanese for Beginners: Hiragana and Katakana',
+    title: 'Japanese for Beginners: Hiragana and Katakana',
     subtitle: 'Read and write the two Japanese syllabaries',
     description:
       'Learn to read and write all hiragana and katakana characters with short daily practice. By the end you '
@@ -248,7 +248,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Personal Finance Basics',
+    title: 'Personal Finance Basics',
     subtitle: 'Budget, save and understand interest',
     description:
       'Take control of your money with simple, practical habits: track spending, build an emergency fund and '
@@ -276,7 +276,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Project Management Fundamentals',
+    title: 'Project Management Fundamentals',
     subtitle: 'Plan, track and deliver team projects on time',
     description:
       'Learn the core tools of project management: define the scope, break work into tasks, estimate, track '
@@ -305,7 +305,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Statistics for Everyday Decisions',
+    title: 'Statistics for Everyday Decisions',
     subtitle: 'Averages, spread and probability without heavy formulas',
     description:
       'Understand the statistics you meet in news, work and study. You will compare averages, read the spread of '
@@ -334,7 +334,7 @@ export const moreCourses = [
     ],
   },
   {
-    title: '[Demo] Discrete Mathematics for Computer Science',
+    title: 'Discrete Mathematics for Computer Science',
     subtitle: 'Logic, sets, graphs and proofs for programmers',
     description:
       'The mathematical toolbox behind algorithms and data structures: logic, sets, relations, graphs and proof '

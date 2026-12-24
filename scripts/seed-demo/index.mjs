@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seeds demo data through the public HTTP API only. Usage: node scripts/seed-demo/index.mjs [--dry-run]
+// Seeds the full sample catalogue through the public HTTP API only. Usage: node scripts/seed-demo/index.mjs [--dry-run]
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ensureAccounts, resolvePassword, writeAccountsFile } from './accounts.mjs';

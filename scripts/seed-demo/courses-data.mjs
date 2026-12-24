@@ -2,7 +2,7 @@ import { CLIP_TRAILER, doc, section, slides, text, thumbnail, video } from './le
 
 export const dataCourses = [
   {
-    title: '[Demo] Python for Data Analysis',
+    title: 'Python for Data Analysis',
     subtitle: 'Clean, explore and summarise real tables with pandas',
     description:
       'Learn the everyday workflow of a data analyst: load a table, fix messy values, group and aggregate, and '
@@ -32,7 +32,7 @@ export const dataCourses = [
     ],
   },
   {
-    title: '[Demo] Introduction to Machine Learning',
+    title: 'Introduction to Machine Learning',
     subtitle: 'From a labelled table to a model you can evaluate',
     description:
       'Understand how supervised learning works without heavy mathematics. You will split data honestly, fit a '

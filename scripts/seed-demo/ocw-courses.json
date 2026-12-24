@@ -1,0 +1,794 @@
+{
+  "licence": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "courses": [
+    {
+      "title": "Introduction to Computer Science and Programming in Python",
+      "subtitle": "Learn to think in code and write your first Python programs",
+      "description": "6.0001 Introduction to Computer Science and Programming in Python is intended for students with little or no programming experience. It aims to provide students with an understanding of the role computation can play in solving problems and to help students, regardless of their major, feel justifiably confident of their ability to write small programs that allow them to accomplish useful goals. The class uses the Python 3.5 programming language.",
+      "level": "BEGINNER",
+      "category": "Programming",
+      "requirements": "No programming experience needed. A computer that can run Python 3.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/bb7bc760922abfcd37f5d8b9203d771f_6-0001f16.jpg",
+      "lecturers": [
+        "Dr. Ana Bell",
+        "Prof. Eric Grimson",
+        "Prof. John Guttag"
+      ],
+      "source": {
+        "number": "6.0001",
+        "term": "Fall 2016",
+        "url": "https://ocw.mit.edu/courses/6-0001-introduction-to-computer-science-and-programming-in-python-fall-2016/"
+      },
+      "chapters": [
+        {
+          "title": "Programming foundations",
+          "description": "Values, branching, loops and strings.",
+          "lessons": [
+            {
+              "title": "What is Computation?",
+              "description": "In this lecture, Dr. Bell introduces the theory of computation and explains some aspects of computational thinking. Programming languages are discussed, with an emphasis on basic Python syntax and data structures.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_01_300k.mp4",
+              "durationSeconds": 2585
+            },
+            {
+              "title": "Branching and Iteration",
+              "description": "In this lecture, Dr. Bell introduces strings and indentation in Python, then discusses basic features of programmatic logic, such as branching, conditionals, iteration, and loops.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_02_300k.mp4",
+              "durationSeconds": 2610
+            },
+            {
+              "title": "String Manipulation, Guess and Check, Approximations, Bisection",
+              "description": "In this lecture, Dr. Bell discusses string manipulation, guess-and-check algorithms, approximate solution methods, and bisection search.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_03_300k.mp4",
+              "durationSeconds": 2701
+            }
+          ]
+        },
+        {
+          "title": "Functions and data structures",
+          "description": "Split a problem into functions and store data in the right structure.",
+          "lessons": [
+            {
+              "title": "Decomposition, Abstraction, and Functions",
+              "description": "In this lecture, Dr. Bell discusses program structuring, functions, specifications, scoping, and the difference between the “return” and “print” keywords in Python.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_04_300k.mp4",
+              "durationSeconds": 2468
+            },
+            {
+              "title": "Tuples, Lists, Aliasing, Mutability, and Cloning",
+              "description": "In this lecture, Dr. Bell introduces compound data types, such as lists and tuples, and explains the concepts of aliasing, mutability, and cloning.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_05_300k.mp4",
+              "durationSeconds": 2487
+            },
+            {
+              "title": "Recursion and Dictionaries",
+              "description": "In this lecture, Prof. Grimson introduces the concept of recursion and the Python dictionary data type.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_06_300k.mp4",
+              "durationSeconds": 2901
+            }
+          ]
+        },
+        {
+          "title": "Reliable, reusable code",
+          "description": "Testing, debugging and object-oriented programming.",
+          "lessons": [
+            {
+              "title": "Testing, Debugging, Exceptions, and Assertions",
+              "description": "In this lecture, Dr. Bell discusses testing, debugging, and exceptions and assertion statements in Python.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_07_300k.mp4",
+              "durationSeconds": 2492
+            },
+            {
+              "title": "Object Oriented Programming",
+              "description": "In this lecture, Dr. Bell introduces Object Oriented Programming and discusses its representation in Python.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_08_300k.mp4",
+              "durationSeconds": 2503
+            },
+            {
+              "title": "Python Classes and Inheritance",
+              "description": "In this lecture, Dr. Bell continues the discussion of Object Oriented Programming in Python, with an emphasis on data control, inheritance, and subclasses.",
+              "videoUrl": "https://archive.org/download/MIT6.0001F16/MIT6_0001F16_Lecture_09_300k.mp4",
+              "durationSeconds": 2847
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Introduction to Computational Thinking and Data Science",
+      "subtitle": "Use simulation, statistics and machine learning to answer questions with data",
+      "description": "6.0002 is the continuation of 6.0001 Introduction to Computer Science and Programming in Python and is intended for students with little or no programming experience. It aims to provide students with an understanding of the role computation can play in solving problems and to help students, regardless of their major, feel justifiably confident of their ability to write small programs that allow them to accomplish useful goals. The class uses the Python 3.5 programming language.",
+      "level": "INTERMEDIATE",
+      "category": "Data",
+      "requirements": "Basic Python programming, for example Introduction to Computer Science and Programming in Python.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-0002-introduction-to-computational-thinking-and-data-science-fall-2016/d9b969b1e9e2029d7e9b9e2c9324dde4_6-0002f16.jpg",
+      "lecturers": [
+        "Prof. Eric Grimson",
+        "Prof. John Guttag",
+        "Dr. Ana Bell"
+      ],
+      "source": {
+        "number": "6.0002",
+        "term": "Fall 2016",
+        "url": "https://ocw.mit.edu/courses/6-0002-introduction-to-computational-thinking-and-data-science-fall-2016/"
+      },
+      "chapters": [
+        {
+          "title": "Optimization and graphs",
+          "description": "Model a decision as a problem a program can solve.",
+          "lessons": [
+            {
+              "title": "Introduction and Optimization Problems",
+              "description": "Prof. Guttag provides an overview of the course and discusses how we use computational models to understand the world in which we live, in particular he discusses the knapsack problem and greedy algoriths.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec01_300k.mp4",
+              "durationSeconds": 2456
+            },
+            {
+              "title": "Optimization Problems",
+              "description": "Prof. Guttag explains dynamic programming and shows some applications of the process.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec02_300k.mp4",
+              "durationSeconds": 2883
+            },
+            {
+              "title": "Graph-theoretic Models",
+              "description": "Prof. Grimson discusses graph models and depth-first and breadth-first search algorithms.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec03_300k.mp4",
+              "durationSeconds": 3010
+            }
+          ]
+        },
+        {
+          "title": "Randomness and simulation",
+          "description": "Stochastic programs, random walks and Monte Carlo methods.",
+          "lessons": [
+            {
+              "title": "Stochastic Thinking",
+              "description": "Prof. Guttag introduces stochastic processes and basic probability theory.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec04_300k.mp4",
+              "durationSeconds": 2989
+            },
+            {
+              "title": "Random Walks",
+              "description": "Prof. Guttag discusses how to build simulations and plot graphs in Python.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec05_300k.mp4",
+              "durationSeconds": 2960
+            },
+            {
+              "title": "Monte Carlo Simulation",
+              "description": "Prof. Guttag discusses the Monte Carlo simulation, Roulette.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec06_300k.mp4",
+              "durationSeconds": 3004
+            },
+            {
+              "title": "Confidence Intervals",
+              "description": "Prof. Guttag continues discussing Monte Carlo simulations.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec07_300k.mp4",
+              "durationSeconds": 3028
+            }
+          ]
+        },
+        {
+          "title": "Machine learning basics",
+          "description": "Features, clustering and classification.",
+          "lessons": [
+            {
+              "title": "Introduction to Machine Learning",
+              "description": "In this lecture, Prof. Guttag introduces machine learning and shows examples of supervised learning using feature vectors.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec11_300k.mp4",
+              "durationSeconds": 3090
+            },
+            {
+              "title": "Clustering",
+              "description": "Prof. Guttag discusses clustering.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec12_300k.mp4",
+              "durationSeconds": 3039
+            },
+            {
+              "title": "Classification",
+              "description": "Prof. Guttag introduces supervised learning with nearest neighbor classification using feature scaling and decision trees.",
+              "videoUrl": "https://archive.org/download/MIT6.0002F16/MIT6_0002F16_lec13_300k.mp4",
+              "durationSeconds": 2993
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Introduction to Algorithms",
+      "subtitle": "Data structures, sorting and graph search, with the reasoning behind them",
+      "description": "This course is an introduction to mathematical modeling of computational problems, as well as common algorithms, algorithmic paradigms, and data structures used to solve these problems. It emphasizes the relationship between algorithms and programming and introduces basic performance measures and analysis techniques for these problems.",
+      "level": "INTERMEDIATE",
+      "category": "Programming",
+      "requirements": "Comfortable programming in Python and basic discrete mathematics.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/5a62336c0a97b276d6141b0b7f070b5b_6-006s20.png",
+      "lecturers": [
+        "Prof. Erik Demaine",
+        "Dr. Jason Ku",
+        "Prof. Justin Solomon"
+      ],
+      "source": {
+        "number": "6.006",
+        "term": "Spring 2020",
+        "url": "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/"
+      },
+      "chapters": [
+        {
+          "title": "Data structures and sorting",
+          "description": "How data is stored decides how fast it can be used.",
+          "lessons": [
+            {
+              "title": "Algorithms and Computation",
+              "description": "The goal of this introductions to algorithms class is to teach you to solve computation problems and communicate that your solutions are correct and efficient. Models of computation, data structures, and algorithms are introduced.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_04_Lecture_1_300k.mp4",
+              "durationSeconds": 2738
+            },
+            {
+              "title": "Data Structures and Dynamic Arrays",
+              "description": "Data structures are ways to store data with algorithms that support operations on the data. These collection of sorted operations are interfaces. This class goes over two main interfaces: sequence and set.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_06_Lecture_2_300k.mp4",
+              "durationSeconds": 3017
+            },
+            {
+              "title": "Sets and Sorting",
+              "description": "Stored sets sorted by key allows for faster searching. This lecture covers how to construct a sorted array efficiently and the types of sorts.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_11_Lecture_3_300k.mp4",
+              "durationSeconds": 3175
+            },
+            {
+              "title": "Hashing",
+              "description": "Hashing allows for faster search and dynamic operations on data structures, arrays, and sorted arrays. This lecture discusses comparison models, decision trees, and hash functions.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_13_Lecture_4_300k.mp4",
+              "durationSeconds": 3174
+            }
+          ]
+        },
+        {
+          "title": "Trees and heaps",
+          "description": "Keep data ordered while it changes.",
+          "lessons": [
+            {
+              "title": "Binary Trees, Part 1",
+              "description": "This is the first of two lectures on binary trees. This lecture discusses binary tree terminology, tree navigation, and dynamic operations. These are explored in two applications: sets and sequences.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_25_Lecture_6_300k.mp4",
+              "durationSeconds": 3058
+            },
+            {
+              "title": "Binary Trees, Part 2: AVL",
+              "description": "This is the second lecture on binary trees. This covers subtree augmentation and sequence binary trees with subtree sizes. Rotations, rebalancing, and height augmentation are used to achieve height balance (AVL).",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_02_27_Lecture_7_300k.mp4",
+              "durationSeconds": 3248
+            },
+            {
+              "title": "Binary Heaps",
+              "description": "Prof. Demaine discusses priority queue interfaces and sorting algorithms. Algorithms include AVL sort for set AVL trees, selection sort for arrays, insertion sort for sorted arrays, and heap sort for binary heaps.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_03_03_Lecture_8_300k.mp4",
+              "durationSeconds": 3051
+            }
+          ]
+        },
+        {
+          "title": "Graph search",
+          "description": "Explore graphs and find shortest paths.",
+          "lessons": [
+            {
+              "title": "Breadth-First Search",
+              "description": "This class covers graph definitions, neighbor sets and adjacencies, graph representations in data structures, and paths. It also discusses shortest paths trees and breadth-first search.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_03_05_Lecture_9_300k.mp4",
+              "durationSeconds": 3172
+            },
+            {
+              "title": "Depth-First Search",
+              "description": "This class builds on the previous lecture of breadth-first search (BFS) by introducing depth-first search (DFS) and full-BFS and full-DFS. The lecture continues with topological sorts and cycle detection.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_03_10_Lecture_10_300k.mp4",
+              "durationSeconds": 3142
+            },
+            {
+              "title": "Dijkstra",
+              "description": "This class discusses a fourth weighted single-source shortest path algorithm: Dijkstra’s algorithms. Non-negative edge weights are introduced. There is a worked example of applying Dijkstra’s algorithm.",
+              "videoUrl": "https://archive.org/download/MIT6.006S20/MIT6_006S20_04_07_Lecture_13_300k.mp4",
+              "durationSeconds": 3441
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Artificial Intelligence",
+      "subtitle": "Search, reasoning and learning: the ideas behind intelligent systems",
+      "description": "This course introduces students to the basic knowledge representation, problem solving, and learning methods of artificial intelligence. Upon completion of 6.034, students should be able to develop intelligent systems by assembling solutions to concrete computational problems; understand the role of knowledge representation, problem solving, and learning in intelligent-system engineering; and appreciate the role of problem solving, vision, and language in understanding human intelligence from a computational perspective.",
+      "level": "ADVANCED",
+      "category": "Data",
+      "requirements": "Programming experience and basic calculus. Familiarity with search algorithms helps.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-034-artificial-intelligence-fall-2010/222f721ca21fb802fd00fa09e17b7f80_6-034f10.JPG",
+      "lecturers": [
+        "Patrick Henry Winston"
+      ],
+      "source": {
+        "number": "6.034",
+        "term": "Fall 2010",
+        "url": "https://ocw.mit.edu/courses/6-034-artificial-intelligence-fall-2010/"
+      },
+      "chapters": [
+        {
+          "title": "Reasoning and search",
+          "description": "Goal trees, optimal search and games.",
+          "lessons": [
+            {
+              "title": "Introduction and Scope",
+              "description": "In this lecture, Prof. Winston introduces artificial intelligence and provides a brief history of the field. The last ten minutes are devoted to information about the course at MIT.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec01_300k.mp4",
+              "durationSeconds": 2838
+            },
+            {
+              "title": "Reasoning: Goal Trees and Problem Solving",
+              "description": "This lecture covers a symbolic integration program from the early days of AI. We use safe and heuristic transformations to simplify the problem, and then consider broader questions of how much knowledge is involved, and how the knowledge is represented.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec02_300k.mp4",
+              "durationSeconds": 2757
+            },
+            {
+              "title": "Search: Depth-First, Hill Climbing, Beam",
+              "description": "This lecture covers algorithms for depth-first and breadth-first search, followed by several refinements: keeping track of nodes already considered, hill climbing, and beam search. We end with a brief discussion of commonsense vs. reflective knowledge.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec04_300k.mp4",
+              "durationSeconds": 2921
+            },
+            {
+              "title": "Search: Optimal, Branch and Bound, A*",
+              "description": "This lecture covers strategies for finding the shortest path. We discuss branch and bound, which can be refined by using an extended list or an admissible heuristic, or both (known as A*). We end with an example where the heuristic must be consistent.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec05_300k.mp4",
+              "durationSeconds": 2916
+            },
+            {
+              "title": "Search: Games, Minimax, and Alpha-Beta",
+              "description": "In this lecture, we consider strategies for adversarial games such as chess. We discuss the minimax algorithm, and how alpha-beta pruning improves its efficiency. We then examine progressive deepening, which ensures that some answer is always available.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec06_300k.mp4",
+              "durationSeconds": 2896
+            }
+          ]
+        },
+        {
+          "title": "Learning",
+          "description": "From nearest neighbours to neural nets and support vector machines.",
+          "lessons": [
+            {
+              "title": "Introduction to Learning, Nearest Neighbors",
+              "description": "This lecture begins with a high-level view of learning, then covers nearest neighbors using several graphical examples. We then discuss how to learn motor skills such as bouncing a tennis ball, and consider the effects of sleep deprivation.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec10_300k.mp4",
+              "durationSeconds": 2995
+            },
+            {
+              "title": "Learning: Identification Trees, Disorder",
+              "description": "In this lecture, we build an identification tree based on yes/no tests. We start by arranging the tree based on tests that result in homogeneous subsets. For larger datasets, this is generalized by measuring the disorder of subsets.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec11_300k.mp4",
+              "durationSeconds": 2976
+            },
+            {
+              "title": "Neural Nets",
+              "description": "In this video, Prof. Winston introduces neural nets and back propagation.",
+              "videoUrl": "https://archive.org/download/MIT6.034F10/MIT6_034F10_lec12A_300k.mp4",
+              "durationSeconds": 3042
+            },
+            {
+              "title": "Deep Neural Nets",
+              "description": "In this lecture, Prof. Winston discusses modern breakthroughs in neural net research.",
+              "videoUrl": "https://archive.org/download/MIT6.034F10/MIT6_034F10_lec12B_300k.mp4",
+              "durationSeconds": 2945
+            },
+            {
+              "title": "Learning: Support Vector Machines",
+              "description": "In this lecture, we explore support vector machines in some mathematical detail. We use Lagrange multipliers to maximize the width of the street given certain constraints. If needed, we transform vectors into another space, using a kernel function.",
+              "videoUrl": "https://www.archive.org/download/MIT6.034F10/MIT6_034F10_lec16_300k.mp4",
+              "durationSeconds": 2973
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Linear Algebra",
+      "subtitle": "Matrices, vector spaces and eigenvalues explained from the ground up",
+      "description": "This is a basic subject on matrix theory and linear algebra. Emphasis is given to topics that will be useful in other disciplines, including systems of equations, vector spaces, determinants, eigenvalues, similarity, and positive definite matrices.",
+      "level": "INTERMEDIATE",
+      "category": "Mathematics",
+      "requirements": "High-school algebra. Some calculus is helpful.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/862a5bbedf159572528b0f0766d1e611_18-06s10.jpg",
+      "lecturers": [
+        "Prof. Gilbert Strang"
+      ],
+      "source": {
+        "number": "18.06",
+        "term": "Spring 2010",
+        "url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/"
+      },
+      "chapters": [
+        {
+          "title": "Solving linear equations",
+          "description": "Elimination, matrix multiplication and inverses.",
+          "lessons": [
+            {
+              "title": "The geometry of linear equations",
+              "description": "A major application of linear algebra is to solving systems of linear equations. This lecture presents three ways of thinking about these systems. The “row method” focuses on the individual equations, the “column method” focuses on combining the columns, and the “matrix method” is an even more compact and powerful way of describing systems of linear equations. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/01.mp4",
+              "durationSeconds": 2388
+            },
+            {
+              "title": "Elimination with matrices",
+              "description": "This session introduces the method of elimination, an essential tool for working with matrices. The method follows a simple algorithm. To help make sense of material presented later, we describe this algorithm in terms of matrix multiplication. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/02.mp4",
+              "durationSeconds": 2861
+            },
+            {
+              "title": "Multiplication and inverse matrices",
+              "description": "This lecture looks at matrix multiplication from five different points of view. We then learn how to find the inverse of a matrix using elimination, and why the Gauss-Jordan method works. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/03.mp4",
+              "durationSeconds": 2808
+            },
+            {
+              "title": "Factorization into A = LU",
+              "description": "This session explains inverses, transposes and permutation matrices. We also learn how elimination leads to a useful factorization A = LU and how hard a computer will work to invert a very large matrix. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/04.mp4",
+              "durationSeconds": 2884
+            }
+          ]
+        },
+        {
+          "title": "Vector spaces",
+          "description": "Column space, nullspace, basis and dimension.",
+          "lessons": [
+            {
+              "title": "Column space and nullspace",
+              "description": "This lecture discusses column space and nullspace. The column space of a matrix A tells us when the equation Ax = b will have a solution x. The nullspace of A tells us which values of x solve the equation Ax = 0. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/06.mp4",
+              "durationSeconds": 2760
+            },
+            {
+              "title": "Solving Ax = 0: pivot variables, special solutions",
+              "description": "We apply the method of elimination to all matrices, invertible or not. Counting the pivots gives us the rank of the matrix. Further simplifying the matrix puts it in reduced row echelon form R and improves our description of the nullspace. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/07.mp4",
+              "durationSeconds": 2599
+            },
+            {
+              "title": "Independence, basis, and dimension",
+              "description": "What does it mean for vectors to be independent? How does the idea of independence help us describe subspaces like the nullspace? A basis is a set of vectors, as few as possible, whose combinations produce all vectors in the space. The number of basis vectors for a space equals the dimension of that space. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/09.mp4",
+              "durationSeconds": 3013
+            },
+            {
+              "title": "The four fundamental subspaces",
+              "description": "For some vectors b the equation Ax = b has solutions and for others it does not. Some vectors x are solutions to the equation Ax = 0 and some are not. To understand these equations we study the column space, nullspace, row space and left nullspace of the matrix A. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/10.mp4",
+              "durationSeconds": 2959
+            }
+          ]
+        },
+        {
+          "title": "Orthogonality and eigenvalues",
+          "description": "Projections, least squares and diagonalization.",
+          "lessons": [
+            {
+              "title": "Projections onto subspaces",
+              "description": "We often want to find the line (or plane, or hyperplane) that best fits our data. This amounts to finding the best possible approximation to some unsolvable system of linear equations Ax = b. The algebra of finding these best fit solutions begins with the projection of a vector onto a subspace. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/15.mp4",
+              "durationSeconds": 2930
+            },
+            {
+              "title": "Projection matrices and least squares",
+              "description": "Linear regression is commonly used to fit a line to a collection of data. The method of least squares can be viewed as finding the projection of a vector. Linear algebra provides a powerful and efficient description of linear regression in terms of the matrix A_T_A. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/16.mp4",
+              "durationSeconds": 2884
+            },
+            {
+              "title": "Eigenvalues and eigenvectors",
+              "description": "If the product Ax points in the same direction as the vector x, we say that x is an eigenvector of A. Eigenvalues and eigenvectors describe what happens when a matrix is multiplied by a vector. In this session we learn how to find the eigenvalues and eigenvectors of a matrix. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/21.mp4",
+              "durationSeconds": 3082
+            },
+            {
+              "title": "Diagonalization and powers of A",
+              "description": "We know how to find eigenvalues and eigenvectors. In this lecture we learn to diagonalize any matrix that has n independent eigenvectors and see how diagonalization simplifies calculations. The lecture concludes by using eigenvalues and eigenvectors to solve difference equations. These video lectures of Professor Gilbert Strang teaching 18.06 were recorded in Fall 1999 and do not correspond precisely to the current edition of the textbook. However, this book is still the best reference for more information on the topics covered in each lecture. Strang, Gilbert. Introduction to Linear Algebra. 5th ed. Wellesley-Cambridge Press, 2016. ISBN: 9780980232776. Instructor/speaker: Prof. Gilbert Strang",
+              "videoUrl": "https://www.archive.org/download/MIT18.06S05_MP4/22.mp4",
+              "durationSeconds": 3110
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Mathematics for Computer Science",
+      "subtitle": "Proofs, graphs and probability for people who write software",
+      "description": "This course covers elementary discrete mathematics for computer science and engineering. It emphasizes mathematical definitions and proofs as well as applicable methods. Topics include formal logic notation, proof methods; induction, well-ordering; sets, relations; elementary graph theory; integer congruences; asymptotic notation and growth of functions; permutations and combinations, counting principles; discrete probability. Further selected topics may also be covered, such as recursive definition and structural induction; state machines and invariants; recurrences; generating functions.",
+      "level": "INTERMEDIATE",
+      "category": "Mathematics",
+      "requirements": "Single-variable calculus.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/42ba5c4fb2e9df43aa8b2bc0566b459f_6-042jf10.jpg",
+      "lecturers": [
+        "Prof. Tom Leighton",
+        "Dr. Marten van Dijk"
+      ],
+      "source": {
+        "number": "6.042J",
+        "term": "Fall 2010",
+        "url": "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/"
+      },
+      "chapters": [
+        {
+          "title": "Proofs and number theory",
+          "description": "Write a convincing argument, then use it.",
+          "lessons": [
+            {
+              "title": "Introduction and Proofs",
+              "description": "Introduction to mathematical proofs using axioms and propositions. Covers basics of truth tables and implications, as well as some famous hypotheses and conjectures.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec01_300k.mp4",
+              "durationSeconds": 2649
+            },
+            {
+              "title": "Induction",
+              "description": "An introduction to proof techniques, covering proof by contradiction and induction, with an emphasis on the inductive techniques used in proof by induction.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec02_300k.mp4",
+              "durationSeconds": 4764
+            },
+            {
+              "title": "Strong Induction",
+              "description": "Covers strong induction as a tool for proofs. Introduction to invariants with different games, including the n–block game and grid puzzles.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec03_300k.mp4",
+              "durationSeconds": 4919
+            },
+            {
+              "title": "Number Theory I",
+              "description": "Explores the basics of number theory with state machines, linear combinations, and algorithms for computation with integers.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec04_300k.mp4",
+              "durationSeconds": 4824
+            }
+          ]
+        },
+        {
+          "title": "Graphs",
+          "description": "Coloring, matching and spanning trees.",
+          "lessons": [
+            {
+              "title": "Graph Theory and Coloring",
+              "description": "An introduction to graph theory basics and intuition with applications to scheduling, coloring, and even sexual promiscuity.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec06_300k.mp4",
+              "durationSeconds": 4970
+            },
+            {
+              "title": "Matching Problems",
+              "description": "Introduces the concept of matching. Discusses the mating algorithm, its fairness, and relation to practical applications.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec07_300k.mp4",
+              "durationSeconds": 4960
+            },
+            {
+              "title": "Graph Theory II: Minimum Spanning Trees",
+              "description": "Explores the various measures of connectivity of graphs and how these can be used to categorize and analyze graphs.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec08_300k.mp4",
+              "durationSeconds": 5005
+            }
+          ]
+        },
+        {
+          "title": "Counting and probability",
+          "description": "From counting rules to random variables.",
+          "lessons": [
+            {
+              "title": "Counting Rules I",
+              "description": "Introduces and defines relationships between sets and covers how they are used to reason about counting.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec16_300k.mp4",
+              "durationSeconds": 4801
+            },
+            {
+              "title": "Probability Introduction",
+              "description": "Gives an overview of probability, including basic definitions, the Monty Hall problem, and strange dice games.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec18_300k.mp4",
+              "durationSeconds": 5035
+            },
+            {
+              "title": "Conditional Probability",
+              "description": "Covers conditional probability and its applications to examples including medical testing, gambling, and court cases. Instructor’s Note: The actual details of the Berkeley sex discrimination case may have been different than what was stated in the lecture, so it is best to consider the description given in lecture as fictional but illustrative of the mathematical point being made.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec19_300k.mp4",
+              "durationSeconds": 4905
+            },
+            {
+              "title": "Random Variables",
+              "description": "Introduces partitioning of the probabilistic sample space using random variables. Distribution functions, notably, the binomial distribution, are discussed.",
+              "videoUrl": "https://www.archive.org/download/MIT6.042JF10/MIT6_042JF10_lec21_300k.mp4",
+              "durationSeconds": 4978
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Finance Theory I",
+      "subtitle": "How to value bonds, shares and options, and how risk is priced",
+      "description": "This course introduces the core theory of modern financial economics and financial management, with a focus on capital markets and investments. Topics include functions of capital markets and financial intermediaries, asset valuation, fixed-income securities, common stocks, capital budgeting, diversification and portfolio selection, equilibrium pricing of risky assets, the theory of efficient markets, and an introduction to derivatives and options.",
+      "level": "ADVANCED",
+      "category": "Business",
+      "requirements": "Basic algebra and statistics.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/15-401-finance-theory-i-fall-2008/5ec2e66e89b03d5c5c7806672a26167e_15-401f08.jpg",
+      "lecturers": [
+        "Prof. Andrew Lo"
+      ],
+      "source": {
+        "number": "15.401",
+        "term": "Fall 2008",
+        "url": "https://ocw.mit.edu/courses/15-401-finance-theory-i-fall-2008/"
+      },
+      "chapters": [
+        {
+          "title": "The value of money over time",
+          "description": "Compare cash today with cash later.",
+          "lessons": [
+            {
+              "title": "Introduction and Course Overview",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses01_300k.mp4",
+              "durationSeconds": 4032
+            },
+            {
+              "title": "Present Value Relations, Part I",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses02_300k.mp4",
+              "durationSeconds": 4555
+            },
+            {
+              "title": "Present Value Relations, Part II",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses03_300k.mp4",
+              "durationSeconds": 4814
+            }
+          ]
+        },
+        {
+          "title": "Bonds, shares and options",
+          "description": "Price the main types of securities.",
+          "lessons": [
+            {
+              "title": "Present Value Relations, Part III, and Fixed-Income Securities, Part I",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses04_300k.mp4",
+              "durationSeconds": 4316
+            },
+            {
+              "title": "Fixed-Income Securities, Part II",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses05_300k.mp4",
+              "durationSeconds": 4758
+            },
+            {
+              "title": "Equities",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses08_300k.mp4",
+              "durationSeconds": 4531
+            },
+            {
+              "title": "Options, Part II",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses11_300k.mp4",
+              "durationSeconds": 3532
+            }
+          ]
+        },
+        {
+          "title": "Risk and portfolios",
+          "description": "Measure risk and combine investments.",
+          "lessons": [
+            {
+              "title": "Portfolio Theory, Part II",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses14_300k.mp4",
+              "durationSeconds": 4840
+            },
+            {
+              "title": "The CAPM and APT, Part II",
+              "description": null,
+              "videoUrl": "https://www.archive.org/download/MIT15.401F08/MIT15_401F08_ses16_300k.mp4",
+              "durationSeconds": 4524
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Computer Systems Security",
+      "subtitle": "How real systems are attacked and how to design them to resist it",
+      "description": "6.858 Computer Systems Security is a class about the design and implementation of secure computer systems. Lectures cover threat models, attacks that compromise security, and techniques for achieving security, based on recent research papers. Topics include operating system (OS) security, capabilities, information flow control, language security, network protocols, hardware security, and security in web applications.",
+      "level": "ADVANCED",
+      "category": "Programming",
+      "requirements": "Experience with systems programming and computer networks.",
+      "thumbnailUrl": "https://ocw.mit.edu/courses/6-858-computer-systems-security-fall-2014/90716014a03171bde18bc7138884136c_6-858f14.jpg",
+      "lecturers": [
+        "Prof. Nickolai Zeldovich"
+      ],
+      "source": {
+        "number": "6.858",
+        "term": "Fall 2014",
+        "url": "https://ocw.mit.edu/courses/6-858-computer-systems-security-fall-2014/"
+      },
+      "chapters": [
+        {
+          "title": "Threats and memory safety",
+          "description": "Threat models, control hijacking and defenses.",
+          "lessons": [
+            {
+              "title": "Introduction, Threat Models",
+              "description": "In this lecture, Professor Zeldovich gives a brief overview of the class, summarizing class organization and the concept of threat models.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec01_300k.mp4",
+              "durationSeconds": 4632
+            },
+            {
+              "title": "Control Hijacking Attacks",
+              "description": "In this lecture, Professor Mickens continues the topic of buffer overflows, discussing approaches to such control hijacking attacks.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec02_300k.mp4",
+              "durationSeconds": 5259
+            },
+            {
+              "title": "Buffer Overflow Exploits and Defenses",
+              "description": "In this lecture, Professor Mickens discusses topics related to buffer overflow exploits, including baggy bounds handling, mitigation approaches, and return-oriented programming.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec03_300k.mp4",
+              "durationSeconds": 4897
+            },
+            {
+              "title": "Privilege Separation",
+              "description": "In this lecture, Professor Zeldovich introduces the concept of privilege separation in the context of system security.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec04_300k.mp4",
+              "durationSeconds": 5009
+            }
+          ]
+        },
+        {
+          "title": "Web and network security",
+          "description": "The browser security model, network attacks and HTTPS.",
+          "lessons": [
+            {
+              "title": "Web Security Model",
+              "description": "In this lecture, Professor Mickens introduces the concept of web security, specifically as it relates to client-side applications and web browser security models.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec08_300k.mp4",
+              "durationSeconds": 4968
+            },
+            {
+              "title": "Securing Web Applications",
+              "description": "In this lecture, Professor Mickens continues looking at how to build secure web applications.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec09_300k.mp4",
+              "durationSeconds": 4927
+            },
+            {
+              "title": "Network Security",
+              "description": "In this lecture, Professor Zeldovich discusses network security, and how TCP/IP has evolved.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec12_300k.mp4",
+              "durationSeconds": 4705
+            },
+            {
+              "title": "SSL and HTTPS",
+              "description": "In this lecture, Professor Zeldovich discusses how to cryptographically protect network communications, as well as how to integrate cryptographic protection of network traffic into the web security model.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec14_300k.mp4",
+              "durationSeconds": 4697
+            }
+          ]
+        },
+        {
+          "title": "Authentication and privacy",
+          "description": "Identify users and protect what they do.",
+          "lessons": [
+            {
+              "title": "User Authentication",
+              "description": "In this lecture, Professor Mickens discusses authentication schemes and their implementations.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec17_300k.mp4",
+              "durationSeconds": 4787
+            },
+            {
+              "title": "Private Browsing",
+              "description": "In this lecture, Professor Mickens discusses privacy in the context of web browsers and web security.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec18_300k.mp4",
+              "durationSeconds": 4812
+            },
+            {
+              "title": "Anonymous Communication",
+              "description": "In this lecture, Nick Mathewson delivers a guest lecture on Tor and Anonymous communication.",
+              "videoUrl": "https://archive.org/download/MIT6.858F14/MIT6_858F14_lec19_300k.mp4",
+              "durationSeconds": 4812
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

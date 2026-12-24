@@ -11,7 +11,7 @@ It prepares three public categories, three published courses, twelve text lesson
 
 Both addresses use the reserved `example.org` domain; no real person receives mail. The script does not set a fixed password. Give it a strong password through `SEED_ACCOUNT_PASSWORD`, record that password in your secure local handover notes, and do not commit it. An existing ADMIN account is needed to create categories. It may be the optional application admin seed; supply its credentials through environment variables. The script does not create or change ADMIN credentials.
 
-> `seed.mjs` is the supported entry point. `index.mjs` and the other `.mjs` modules in this folder (`accounts`, `api`, `catalog`, `courses-*`, `data`, `learning`, `moderation`) are a larger, experimental loader and are not covered by this guide.
+> This folder has two loaders. `seed.mjs` is the small one described first. `index.mjs` fills a whole catalogue; see [Full catalogue](#full-catalogue).
 
 ## Run
 
@@ -40,6 +40,28 @@ The default API URL is localhost. To target a remote staging API, set `SEED_API_
 2. Sign in as `jordan.lee` with the supplied sample password. `/learn` has three enrolled courses with progress untouched, so you can test resume, position saving and lesson completion.
 3. Sign in as `taylor.nguyen` to inspect courses and assessment authoring. The SQL course includes a GRADED assessment with a multiple-choice and an essay question; the other assessments are PRACTICE.
 4. Sign in as ADMIN and inspect the three categories and courses. The names are ordinary catalogue content; no placeholder images or external video links are required.
+
+## Full catalogue
+
+`index.mjs` creates 6 categories, 26 courses (24 published), 19 accounts, enrolments with progress, discussions and moderation cases. It waits for the login and registration rate limit, so a first run takes several minutes.
+
+```powershell
+node scripts/seed-demo/index.mjs --dry-run
+$env:ADMIN_USERNAME = Read-Host 'Existing ADMIN username'
+$env:ADMIN_PASSWORD = Read-Host 'Existing ADMIN password'
+node scripts/seed-demo/index.mjs
+```
+
+`API_BASE_URL` changes the target (default `http://localhost:8080/api/v1`). One password is generated for all accounts, unless `SEED_PASSWORD` is set, and saved in the Git-ignored file `.seed-accounts.local`.
+
+Eight of the courses use real lectures from [MIT OpenCourseWare](https://ocw.mit.edu/): title, description, picture, lecture titles, summaries, video links and exact lengths.
+
+- `ocw-selection.mjs` chooses the courses and lectures. Subtitle, level, requirements and chapter names are written by hand there.
+- `fetch-ocw.mjs` reads the public OCW and archive.org data and writes `ocw-courses.json`. Run it only after changing the selection; the loader itself reads the committed file.
+- The material is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): **non-commercial use only**, with credit. Every course description names the lecturers, the source and the licence; keep that text. The project is not affiliated with or endorsed by MIT.
+- Pictures and videos are linked, not copied, so they need a connection.
+
+A database filled before 24 December 2026 still shows `[Demo]` in its titles. Run `remove-demo-labels.sql` once (the command is in the file) before the next `index.mjs`; otherwise the loader creates the renamed courses a second time.
 
 ## Re-run behavior and safety
 
