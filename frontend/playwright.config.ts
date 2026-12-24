@@ -19,6 +19,8 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Full-page evidence screenshots must not catch cards before their entrance animation.
+    contextOptions: { reducedMotion: 'reduce' },
   },
 
   // Chạy kiểm thử dựa ns trên trình duyệt Chromium (Desktop Chrome)

@@ -193,7 +193,7 @@ const CourseDetail = () => {
   return (
     <div>
       <header className="bg-gradient-to-br from-[#0b234c] via-[#143a70] to-[#246d93] text-white">
-        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+        <div className="mx-auto w-full max-w-6xl rise px-4 py-10 sm:px-6 sm:py-14">
           <nav aria-label="Breadcrumb" className="text-sm text-blue-100">
             <ol className="flex flex-wrap items-center gap-2">
               <li><Link to="/courses" className="underline hover:text-white">Courses</Link></li>
@@ -249,10 +249,10 @@ const CourseDetail = () => {
                   const sectionSeconds = section.lessons.reduce((acc, lesson) => acc + (lesson.durationSeconds ?? 0), 0);
                   return (
                     // A native <details> is a keyboard accessible accordion with no extra script; the first module starts open.
-                    <details key={section.id} open={index === 0} className="group">
+                    <details key={section.id} open={index === 0} className="panel-motion group">
                       <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-4 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-700">
                         <span className="min-w-0 font-semibold text-gray-900 break-words">
-                          <span aria-hidden="true" className="mr-2 inline-block text-gray-500 transition-transform group-open:rotate-90">›</span>
+                          <span aria-hidden="true" className="mr-2 inline-block text-gray-500 transition-transform duration-150 ease-in-out group-open:rotate-90">›</span>
                           {section.title}
                         </span>
                         <span className="text-sm text-gray-700">

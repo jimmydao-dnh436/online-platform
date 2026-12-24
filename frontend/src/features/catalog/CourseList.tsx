@@ -238,8 +238,8 @@ const CourseList = () => {
               {courses.loading ? " (updating…)" : ""}
             </p>
             <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {result.content.map((course) => (
-                <CourseCard key={course.id} course={course} />
+              {result.content.map((course, index) => (
+                <CourseCard key={course.id} course={course} index={index} />
               ))}
             </ul>
             <div className="mt-8">

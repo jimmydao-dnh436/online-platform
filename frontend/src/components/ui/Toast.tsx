@@ -36,7 +36,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const renderToast = (toast: ToastItem) => (
     <div
       key={toast.id}
-      className={`flex items-start justify-between gap-3 rounded-lg px-4 py-3 shadow-lg ${STYLES[toast.kind]}`}
+      className={`toast-motion flex items-start justify-between gap-3 rounded-lg px-4 py-3 shadow-lg ${STYLES[toast.kind]}`}
     >
       <p className="text-sm">{toast.message}</p>
       <button

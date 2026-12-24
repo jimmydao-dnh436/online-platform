@@ -60,3 +60,34 @@ html[data-high-contrast="true"] :is(a, button) { text-decoration-thickness: 2px;
 html[data-high-contrast="true"] .surface-card { border-width: 2px; border-color: #1d4ed8; }
 html[data-high-contrast="true"][data-theme="DARK"] .surface-card { border-color: #facc15; }
 html[data-theme="DARK"] :is(input, textarea)::placeholder { color: #9fb3cc; }
+
+/* Motion. Timings follow large course sites: 0.3s ease-out for cards, 0.225s for expanding panels, 0.15s for small
+   icons. Everything sits in this query, so people who ask for reduced motion, and printed pages, get the final state. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  @keyframes rise { from { opacity: 0; transform: translateY(1rem); } }
+  @keyframes slide-in { from { opacity: 0; transform: translateX(1.5rem); } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.96); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes fill { from { width: 0; } }
+
+  /* `--i` is the position in a group; each item starts slightly after the one before it. */
+  .rise, .reveal.is-visible { animation: rise 0.5s cubic-bezier(0, 0, 0.5, 1) calc(var(--i, 0) * 70ms) backwards; }
+  .reveal:not(.is-visible) { opacity: 0; }
+
+  .card-motion { transition: scale 0.3s cubic-bezier(0, 0, 0.5, 1), box-shadow 0.3s cubic-bezier(0, 0, 0.5, 1); }
+  .card-motion:hover { scale: 1.02; box-shadow: 0 0 40px -8px rgb(0 0 0 / 0.16), 0 0 24px -16px rgb(0 0 0 / 0.16); }
+  .card-motion .card-picture { transition: scale 0.5s cubic-bezier(0, 0, 0.5, 1); }
+  .card-motion:hover .card-picture { scale: 1.05; }
+
+  .progress-fill { animation: fill 0.8s cubic-bezier(0, 0, 0.5, 1); }
+  .toast-motion { animation: slide-in 0.3s cubic-bezier(0, 0, 0.5, 1); }
+  dialog[open] { animation: pop 0.225s cubic-bezier(0, 0, 0.5, 1); }
+  dialog[open]::backdrop { animation: fade 0.225s linear; }
+
+  /* Browsers without ::details-content open the panel at once, as before. */
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    .panel-motion { interpolate-size: allow-keywords; }
+    .panel-motion::details-content { height: 0; overflow: clip; transition: height 0.225s ease-in-out, content-visibility 0.225s allow-discrete; }
+    .panel-motion[open]::details-content { height: auto; }
+  }
+}

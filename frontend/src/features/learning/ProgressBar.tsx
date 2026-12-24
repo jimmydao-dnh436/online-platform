@@ -17,7 +17,7 @@ const ProgressBar = ({ percent, label }: ProgressBarProps) => {
       aria-valuetext={`${value}% complete`}
       className="h-2 w-full overflow-hidden rounded-full bg-gray-200"
     >
-      <div className="h-full bg-blue-700 transition-[width]" style={{ width: `${value}%` }} />
+      <div className="progress-fill h-full bg-blue-700 transition-[width] duration-300" style={{ width: `${value}%` }} />
     </div>
   );
 };

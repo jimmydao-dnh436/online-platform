@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, Compass, GraduationCap, Search, WifiOff } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
 import { listCategories, listCourses } from "../services/courseService";
@@ -25,7 +25,7 @@ const Home = () => {
   return <div>
     <section className="overflow-hidden bg-gradient-to-br from-[#0b234c] via-[#143a70] to-[#246d93] text-white">
       <div className="page-shell grid gap-10 py-16 sm:py-24 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-        <div>
+        <div className="rise">
           <p className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-sm font-medium"><GraduationCap size={18} aria-hidden="true" /> A clearer path to learning</p>
           <h1 className="mt-6 max-w-2xl text-4xl font-bold leading-tight tracking-tight sm:text-5xl">Learn at your pace. Keep every step in sight.</h1>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-blue-100">Explore practical courses, pick up where you left off, and check what you have learned in one place.</p>
@@ -42,7 +42,7 @@ const Home = () => {
         </div>
         {heroCourses.length > 0 && <div className="hidden grid-cols-2 gap-4 lg:grid" aria-hidden="true">
           {/* Decorative preview of real published courses; the clickable cards are in the section below. */}
-          {heroCourses.map((course, index) => <div key={course.id} className={`overflow-hidden rounded-2xl border border-white/20 bg-white/10 shadow-2xl ${index === 0 ? "row-span-2" : ""}`}>
+          {heroCourses.map((course, index) => <div key={course.id} style={{ "--i": index + 1 } as CSSProperties} className={`rise overflow-hidden rounded-2xl border border-white/20 bg-white/10 shadow-2xl ${index === 0 ? "row-span-2" : ""}`}>
             <Thumbnail url={course.thumbnailUrl} alt="" seed={course.title} className={`w-full ${index === 0 ? "h-full min-h-64" : "aspect-video"}`} />
           </div>)}
         </div>}
@@ -63,7 +63,7 @@ const Home = () => {
       {featured.loading && <p role="status" className="mt-8 text-slate-600">Loading courses…</p>}
       {featured.error !== undefined && <p role="status" className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">Courses are unavailable right now. You can still browse the catalogue.</p>}
       {featured.data?.content.length === 0 && <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-700">New courses are on their way. Explore the catalogue to see all available topics.</p>}
-      {featured.data && featured.data.content.length > 0 && <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{featured.data.content.map((course) => <CourseCard key={course.id} course={course} />)}</ul>}
+      {featured.data && featured.data.content.length > 0 && <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{featured.data.content.map((course, index) => <CourseCard key={course.id} course={course} index={index} />)}</ul>}
     </section>
     <section className="border-t border-slate-200 bg-white"><div className="page-shell grid gap-5 py-12 md:grid-cols-3"><div className="rounded-2xl bg-blue-50 p-6"><Compass className="text-blue-700" aria-hidden="true" /><h2 className="mt-4 text-lg font-bold">Find your route</h2><p className="mt-2 text-slate-600">Search and filter courses by topic and level.</p></div><div className="rounded-2xl bg-teal-50 p-6"><CheckCircle2 className="text-teal-700" aria-hidden="true" /><h2 className="mt-4 text-lg font-bold">See your progress</h2><p className="mt-2 text-slate-600">Your learning space shows what is complete and what comes next.</p></div><div className="rounded-2xl bg-indigo-50 p-6"><WifiOff className="text-indigo-700" aria-hidden="true" /><h2 className="mt-4 text-lg font-bold">Keep studying</h2><p className="mt-2 text-slate-600">Save unlocked lessons on this device for times without a connection.</p></div></div></section>
   </div>;

@@ -1,6 +1,7 @@
 import { CheckCircle2, ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { useReveal } from "../../hooks/useReveal";
 import { formatDate } from "../../lib/format";
 import type { MyCourseItem } from "../../services/learningService";
 import Thumbnail from "../catalog/Thumbnail";
@@ -13,6 +14,7 @@ const SUB_LINK = "rounded text-sm font-semibold text-blue-800 hover:underline fo
 const EnrolledCourseCard = ({ item }: { item: MyCourseItem }) => {
   const [expanded, setExpanded] = useState(false);
   const outlineId = useId();
+  const { ref: revealRef, className: revealClass } = useReveal();
 
   const title = item.courseTitle ?? "Untitled course";
   const completed = item.status === "COMPLETED";
@@ -20,7 +22,7 @@ const EnrolledCourseCard = ({ item }: { item: MyCourseItem }) => {
   const player = `/learn/${item.courseId}`;
 
   return (
-    <article className="surface-card overflow-hidden">
+    <article ref={revealRef} className={`${revealClass} surface-card overflow-hidden`}>
       <div className="flex flex-col sm:flex-row">
         <Thumbnail url={item.thumbnailUrl} alt="" seed={title} className="h-28 w-full sm:h-auto sm:w-44 sm:shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
