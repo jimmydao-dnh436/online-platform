@@ -8,7 +8,10 @@ import com.project.online_platform.course.entity.ContentType;
 import com.project.online_platform.course.entity.CourseLevel;
 import com.project.online_platform.course.entity.CourseStatus;
 
-/** Public course detail (FR-CRS-04). Lesson material URLs are intentionally not exposed. */
+/**
+ * Public course detail (FR-CRS-04). Lesson material URLs are intentionally not exposed. {@code instructorName} is
+ * null when the owner's account was deleted.
+ */
 public record CourseDetail(
     UUID id,
     String slug,
@@ -22,6 +25,7 @@ public record CourseDetail(
     CourseLevel level,
     CourseStatus status,
     UUID instructorId,
+    String instructorName,
     Instant publishedAt,
     Instant updatedAt,
     List<PublicSection> sections

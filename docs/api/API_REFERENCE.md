@@ -1006,12 +1006,13 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 | categorySlug, categoryName | string | category slug and title |
 | level | enum | |
 | status | enum | always `PUBLISHED` |
-| instructorId | UUID | owner id (no name) |
+| instructorId | UUID | owner id |
+| instructorName | string or null | owner display name; null when the account was deleted |
 | publishedAt, updatedAt | instant | |
 | sections | array | `{id, title, description, position, lessons[]}`; lesson `{id, title, description, contentType, durationSeconds, position}` |
 
 ```json
-{"id":"<uuid>","slug":"java-programming","title":"Java Programming","subTitle":null,"thumbnailUrl":null,"description":"...","requirements":null,"categorySlug":"programming","categoryName":"Programming","level":"INTERMEDIATE","status":"PUBLISHED","instructorId":"<uuid>","publishedAt":"2026-09-01T10:00:00Z","updatedAt":"2026-10-01T08:30:00Z","sections":[{"id":"<uuid>","title":"Intro","description":null,"position":1,"lessons":[{"id":"<uuid>","title":"JDK","description":null,"contentType":"VIDEO","durationSeconds":600,"position":1}]}]}
+{"id":"<uuid>","slug":"java-programming","title":"Java Programming","subTitle":null,"thumbnailUrl":null,"description":"...","requirements":null,"categorySlug":"programming","categoryName":"Programming","level":"INTERMEDIATE","status":"PUBLISHED","instructorId":"<uuid>","instructorName":"Taylor Nguyen","publishedAt":"2026-09-01T10:00:00Z","updatedAt":"2026-10-01T08:30:00Z","sections":[{"id":"<uuid>","title":"Intro","description":null,"position":1,"lessons":[{"id":"<uuid>","title":"JDK","description":null,"contentType":"VIDEO","durationSeconds":600,"position":1}]}]}
 ```
 **Errors:**
 
@@ -1022,9 +1023,10 @@ Source of truth: `course/controller/*`, `course/service/*`, `course/dto/*`, `sha
 **Logic:**
 1. `findBySlugAndStatus(slug, PUBLISHED)` with a PUBLIC category, or 404.
 2. Load sections by position, then all lessons of the course (`findForCourse`, ordered by section then lesson position).
-3. `CourseMapper.toDetail` groups lessons under sections.
+3. `UserApi.displayNames` supplies the instructor's display name (null for a deleted account).
+4. `CourseMapper.toDetail` groups lessons under sections.
 
-**Backend techniques:** public catalogue read, material URLs deliberately omitted from the public DTO.
+**Backend techniques:** public catalogue read, material URLs deliberately omitted from the public DTO, cross-module read through the User public API.
 
 ---
 

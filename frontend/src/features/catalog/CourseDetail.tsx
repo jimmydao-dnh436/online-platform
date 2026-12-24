@@ -18,6 +18,9 @@ import { useAuth } from "../../useAuth";
 import { CONTENT_TYPE_LABELS, LEVEL_LABELS, formatDuration } from "./format";
 import Thumbnail from "./Thumbnail";
 
+// Same white button as the home page band (`hero-primary` keeps it white in the dark theme).
+const HERO_BUTTON = "hero-primary inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-2.5 font-semibold text-[#103e78] hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-blue-900 disabled:opacity-60";
+
 const CourseDetail = () => {
   const { slug = "" } = useParams();
   const location = useLocation();
@@ -65,7 +68,7 @@ const CourseDetail = () => {
   if (course.error || !course.data) {
     const notFound = course.error instanceof ApiError && course.error.status === 404;
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-3xl px-4 pt-6 sm:px-6">
         {notFound ? (
           <EmptyState
             title="Course not found"
@@ -85,6 +88,9 @@ const CourseDetail = () => {
   // Same-origin path with its query, so LogIn sends the visitor back here after logging in.
   const from = `${location.pathname}${location.search}`;
 
+  // A visitor or a learner not yet enrolled has a single button, which sits on the band without a panel.
+  const singleButton = !authLoading && (!isAuthenticated || (canEnrol && !enrolment.loading && !enrolment.error && !enrolled));
+
   const renderAction = () => {
     if (authLoading || (canEnrol && enrolment.loading)) {
       return <Spinner label="Checking your enrolment" />;
@@ -94,7 +100,7 @@ const CourseDetail = () => {
         <Link
           to="/auth/login"
           state={{ from }}
-          className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          className={HERO_BUTTON}
         >
           Log in to enrol
         </Link>
@@ -123,9 +129,10 @@ const CourseDetail = () => {
     }
     if (!enrolled) {
       return (
-        <Button loading={busy} onClick={() => void runAction(() => enrol(data.id), "You are enrolled.")}>
+        <button type="button" disabled={busy} aria-busy={busy || undefined} className={HERO_BUTTON} onClick={() => void runAction(() => enrol(data.id), "You are enrolled.")}>
+          {busy && <Spinner size={16} />}
           Enrol
-        </Button>
+        </button>
       );
     }
     return (
@@ -138,16 +145,17 @@ const CourseDetail = () => {
             Continue learning
           </Link>
           <Link to={`/courses/${data.id}/announcements`} className="text-sm font-semibold text-blue-700 underline">Announcements</Link>
-          {/* A completed course cannot be left (ENROLMENT_COMPLETED), so the button is not offered. */}
-          {enrolled.status === "ACTIVE" && !confirmingLeave && (
-            <Button variant="secondary" onClick={() => setConfirmingLeave(true)}>
-              Leave course
-            </Button>
-          )}
           <span className="text-sm text-gray-700">
             {enrolled.status === "COMPLETED" ? "Completed" : `${enrolled.progressPercent}% complete`}
           </span>
         </div>
+        {/* Kept apart from the primary action and quiet: leaving is rare. A completed course cannot be left
+            (ENROLMENT_COMPLETED), so it is not offered then. */}
+        {enrolled.status === "ACTIVE" && !confirmingLeave && (
+          <button type="button" className="self-start border-t border-gray-200 pt-2 text-sm text-gray-600 underline hover:text-red-700 focus-visible:outline-2 focus-visible:outline-blue-700" onClick={() => setConfirmingLeave(true)}>
+            Leave course
+          </button>
+        )}
         {confirmingLeave && (
           <div role="group" aria-label="Confirm leaving the course" className="rounded-lg border border-red-200 bg-red-50 p-3">
             <p className="text-sm text-red-900">
@@ -195,6 +203,7 @@ const CourseDetail = () => {
           </nav>
           <h1 className="mt-4 max-w-3xl text-3xl font-bold leading-tight break-words sm:text-4xl">{data.title}</h1>
           {data.subTitle && <p className="mt-3 max-w-3xl text-lg text-blue-100 break-words">{data.subTitle}</p>}
+          {data.instructorName && <p className="mt-3 break-words text-blue-100">Taught by <span className="font-semibold text-white">{data.instructorName}</span></p>}
           <p className="mt-4 flex flex-wrap gap-2 text-sm">
             {data.level && (
               <span className="rounded-full border border-white/30 bg-white/10 px-3 py-1">{LEVEL_LABELS[data.level]}</span>
@@ -206,8 +215,8 @@ const CourseDetail = () => {
               <span className="rounded-full border border-white/30 bg-white/10 px-3 py-1">{totalDuration} in total</span>
             )}
           </p>
-          {/* The action sits on a white panel so every state (button, progress, errors) keeps its normal contrast. */}
-          <div className="mt-6 inline-block max-w-full rounded-xl bg-white p-4 text-gray-900 shadow-lg" aria-live="polite">
+          {/* States with more than one button sit on a white panel so text and errors keep their normal contrast. */}
+          <div className={singleButton ? "mt-6" : "mt-6 inline-block max-w-full rounded-xl bg-white p-4 text-gray-900 shadow-lg"} aria-live="polite">
             {renderAction()}
           </div>
         </div>

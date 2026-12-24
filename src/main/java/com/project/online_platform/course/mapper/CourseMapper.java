@@ -67,7 +67,8 @@ public class CourseMapper {
                 course.getCreatedAt(), course.getUpdatedAt(), course.getPublishedAt());
     }
 
-    public static CourseDetail toDetail(Course course, List<Section> sections, List<Lesson> lessons) {
+    public static CourseDetail toDetail(Course course, List<Section> sections, List<Lesson> lessons,
+            String instructorName) {
         Map<UUID, List<Lesson>> lessonsBySection = lessons.stream()
                 .collect(Collectors.groupingBy(lesson -> lesson.getSection().getId(),
                         LinkedHashMap::new, Collectors.toList()));
@@ -83,7 +84,7 @@ public class CourseMapper {
         return new CourseDetail(course.getId(), course.getSlug(), course.getTitle(), course.getSubtitle(), course.getThumbnailUrl(),
                 course.getDescription(), course.getRequirements(), course.getCategory().getSlug(),
                 course.getCategory().getTitle(), course.getLevel(), course.getStatus(), course.getInstructorId(),
-                course.getPublishedAt(), course.getUpdatedAt(), publicSections);
+                instructorName, course.getPublishedAt(), course.getUpdatedAt(), publicSections);
     }
 
     public static SectionResponse toSectionResponse(Section section, List<Lesson> lessons) {

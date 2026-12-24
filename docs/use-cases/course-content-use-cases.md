@@ -173,7 +173,7 @@ sequenceDiagram
 
 | Group | Fields |
 |---|---|
-| Course | `id`, `slug`, `title`, `subTitle` (capital T), `thumbnailUrl`, `description`, `requirements`, `categorySlug`, `categoryName`, `level`, `status` (always `PUBLISHED`), `instructorId`, `publishedAt`, `updatedAt` |
+| Course | `id`, `slug`, `title`, `subTitle` (capital T), `thumbnailUrl`, `description`, `requirements`, `categorySlug`, `categoryName`, `level`, `status` (always `PUBLISHED`), `instructorId`, `instructorName` (null when the account was deleted), `publishedAt`, `updatedAt` |
 | Chapter | `id`, `title`, `description`, `position` |
 | Lesson (public) | `id`, `title`, `description`, `contentType`, `durationSeconds`, `position` |
 

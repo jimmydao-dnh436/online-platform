@@ -25,6 +25,7 @@ import com.project.online_platform.course.repository.CourseSpecification;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
 import com.project.online_platform.shared.web.Pages;
+import com.project.online_platform.user.UserApi;
 
 /** UC-CRS-01 Browse and search catalogue, UC-CRS-02 View course detail. */
 @Service
@@ -35,12 +36,14 @@ public class CatalogService {
     private final CourseRepository courseRepository;
     private final SectionRepository sectionRepository;
     private final LessonRepository lessonRepository;
+    private final UserApi users;
 
     public CatalogService(CourseRepository courseRepository, SectionRepository sectionRepository,
-            LessonRepository lessonRepository) {
+            LessonRepository lessonRepository, UserApi users) {
         this.courseRepository = courseRepository;
         this.sectionRepository = sectionRepository;
         this.lessonRepository = lessonRepository;
+        this.users = users;
     }
 
     @Transactional(readOnly = true)
@@ -61,6 +64,8 @@ public class CatalogService {
                 .orElseThrow(() -> CourseErrors.courseNotFoundBySlug(slug));
         List<Section> sections = sectionRepository.findByCourseIdOrderByPositionAsc(course.getId());
         List<Lesson> lessons = lessonRepository.findForCourse(course.getId());
-        return CourseMapper.toDetail(course, sections, lessons);
+        // The name lives in the User module; a deleted account is absent from the map and leaves it null.
+        String instructorName = users.displayNames(List.of(course.getInstructorId())).get(course.getInstructorId());
+        return CourseMapper.toDetail(course, sections, lessons, instructorName);
     }
 }

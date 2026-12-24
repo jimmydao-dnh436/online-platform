@@ -49,8 +49,9 @@ export interface CourseDetail {
   categoryName: string | null;
   level: CourseLevel | null;
   status: string;
-  // The API exposes only the owner id, not a display name, so the UI cannot show the instructor.
   instructorId: string;
+  /** Null when the owner's account was deleted. */
+  instructorName: string | null;
   publishedAt: string | null;
   updatedAt: string | null;
   sections: PublicSection[];

@@ -1,6 +1,7 @@
 package com.project.online_platform.course.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,6 +40,7 @@ import com.project.online_platform.course.repository.CourseRepository;
 import com.project.online_platform.course.repository.LessonRepository;
 import com.project.online_platform.course.repository.SectionRepository;
 import com.project.online_platform.shared.error.ApiException;
+import com.project.online_platform.user.UserApi;
 
 /** UC-CRS-01 Browse and search catalogue, UC-CRS-02 View course detail. */
 class CatalogServiceTest {
@@ -45,7 +48,8 @@ class CatalogServiceTest {
     private final CourseRepository courses = mock(CourseRepository.class);
     private final SectionRepository sections = mock(SectionRepository.class);
     private final LessonRepository lessons = mock(LessonRepository.class);
-    private final CatalogService service = new CatalogService(courses, sections, lessons);
+    private final UserApi users = mock(UserApi.class);
+    private final CatalogService service = new CatalogService(courses, sections, lessons, users);
 
     private static CategoryEntity category() {
         CategoryEntity category = new CategoryEntity();
@@ -132,16 +136,28 @@ class CatalogServiceTest {
         when(courses.findBySlugAndStatus("java", CourseStatus.PUBLISHED)).thenReturn(Optional.of(course));
         when(sections.findByCourseIdOrderByPositionAsc(course.getId())).thenReturn(List.of(section));
         when(lessons.findForCourse(course.getId())).thenReturn(List.of(first, second));
+        when(users.displayNames(List.of(course.getInstructorId())))
+                .thenReturn(Map.of(course.getInstructorId(), "Taylor Nguyen"));
 
         CourseDetail detail = service.getPublicBySlug("java");
 
         assertEquals("Java", detail.title());
         assertEquals("programming", detail.categorySlug());
+        assertEquals("Taylor Nguyen", detail.instructorName());
         assertEquals(1, detail.sections().size());
         assertEquals(2, detail.sections().get(0).lessons().size());
         assertEquals(first.getId(), detail.sections().get(0).lessons().get(0).id());
         assertEquals("Lesson 1", detail.sections().get(0).lessons().get(0).title());
         assertEquals(ContentType.VIDEO, detail.sections().get(0).lessons().get(0).contentType());
+    }
+
+    @Test
+    void publicDetailOfADeletedInstructorHasNoName() {
+        Course course = course(CourseStatus.PUBLISHED);
+        when(courses.findBySlugAndStatus("java", CourseStatus.PUBLISHED)).thenReturn(Optional.of(course));
+        when(users.displayNames(List.of(course.getInstructorId()))).thenReturn(Map.of());
+
+        assertNull(service.getPublicBySlug("java").instructorName());
     }
 
     @Test

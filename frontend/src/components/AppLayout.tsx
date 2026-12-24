@@ -11,6 +11,8 @@ import PreferencesLoader from "./PreferencesLoader";
 // <main> is focusable by script (tabIndex -1) so AppRoot can move focus there after navigation.
 const AppLayout = () => {
   const location = useLocation();
+  // Pages that open with a full-width band (home, one course) sit directly under the navbar.
+  const fullBleed = location.pathname === "/" || /^\/courses\/[^/]+$/.test(location.pathname);
   return (
   <>
     <SkipLink />
@@ -20,7 +22,7 @@ const AppLayout = () => {
     <main
       id={MAIN_ID}
       tabIndex={-1}
-      className={`bg-background min-h-screen pb-12 focus:outline-none ${location.pathname === "/" ? "pt-0" : "pt-6"}`}
+      className={`bg-background min-h-screen pb-12 focus:outline-none ${fullBleed ? "pt-0" : "pt-6"}`}
     >
       <Outlet />
     </main>
